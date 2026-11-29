@@ -1,13 +1,13 @@
 import { createFileRoute, redirect } from '@tanstack/react-router';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { isFeatureEnabled } from '@/config/env';
 import { UsersPage } from '@/features/users/components/users-page';
 import { userStatusFilters } from '@/features/users/types';
 
 const searchSchema = z.object({
-  q: z.string().trim().max(100).optional().catch(undefined),
-  status: z.enum(userStatusFilters).optional().catch(undefined),
-  page: z.coerce.number().int().min(1).optional().catch(undefined),
+  q: z.catch(z.optional(z.string().check(z.trim(), z.maxLength(100))), undefined),
+  status: z.catch(z.optional(z.enum(userStatusFilters)), undefined),
+  page: z.catch(z.optional(z.coerce.number().check(z.int(), z.minimum(1))), undefined),
 });
 
 export const Route = createFileRoute('/console/users')({

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { pageSchema } from '@/http/pagination';
 
 export const notificationDeliveryStatuses = [
@@ -12,16 +12,16 @@ export type NotificationDeliveryStatus = (typeof notificationDeliveryStatuses)[n
 export type NotificationChannel = (typeof notificationChannels)[number];
 
 export const notificationDeliverySchema = z.object({
-  id: z.number().int().positive(),
-  notification_id: z.number().int().positive(),
-  user_id: z.number().int().positive(),
+  id: z.int().check(z.positive()),
+  notification_id: z.int().check(z.positive()),
+  user_id: z.int().check(z.positive()),
   kind: z.string(),
   channel: z.enum(notificationChannels),
   status: z.enum(notificationDeliveryStatuses),
-  attempts: z.number().int().min(0),
+  attempts: z.int().check(z.minimum(0)),
   last_failure_code: z.string(),
   available_at: z.string(),
-  delivered_at: z.string().nullable(),
+  delivered_at: z.nullable(z.string()),
   created_at: z.string(),
   updated_at: z.string(),
 });

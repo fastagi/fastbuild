@@ -4,15 +4,20 @@ import { gzipSync } from 'node:zlib';
 
 const distDirectory = new URL('../dist/', import.meta.url).pathname;
 const assetsDirectory = join(distDirectory, 'assets');
+// A limit is the last measured value plus 10%, never looser than the limit it replaces; see
+// docs/PERFORMANCE.md for the measurements.
 const limits = {
+  // What every visit downloads before the first render: the entry and its static imports.
+  initialJavaScriptGzip: 174_526,
   // Everything the application can load: the entry, its static imports, and the chunks its own
-  // source loads with import(), such as route pages.
+  // source loads with import(), such as route pages. Measured 287,888 B; the limit stays at
+  // 300 KiB because the measurement plus 10% would loosen it.
   applicationJavaScriptGzip: 300 * 1024,
   // Chunks only a dependency's own import() can reach, fetched when that library opts into a
   // feature at runtime (for example ui-sdk's touch-sheet presentation). Bounded separately so a
   // dependency cannot grow them unnoticed.
   optionalLibraryJavaScriptGzip: 20 * 1024,
-  largestJavaScriptChunkGzip: 180 * 1024,
+  largestJavaScriptChunkGzip: 123_517,
   totalCssGzip: 50 * 1024,
 };
 
@@ -60,6 +65,26 @@ for (const [key, chunk] of Object.entries(manifest)) {
     visit(key);
   }
 }
+
+// The entries and their static imports only: what the browser fetches before the first render.
+const initialKeys = new Set();
+function visitInitial(key) {
+  if (initialKeys.has(key) || !manifest[key]) {
+    return;
+  }
+  initialKeys.add(key);
+  for (const imported of manifest[key].imports ?? []) {
+    visitInitial(imported);
+  }
+}
+for (const [key, chunk] of Object.entries(manifest)) {
+  if (chunk.isEntry) {
+    visitInitial(key);
+  }
+}
+const initialFiles = new Set(
+  [...initialKeys].map((key) => join(distDirectory, manifest[key].file)),
+);
 const applicationFiles = new Set(
   [...applicationKeys].map((key) => join(distDirectory, manifest[key].file)),
 );
@@ -74,6 +99,9 @@ const stylesheetSizes = await Promise.all(stylesheets.map(compressedBytes));
 
 const sum = (values) => values.reduce((total, size) => total + size, 0);
 const optionalLibraryChunks = javascript.filter((path) => !applicationFiles.has(path));
+const initialJavaScriptGzip = sum(
+  javascript.filter((path) => initialFiles.has(path)).map((path) => javascriptSizes.get(path)),
+);
 const applicationJavaScriptGzip = sum(
   javascript.filter((path) => applicationFiles.has(path)).map((path) => javascriptSizes.get(path)),
 );
@@ -84,6 +112,7 @@ const largestJavaScriptChunkGzip = Math.max(0, ...javascriptSizes.values());
 const totalCssGzip = sum(stylesheetSizes);
 
 const measurements = {
+  initialJavaScriptGzip,
   applicationJavaScriptGzip,
   optionalLibraryJavaScriptGzip,
   largestJavaScriptChunkGzip,
@@ -101,6 +130,7 @@ if (failures.length > 0) {
 console.log(
   [
     `SPA bundle budget passed (${javascript.length} JS chunks, ${stylesheets.length} CSS chunks)`,
+    `initial JS gzip ${initialJavaScriptGzip} B`,
     `application JS gzip ${applicationJavaScriptGzip} B`,
     `optional library JS gzip ${optionalLibraryJavaScriptGzip} B (${optionalLibraryChunks.length} chunks)`,
     `largest JS gzip ${largestJavaScriptChunkGzip} B`,

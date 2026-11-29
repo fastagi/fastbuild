@@ -32,7 +32,7 @@ browser implementation and deployment model; it is not the product name.
 | Routing          | TanStack Router with generated file routes and automatic splitting |
 | Server state     | TanStack Query                                                     |
 | Browser UI state | Zustand                                                            |
-| Validation       | Zod                                                                |
+| Validation       | Zod (`zod/mini`)                                                   |
 | Styling          | Tailwind CSS 4 + shadcn/ui New York theme + Lucide                 |
 | Localization     | i18next + react-i18next                                            |
 | Tests            | Vitest + Testing Library                                           |
