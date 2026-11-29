@@ -63,6 +63,61 @@ digest identity, image inventory, and scan policy are owned by
 bash scripts/verify-container.sh fastbuild-web:container-check
 ```
 
+## Console Server Prefetch
+
+Console routes resolve the queries of their first view during the server render, so the data is in
+the first HTML response instead of arriving after hydration. A route's Server Component calls
+`prefetchRouteQueries()` from [`../src/server/query/prefetch.ts`](../src/server/query/prefetch.ts)
+and wraps its client subtree in `HydrationBoundary`. Each query is a `ServerQuery` exported by the
+owning feature's `server/*-prefetch.ts`, which calls the same `server/*-route.ts` function the
+browser reaches through `/api/**`, parses the result with the client service's parser, and uses the
+key from the feature's `query-keys.ts`. No HTTP hop and no second adapter are involved.
+
+| Route | Queries resolved on the server |
+|---|---|
+| Every console route (shell) | organization list for the switcher, notification status for the badge |
+| `/console/organizations` | organization list (shared with the shell through React `cache`) |
+| `/console/organizations/[organizationId]` | verified organization context for the profile tab |
+| `/console/usage` | user usage summary |
+| `/console/settings` | user settings for the preferences tab |
+
+Rules that keep this safe:
+
+- `prefetchRouteQueries()` creates a `QueryClient` per call and each loader authenticates through
+  `cookies()` of the request being rendered. Nothing is stored at module scope.
+- A query that fails for any reason (no session, upstream error, invalid payload) is left out of
+  the dehydrated state, and the client hook fetches it after hydration as before. A prefetch never
+  fails the page.
+- Nothing is prefetched in `client-session` auth mode, where the browser talks to an API this
+  server cannot authenticate against.
+- The data is fresh for the hook's own `staleTime` (15 to 30 seconds), measured from the server
+  render, so a mount inside that window sends no request.
+- A view that formats values with the viewer's time zone must not be prefetched until the server
+  knows that time zone, or hydration will not match. `/console/assets` is excluded for this reason.
+- Queries behind a closed tab, menu, or dialog are not prefetched; they still load on first open.
+
+The cost is server time before the first byte: the console layout awaits the two shell queries and
+a prefetched page awaits its own, after the protected layout resolves the session. These are
+in-process calls in mock mode and one upstream request each through the Go API adapter, bounded by
+`API_UPSTREAM_TIMEOUT_MS`. The console `loading.tsx` files stream while a page waits.
+
+`HydrationBoundary` is the only client code this adds. First-load JavaScript measured with
+Next.js 16.4.5 on 2026-11-29, default optional features, same machine and commit base:
+
+| Route | Budget, raw bytes | Before, raw | After, raw | Before, gzip | After, gzip |
+|---|---:|---:|---:|---:|---:|
+| `/console` | 925,000 | 887,146 | 889,078 | 285,308 | 286,061 |
+| `/console/organizations/[organizationId]` | 1,070,000 | 1,036,575 | 1,038,507 | 326,994 | 327,746 |
+| `/console/organizations` | global maximum | 990,231 | 992,163 | not reported | not reported |
+| `/console/usage` | global maximum | 970,014 | 971,946 | not reported | not reported |
+| `/console/settings` | global maximum | 1,028,166 | 1,030,098 | not reported | not reported |
+
+Every console route grew by 1,932 raw bytes and kept its chunk count; no budget changed. The
+public routes did not move (`/` 535,821, `/login` 797,611, `/register` 796,872). These are bundle
+numbers only. The request saved per query and the earlier data paint were verified in a browser
+against the mock BFF (no `/api/**` request on mount, no hydration error) but were not timed; a
+Lighthouse or field comparison is still open.
+
 ## Change Procedure
 
 1. Run a clean production build before changing a provider, root layout, shared control, analytics
