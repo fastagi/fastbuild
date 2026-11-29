@@ -16,7 +16,9 @@ real module and runs its tests. Then:
 
 1. Write the HTTP contract in the generated OpenAPI fragment, replace the placeholder `name` field
    with real business fields, and add record ownership: generated routes only require a signed-in
-   user.
+   user. Pass `--scope=user` or `--scope=organization` to generate the ownership instead; see
+   [User-Scoped Product Modules](#user-scoped-product-modules) and
+   [Organization-Scoped Product Modules](#organization-scoped-product-modules).
 2. Run `make sync` from the repository root. It regenerates the Wire graph, merges the fragment
    into `openapi.yaml`, regenerates the contract types and the starter catalog, and regenerates
    the golden schema when `FASTBUILD_TEST_POSTGRES_DSN` points at a disposable database. Review
@@ -82,6 +84,31 @@ go test ./internal/starter/... ./internal/modules/<name>/...
 The first command must show no optional routes. The second must show exactly the selected routes,
 and `ConfiguredMigrations` tests must prove the matching migration set. Unknown, duplicate, default,
 non-canonical, missing-dependency, or cyclic selections must fail rather than being ignored.
+
+## User-Scoped Product Modules
+
+`go run ./cmd/fastbuild make:module <name> --scope=user` generates a starter whose every record
+belongs to the signed-in user:
+
+- routes use only the `auth` middleware, and no route names a user in its path;
+- the handler takes the owner from `handler.GetUserID(c)`, never from the path, the query, or the
+  body, and the request DTOs carry no user ID;
+- the domain entity and the persistent object carry `UserID`, and every repository read, update,
+  and delete names `user_id` in its predicate. Updates use `Updates` with that predicate, never
+  `Save`, which writes by primary key alone;
+- a record of another user is `domain.ErrNotFound` (404), so its existence is not disclosed;
+- the migration adds `user_id bigint NOT NULL`, a foreign key to `users (id)`, and an index on
+  `(user_id, id)`;
+- `service_test.go` proves with an in-memory repository that another user cannot read, change, or
+  delete, and `repository_postgres_test.go` proves the same in SQL when
+  `FASTBUILD_TEST_POSTGRES_DSN` points at a disposable database.
+
+The OpenAPI fragment is the unscoped one with the ownership stated: no extra header or parameter.
+The starter depends only on the `user` and `audit` starters. Keep the rule when you add queries:
+start each one from the `user_id` predicate. No analyzer checks it yet; `make archlint` covers
+`organization_id` only.
+
+Use `--scope=organization` instead when members of an organization share the records.
 
 ## Organization-Scoped Product Modules
 
