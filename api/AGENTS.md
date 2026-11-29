@@ -163,6 +163,7 @@ Capabilities should not gain HTTP files merely to match that template.
 | Workflow lifecycle | [docs/WORKFLOW.md](docs/WORKFLOW.md) |
 | Deployment | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) |
 | Route discovery | [docs/ROUTE_DISCOVERY.md](docs/ROUTE_DISCOVERY.md) |
+| MCP server and agent tools | [docs/MCP.md](docs/MCP.md) |
 | Architecture decisions | [docs/adr/README.md](docs/adr/README.md) |
 | Migrations and seeders | [database/README.md](database/README.md) |
 | Capability behavior | The matching file under `docs/` and `../packages/contracts/` |
