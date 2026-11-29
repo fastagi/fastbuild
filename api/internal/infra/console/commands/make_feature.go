@@ -133,17 +133,16 @@ func renderWebFeature(name string) ([]renderedWebFeature, []pluginregistry.Inser
 	return files, inserts, nil
 }
 
-func (c *MakeFeatureCommand) Run(args []string) error {
-	name, err := parseMakeFeatureArgs(args)
-	if err != nil {
-		return err
-	}
+// generateWebFeature writes the Web feature for a validated name and wires it at its slots. It runs
+// in the api directory and returns the files it created and updated, relative to the project root.
+// The created files are returned with the error when wiring fails after they were written.
+func generateWebFeature(name string) (created, updated []string, err error) {
 	webRoot := filepath.Join(apiToProjectRoot, "apps", "web")
 	if stat, statErr := os.Stat(webRoot); statErr != nil || !stat.IsDir() {
-		return fmt.Errorf("this project has no apps/web to add a feature to")
+		return nil, nil, fmt.Errorf("this project has no apps/web to add a feature to")
 	}
 	if _, statErr := os.Stat(filepath.Join("internal", "modules", name, "routes.go")); statErr != nil {
-		return fmt.Errorf(
+		return nil, nil, fmt.Errorf(
 			"starter %q does not exist; run 'fastbuild make:module %s --scope=organization' and 'make sync' first",
 			name, name,
 		)
@@ -151,39 +150,53 @@ func (c *MakeFeatureCommand) Run(args []string) error {
 
 	files, inserts, err := renderWebFeature(name)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	// Refuse before writing anything, so a name collision never leaves half a feature.
 	for _, file := range files {
 		target := filepath.Join(apiToProjectRoot, filepath.FromSlash(file.path))
 		if _, statErr := os.Stat(target); statErr == nil {
-			return fmt.Errorf("%s already exists", file.path)
+			return nil, nil, fmt.Errorf("%s already exists", file.path)
 		} else if !errors.Is(statErr, os.ErrNotExist) {
-			return statErr
+			return nil, nil, statErr
 		}
 	}
 	for _, file := range files {
 		target := filepath.Join(apiToProjectRoot, filepath.FromSlash(file.path))
 		if mkdirErr := os.MkdirAll(filepath.Dir(target), 0o755); mkdirErr != nil {
-			return mkdirErr
+			return created, nil, mkdirErr
 		}
 		if writeErr := os.WriteFile(target, file.content, 0o644); writeErr != nil {
-			return writeErr
+			return created, nil, writeErr
 		}
-		c.output.Success("Created: %s", file.path)
+		created = append(created, file.path)
 	}
 
 	applied, err := pluginregistry.ApplyInserts(apiToProjectRoot, inserts)
 	if err != nil {
-		return fmt.Errorf("the files were written, but the feature could not be wired at its slots: %w", err)
+		return created, nil, fmt.Errorf("the files were written, but the feature could not be wired at its slots: %w", err)
 	}
-	var wired []string
 	for _, insert := range applied {
-		if !slices.Contains(wired, insert.File) {
-			wired = append(wired, insert.File)
+		if !slices.Contains(updated, insert.File) {
+			updated = append(updated, insert.File)
 		}
 	}
-	for _, file := range wired {
+	return created, updated, nil
+}
+
+func (c *MakeFeatureCommand) Run(args []string) error {
+	name, err := parseMakeFeatureArgs(args)
+	if err != nil {
+		return err
+	}
+	created, updated, err := generateWebFeature(name)
+	for _, file := range created {
+		c.output.Success("Created: %s", file)
+	}
+	if err != nil {
+		return err
+	}
+	for _, file := range updated {
 		c.output.Success("Updated: %s", file)
 	}
 

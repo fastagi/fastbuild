@@ -34,6 +34,18 @@ type Tool struct {
 	Handle   func(ctx context.Context, arguments json.RawMessage) (any, error)
 }
 
+// ToolError is a tool failure an agent can branch on. The server sends it as an error result whose
+// text and structured content are {"error": {"code", "message", "details"}}; any other error is
+// sent as its message alone.
+type ToolError struct {
+	// Code is a stable snake_case identifier such as invalid_arguments or timeout.
+	Code    string         `json:"code"`
+	Message string         `json:"message"`
+	Details map[string]any `json:"details,omitempty"`
+}
+
+func (e *ToolError) Error() string { return e.Message }
+
 // Server dispatches requests to tools.
 type Server struct {
 	Name         string
@@ -162,7 +174,7 @@ func (s *Server) call(ctx context.Context, params json.RawMessage) (any, *rpcErr
 		}
 		value, err := tool.Handle(ctx, call.Arguments)
 		if err != nil {
-			return map[string]any{"content": []map[string]any{{"type": "text", "text": err.Error()}}, "isError": true}, nil
+			return errorResult(err), nil
 		}
 		text, marshalErr := json.MarshalIndent(value, "", "  ")
 		if marshalErr != nil {
@@ -174,6 +186,21 @@ func (s *Server) call(ctx context.Context, params json.RawMessage) (any, *rpcErr
 		}, nil
 	}
 	return nil, &rpcError{codeInvalidParams, fmt.Sprintf("unknown tool %q", call.Name)}
+}
+
+func errorResult(err error) map[string]any {
+	var toolErr *ToolError
+	if errors.As(err, &toolErr) {
+		body := map[string]any{"error": toolErr}
+		if text, marshalErr := json.MarshalIndent(body, "", "  "); marshalErr == nil {
+			return map[string]any{
+				"content":           []map[string]any{{"type": "text", "text": string(text)}},
+				"structuredContent": body,
+				"isError":           true,
+			}
+		}
+	}
+	return map[string]any{"content": []map[string]any{{"type": "text", "text": err.Error()}}, "isError": true}
 }
 
 // DecodeArguments decodes tool arguments strictly, rejecting unknown fields.
