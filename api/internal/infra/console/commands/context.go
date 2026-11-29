@@ -18,6 +18,11 @@ const (
 	contextMaxAgentFiles       = 10
 	contextMaxAgentVerify      = 10
 	contextMaxAgentLines       = 40
+
+	// contextSyncCommand regenerates every derived artifact; see tools/dev/sync.sh.
+	contextSyncCommand = "make sync"
+	// contextVerifyDefault selects and runs the narrowest checks for the changed files.
+	contextVerifyDefault = "make verify-changed"
 )
 
 type contextFormat string
@@ -42,7 +47,11 @@ type contextReport struct {
 	ImpactedUnits   []string `json:"impacted_units"`
 	ReadFirst       []string `json:"read_first"`
 	ActiveContracts []string `json:"active_contracts"`
-	VerifyCommands  []string `json:"verify_commands"`
+	// SyncReasons names the changed sources of derived artifacts: providers, routes, contracts,
+	// migrations, starters. When it is not empty, run `make sync` before verifying.
+	SyncReasons []string `json:"sync_reasons"`
+	// VerifyCommands starts with the default, `make verify-changed`; the rest are its single checks.
+	VerifyCommands []string `json:"verify_commands"`
 }
 
 type contextGitRunner interface {
@@ -67,7 +76,8 @@ func (execContextGitRunner) Run(dir string, args ...string) (string, error) {
 	return string(out), nil
 }
 
-// ContextCommand summarizes changed files, impacted units, active contracts, and verification commands.
+// ContextCommand summarizes changed files, impacted units, active contracts, whether `make sync` is
+// due, and verification commands.
 type ContextCommand struct {
 	writer   io.Writer
 	findRoot func() (string, error)
@@ -290,14 +300,114 @@ func normalizeGitPath(raw string) string {
 	return filepath.ToSlash(filepath.Clean(filepath.FromSlash(trimmed)))
 }
 
-var canonicalUnitOrder = []string{
-	"api",
-	"apps/web",
-	"apps/admin",
-	"packages/contracts",
-	"tools",
-	".agents",
-	"root",
+// contextUnit is one deployable unit or shared package: where its files live, which document to read
+// before editing it, and the checks its own package.json or the root Makefile provide.
+type contextUnit struct {
+	name      string
+	readFirst string
+	// verify lists the unit's focused checks. The API derives its own from the changed packages.
+	verify []string
+	// contractTokens reports whether path segments such as "webhooks" select a contract document.
+	contractTokens bool
+}
+
+// contextUnits is in report order. A package without scripts of its own is checked through the
+// units that compile it: contract-types by both browser apps, ui by the desktop client.
+var contextUnits = []contextUnit{
+	{name: "api", readFirst: "api/AGENTS.md"},
+	{
+		name: "apps/web", readFirst: "apps/web/AGENTS.md", contractTokens: true,
+		verify: []string{"cd apps/web && corepack pnpm type-check && corepack pnpm lint"},
+	},
+	{
+		name: "apps/admin", readFirst: "apps/admin/AGENTS.md", contractTokens: true,
+		verify: []string{"cd apps/admin && corepack pnpm type-check && corepack pnpm lint"},
+	},
+	{
+		name: "apps/desktop", readFirst: "apps/desktop/AGENTS.md", contractTokens: true,
+		verify: []string{"cd apps/desktop && corepack pnpm type-check && corepack pnpm lint && corepack pnpm test"},
+	},
+	{
+		name: "apps/mobile", readFirst: "apps/mobile/AGENTS.md", contractTokens: true,
+		verify: []string{"cd apps/mobile && corepack pnpm type-check && corepack pnpm test"},
+	},
+	{name: "packages/contracts", readFirst: "packages/contracts/README.md", verify: []string{"make contract-check"}},
+	{
+		name: "packages/contract-types", readFirst: "packages/contract-types/AGENTS.md",
+		verify: []string{
+			"make contract-check",
+			"cd apps/web && corepack pnpm type-check",
+			"cd apps/admin && corepack pnpm type-check",
+		},
+	},
+	{
+		name: "packages/tokens", readFirst: "packages/tokens/AGENTS.md",
+		verify: []string{"cd packages/tokens && corepack pnpm test"},
+	},
+	{
+		name: "packages/core", readFirst: "packages/core/AGENTS.md",
+		verify: []string{"cd packages/core && corepack pnpm test"},
+	},
+	{
+		name: "packages/api-client", readFirst: "packages/api-client/AGENTS.md",
+		verify: []string{"cd packages/api-client && corepack pnpm test"},
+	},
+	{
+		name: "packages/ui", readFirst: "packages/ui/AGENTS.md",
+		verify: []string{"cd apps/desktop && corepack pnpm type-check"},
+	},
+	// The presets have no script and no test; the governance gate guards their imports.
+	{name: "packages/config", readFirst: "packages/config/AGENTS.md", verify: []string{"make governance"}},
+	{name: "tools", verify: []string{"make agent-check-changed"}},
+	{name: ".agents", readFirst: "AGENTS.md", verify: []string{"make agent-check-changed"}},
+	{name: "root", readFirst: "AGENTS.md"},
+}
+
+// contextUnitFor returns the unit that owns a changed file.
+func contextUnitFor(file string) (contextUnit, bool) {
+	name := ""
+	switch {
+	case file == "AGENTS.md" || file == "CONTEXT.md" || strings.HasPrefix(file, ".agents/") || strings.HasPrefix(file, "docs/"):
+		name = ".agents"
+	case file == "Makefile" || strings.HasPrefix(file, ".github/") ||
+		strings.HasPrefix(file, "compose.") || strings.HasPrefix(file, "docker-compose"):
+		name = "root"
+	}
+	for _, unit := range contextUnits {
+		if unit.name == name || strings.HasPrefix(file, unit.name+"/") {
+			return unit, true
+		}
+	}
+	return contextUnit{}, false
+}
+
+// syncReasonOrder lists what `make sync` regenerates from, in report order.
+var syncReasonOrder = []string{"providers", "routes", "contracts", "migrations", "starters"}
+
+// syncReason names the derived-artifact source a changed file belongs to, or "" when `make sync`
+// has nothing to regenerate for it.
+func syncReason(file string) string {
+	if strings.HasPrefix(file, "packages/contracts/") {
+		if file == "packages/contracts/openapi.yaml" || strings.HasPrefix(file, "packages/contracts/fragments/") {
+			return "contracts"
+		}
+		return ""
+	}
+	if !strings.HasPrefix(file, "api/") || !strings.HasSuffix(file, ".go") || strings.HasSuffix(file, "_test.go") {
+		return ""
+	}
+	base := file[strings.LastIndex(file, "/")+1:]
+	switch {
+	case strings.HasPrefix(file, "api/database/migrations/"):
+		return "migrations"
+	case strings.HasPrefix(file, "api/internal/starter/") || file == "api/internal/infra/config/starters.go":
+		return "starters"
+	case base == "provider.go" || base == "wire.go" || strings.HasPrefix(file, "api/internal/wiring/"):
+		return "providers"
+	case base == "routes.go" || strings.HasPrefix(file, "api/routes/"):
+		return "routes"
+	}
+	return ""
 }
 
 var contractDocByToken = map[string]string{
@@ -335,27 +445,29 @@ func buildContextReport(branch, base string, changedFiles []string) contextRepor
 	apiBroadChange := false
 	apiRouteChange := false
 	contractSet := make(map[string]struct{})
+	syncSet := make(map[string]struct{})
 
 	for _, file := range files {
-		switch {
-		case strings.HasPrefix(file, "api/"):
-			unitSet["api"] = struct{}{}
-			if strings.HasPrefix(file, "api/internal/modules/") {
-				rest := strings.TrimPrefix(file, "api/internal/modules/")
-				if mod, _, ok := strings.Cut(rest, "/"); ok && mod != "" {
-					apiModules[mod] = struct{}{}
-					if doc, matched := contractDocByToken[strings.ToLower(mod)]; matched {
-						contractSet[doc] = struct{}{}
-					}
-				} else {
-					apiBroadChange = true
+		if reason := syncReason(file); reason != "" {
+			syncSet[reason] = struct{}{}
+		}
+		unit, ok := contextUnitFor(file)
+		if !ok {
+			continue
+		}
+		unitSet[unit.name] = struct{}{}
+		if unit.contractTokens {
+			addContractsFromPathTokens(file, contractSet)
+		}
+
+		switch unit.name {
+		case "api":
+			mod, _, inModule := strings.Cut(strings.TrimPrefix(file, "api/internal/modules/"), "/")
+			if strings.HasPrefix(file, "api/internal/modules/") && inModule && mod != "" {
+				apiModules[mod] = struct{}{}
+				if doc, matched := contractDocByToken[strings.ToLower(mod)]; matched {
+					contractSet[doc] = struct{}{}
 				}
-			} else if strings.HasPrefix(file, "api/internal/infra/") ||
-				strings.HasPrefix(file, "api/cmd/") ||
-				strings.HasPrefix(file, "api/internal/wiring/") ||
-				strings.HasPrefix(file, "api/internal/bootstrap/") ||
-				file == "api/go.mod" || file == "api/go.sum" {
-				apiBroadChange = true
 			} else {
 				apiBroadChange = true
 			}
@@ -363,67 +475,29 @@ func buildContextReport(branch, base string, changedFiles []string) contextRepor
 				apiRouteChange = true
 			}
 
-		case strings.HasPrefix(file, "apps/web/"):
-			unitSet["apps/web"] = struct{}{}
-			addContractsFromPathTokens(file, contractSet)
-
-		case strings.HasPrefix(file, "apps/admin/"):
-			unitSet["apps/admin"] = struct{}{}
-			addContractsFromPathTokens(file, contractSet)
-
-		case strings.HasPrefix(file, "packages/contracts/"):
-			unitSet["packages/contracts"] = struct{}{}
+		case "packages/contracts":
 			if file == "packages/contracts/openapi.yaml" {
 				contractSet["packages/contracts/OPENAPI.md"] = struct{}{}
 			} else if strings.HasSuffix(file, ".md") && file != "packages/contracts/README.md" && !strings.Contains(strings.TrimPrefix(file, "packages/contracts/"), "/") {
 				contractSet[file] = struct{}{}
 			}
 
-		case strings.HasPrefix(file, "tools/"):
-			unitSet["tools"] = struct{}{}
-
-		case strings.HasPrefix(file, ".agents/") ||
-			file == "AGENTS.md" ||
-			file == "CONTEXT.md" ||
-			strings.HasPrefix(file, "docs/"):
-			unitSet[".agents"] = struct{}{}
-
-		case file == "Makefile" ||
-			strings.HasPrefix(file, ".github/") ||
-			strings.HasPrefix(file, "compose.") ||
-			strings.HasPrefix(file, "docker-compose"):
-			unitSet["root"] = struct{}{}
+		case "packages/contract-types":
+			contractSet["packages/contracts/OPENAPI.md"] = struct{}{}
 		}
 	}
 
 	impactedUnits := make([]string, 0, len(unitSet))
-	for _, unit := range canonicalUnitOrder {
-		if _, ok := unitSet[unit]; ok {
-			impactedUnits = append(impactedUnits, unit)
-		}
-	}
-
-	readFirst := make([]string, 0, len(impactedUnits))
+	readFirst := make([]string, 0, len(unitSet))
 	readSeen := make(map[string]struct{})
-	addReadFirst := func(doc string) {
-		if _, exists := readSeen[doc]; exists {
-			return
+	for _, unit := range contextUnits {
+		if _, ok := unitSet[unit.name]; !ok {
+			continue
 		}
-		readSeen[doc] = struct{}{}
-		readFirst = append(readFirst, doc)
-	}
-	for _, unit := range impactedUnits {
-		switch unit {
-		case "api":
-			addReadFirst("api/AGENTS.md")
-		case "apps/web":
-			addReadFirst("apps/web/AGENTS.md")
-		case "apps/admin":
-			addReadFirst("apps/admin/AGENTS.md")
-		case "packages/contracts":
-			addReadFirst("packages/contracts/README.md")
-		case ".agents", "root":
-			addReadFirst("AGENTS.md")
+		impactedUnits = append(impactedUnits, unit.name)
+		if _, exists := readSeen[unit.readFirst]; unit.readFirst != "" && !exists {
+			readSeen[unit.readFirst] = struct{}{}
+			readFirst = append(readFirst, unit.readFirst)
 		}
 	}
 
@@ -432,6 +506,13 @@ func buildContextReport(branch, base string, changedFiles []string) contextRepor
 		activeContracts = append(activeContracts, doc)
 	}
 	sort.Strings(activeContracts)
+
+	syncReasons := make([]string, 0, len(syncSet))
+	for _, reason := range syncReasonOrder {
+		if _, ok := syncSet[reason]; ok {
+			syncReasons = append(syncReasons, reason)
+		}
+	}
 
 	verifyCommands := buildVerifyCommands(impactedUnits, apiModules, apiBroadChange, apiRouteChange)
 
@@ -444,6 +525,7 @@ func buildContextReport(branch, base string, changedFiles []string) contextRepor
 		ImpactedUnits:   impactedUnits,
 		ReadFirst:       readFirst,
 		ActiveContracts: activeContracts,
+		SyncReasons:     syncReasons,
 		VerifyCommands:  verifyCommands,
 	}
 }
@@ -457,6 +539,8 @@ func addContractsFromPathTokens(path string, contracts map[string]struct{}) {
 	}
 }
 
+// buildVerifyCommands puts the default first: `make verify-changed` selects and runs the narrowest
+// checks for the working tree. The commands after it are the same checks one at a time.
 func buildVerifyCommands(impactedUnits []string, apiModules map[string]struct{}, apiBroadChange, apiRouteChange bool) []string {
 	commands := make([]string, 0)
 	seen := make(map[string]struct{})
@@ -467,10 +551,18 @@ func buildVerifyCommands(impactedUnits []string, apiModules map[string]struct{},
 		seen[cmd] = struct{}{}
 		commands = append(commands, cmd)
 	}
+	if len(impactedUnits) > 0 {
+		addCmd(contextVerifyDefault)
+	}
+
+	units := make(map[string]contextUnit, len(contextUnits))
+	for _, unit := range contextUnits {
+		units[unit.name] = unit
+	}
 
 	hasRoot := false
-	for _, unit := range impactedUnits {
-		switch unit {
+	for _, name := range impactedUnits {
+		switch name {
 		case "api":
 			if apiBroadChange || len(apiModules) == 0 {
 				addCmd("cd api && go test ./...")
@@ -487,16 +579,12 @@ func buildVerifyCommands(impactedUnits []string, apiModules map[string]struct{},
 			if apiRouteChange {
 				addCmd("cd api && make route-catalog-check")
 			}
-		case "apps/web":
-			addCmd("cd apps/web && corepack pnpm type-check && corepack pnpm lint")
-		case "apps/admin":
-			addCmd("cd apps/admin && corepack pnpm type-check && corepack pnpm lint")
-		case "packages/contracts":
-			addCmd("make contract-check")
-		case ".agents", "tools":
-			addCmd("make agent-check-changed")
 		case "root":
 			hasRoot = true
+		default:
+			for _, cmd := range units[name].verify {
+				addCmd(cmd)
+			}
 		}
 	}
 
@@ -531,6 +619,9 @@ func formatContextAgent(report contextReport) string {
 	lines = append(lines, "Units: "+joinOrNone(report.ImpactedUnits))
 	lines = append(lines, "Read first: "+joinOrNone(report.ReadFirst))
 	lines = append(lines, "Contracts: "+joinOrNone(report.ActiveContracts))
+	if len(report.SyncReasons) > 0 {
+		lines = append(lines, fmt.Sprintf("Sync first: %s (%s changed)", contextSyncCommand, strings.Join(report.SyncReasons, ", ")))
+	}
 
 	if len(report.ChangedFiles) == 0 {
 		lines = append(lines, "Files (0): none")
@@ -551,7 +642,7 @@ func formatContextAgent(report contextReport) string {
 	if len(report.VerifyCommands) == 0 {
 		lines = append(lines, "Verify: none")
 	} else {
-		lines = append(lines, "Verify:")
+		lines = append(lines, "Verify (the first is the default; the rest are single checks):")
 		limit := len(report.VerifyCommands)
 		if limit > contextMaxAgentVerify {
 			limit = contextMaxAgentVerify

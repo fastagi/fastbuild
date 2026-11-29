@@ -135,11 +135,89 @@ func TestMakeModuleGeneratesAnOrganizationScopedStarter(t *testing.T) {
 	assert.FileExists(t, filepath.Join(module, "repository_postgres_test.go"))
 }
 
+// TestMakeModuleGeneratesAUserScopedStarter proves the --scope=user output without edits: its
+// service tests reject another user, and its repository test proves the same in SQL when
+// FASTBUILD_TEST_POSTGRES_DSN is set.
+func TestMakeModuleGeneratesAUserScopedStarter(t *testing.T) {
+	tmp := assertGeneratedStarterBuildsAndPasses(t, []string{"BlogPost", "--scope=user"})
+
+	read := func(parts ...string) string {
+		raw, err := os.ReadFile(filepath.Join(append([]string{tmp}, parts...)...))
+		require.NoError(t, err)
+		return string(raw)
+	}
+	module := []string{"internal", "modules", "blog_post"}
+	file := func(name string) string { return read(append(module, name)...) }
+
+	routes := file("routes.go")
+	assert.Contains(t, routes, `group.WithMiddleware("auth")`)
+	assert.NotContains(t, routes, "organization_context")
+	assert.NotContains(t, routes, "user_id", "no route names a user in its path")
+
+	handler := file("handler.go")
+	assert.Equal(t, 5, strings.Count(handler, "httphandler.GetUserID(c)"), "every handler takes the signed-in user")
+	assert.NotContains(t, handler, "OrganizationContext")
+	assert.NotContains(t, file("dto.go"), "UserID", "a request body never names the owner")
+
+	assert.NotContains(t, file("provider.go"), "config.StarterOrganization")
+	assert.Contains(t, read("internal", "domain", "blog_post.go"), "UserID")
+	assert.Contains(t, file("model.go"), "UserID")
+
+	repository := file("repository.go")
+	assert.NotContains(t, repository, ".Save(", "Save writes by primary key alone")
+	assert.Equal(t, 3, strings.Count(repository, `"user_id = ? AND id = ?"`), "read, update, and delete name the owner")
+	assert.Contains(t, repository, `Where("user_id = ?", userID)`)
+	assert.Contains(t, file("repository_postgres_test.go"), "testplatform.OpenPostgres")
+
+	migrations, err := filepath.Glob(filepath.Join(tmp, "database", "migrations", "*_create_blog_posts_table.go"))
+	require.NoError(t, err)
+	require.Len(t, migrations, 1)
+	migration, err := os.ReadFile(migrations[0])
+	require.NoError(t, err)
+	assert.Contains(t, string(migration), "user_id bigint NOT NULL")
+	assert.Contains(t, string(migration), "REFERENCES users (id)")
+	assert.Contains(t, string(migration), "CREATE INDEX idx_blog_posts_user_id ON blog_posts (user_id, id)")
+}
+
+func TestMakeModuleParsesScope(t *testing.T) {
+	for _, scope := range []string{moduleScopeOrganization, moduleScopeUser} {
+		name, parsed, err := parseMakeModuleArgs([]string{"BlogPost", "--scope=" + scope})
+		require.NoError(t, err)
+		assert.Equal(t, "BlogPost", name)
+		assert.Equal(t, scope, parsed)
+	}
+	_, parsed, err := parseMakeModuleArgs([]string{"BlogPost"})
+	require.NoError(t, err)
+	assert.Empty(t, parsed)
+}
+
 func TestMakeModuleRejectsUnknownScope(t *testing.T) {
-	_, _, err := parseMakeModuleArgs([]string{"BlogPost", "--scope=team"})
-	require.ErrorContains(t, err, "--scope=organization")
-	_, _, err = parseMakeModuleArgs([]string{"--scope=organization"})
+	for _, scope := range []string{"team", ""} {
+		_, _, err := parseMakeModuleArgs([]string{"BlogPost", "--scope=" + scope})
+		require.ErrorContains(t, err, "--scope=organization")
+		require.ErrorContains(t, err, "--scope=user")
+	}
+	_, _, err := parseMakeModuleArgs([]string{"--scope=organization"})
 	require.ErrorContains(t, err, "module name is required")
+	_, _, err = parseMakeModuleArgs([]string{"--scope=user"})
+	require.ErrorContains(t, err, "module name is required")
+}
+
+func TestUserScopedOpenAPIFragmentOnlyStatesTheOwnership(t *testing.T) {
+	assert.NotContains(t, userScopedOpenAPIFragmentTemplate, unownedFragmentDescription)
+	assert.Contains(t, userScopedOpenAPIFragmentTemplate, "owned by the signed-in user")
+	assert.NotContains(t, userScopedOpenAPIFragmentTemplate, "OrganizationContext")
+	assert.Equal(t,
+		strings.Replace(openAPIFragmentTemplate, unownedFragmentDescription, "", 1),
+		strings.Replace(userScopedOpenAPIFragmentTemplate,
+			"resources owned by the signed-in user; another user's record is reported as not found.", "", 1),
+		"the user scope changes nothing but the ownership description")
+
+	var rendered bytes.Buffer
+	require.NoError(t, template.Must(template.New("").Parse(userScopedOpenAPIFragmentTemplate)).
+		Execute(&rendered, moduleScaffoldData("BlogPost")))
+	var fragment map[string]any
+	require.NoError(t, yaml.Unmarshal(rendered.Bytes(), &fragment), "the fragment must stay valid YAML")
 }
 
 func TestScopedOpenAPIFragmentRequiresTheOrganizationHeaderOnEveryOperation(t *testing.T) {
