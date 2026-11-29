@@ -1,15 +1,11 @@
 import { createFileRoute, redirect } from '@tanstack/react-router';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { isFeatureEnabled } from '@/config/env';
 import { SignInPage } from '@/features/operator-session/components/sign-in-page';
 
 // Only console paths are accepted so the sign-in page cannot become an open redirect.
 const searchSchema = z.object({
-  redirect: z
-    .string()
-    .regex(/^\/console(?:[/?#]|$)/)
-    .optional()
-    .catch(undefined),
+  redirect: z.catch(z.optional(z.string().check(z.regex(/^\/console(?:[/?#]|$)/))), undefined),
 });
 
 export const Route = createFileRoute('/login')({

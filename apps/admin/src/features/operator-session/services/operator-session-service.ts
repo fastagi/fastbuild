@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { assertContract, type Accepts, type ContractData, type ContractRequest, type Sends } from '@/http/contract';
 import { http } from '@/http/client';
 import {
@@ -20,7 +20,7 @@ import {
 
 const mfaChallengeVerifyResultSchema = z.union([
   operatorSessionSchema,
-  z.object({ user: z.unknown() }).passthrough(),
+  z.looseObject({ user: z.unknown() }),
 ]);
 
 export const operatorSessionService = {
