@@ -34,15 +34,20 @@ state, server-owned profile data, or sensitive attributes beside it.
 
 ```text
 src/i18n/
-├── resources.ts     Locale messages and `SupportedLocale`
+├── source.ts        `en-US` source messages, bundled with the entry
+├── resources.ts     Translated locales, the locale map, and `SupportedLocale`
 ├── locale.ts        Pure normalization and preference resolution
 ├── locale.test.ts   Locale contract tests
 └── index.ts         i18next initialization and browser lifecycle
 ```
 
-The current catalog is intentionally compact for the lightweight shell. Split
-it into feature-owned namespaces or lazy resources when catalog size becomes a
-measured bundle concern; preserve the same locale IDs and key ownership.
+`en-US` is the source and fallback locale, so `source.ts` ships with the entry.
+`resources.ts` holds every translated locale and is loaded with `import()` only
+when one of them is selected; `index.ts` exports `i18nReady`, and `main.tsx`
+renders after it so the first paint never shows fallback copy. Do not import
+`resources.ts` at runtime from eager code; import its types only. Split the
+catalog into feature-owned namespaces when its size becomes a measured bundle
+concern; preserve the same locale IDs and key ownership.
 
 The `en-US` resource defines the source shape. TypeScript rejects missing or
 misplaced `zh-Hans` keys, and a compile-time parity check requires translated
@@ -51,8 +56,8 @@ names.
 
 ## Adding Messages
 
-1. Add semantic keys to the `en-US` resource.
-2. Add the same tree to `zh-Hans`.
+1. Add semantic keys to the `en-US` resource in `source.ts`.
+2. Add the same tree to `zh-Hans` in `resources.ts`.
 3. Use complete messages instead of concatenated translated fragments.
 4. Use i18next interpolation for dynamic values.
 5. Keep backend messages out of UI copy; map stable `error_code` values to
@@ -65,7 +70,8 @@ feature-neutral primitives where practical.
 
 1. Add a BCP 47 resource key and native language label.
 2. Cover the complete formal UI message tree.
-3. Extend `SupportedLocale` through the resource key.
+3. Extend `SupportedLocale` through the resource key in `resources.ts` and add
+   the locale to the list in `locale.ts`.
 4. Add normalization rules only for valid aliases.
 5. Update the typed `VITE_DEFAULT_LOCALE` schema and `.env.example`.
 6. Add locale resolution, formatting, and visible-copy tests.
