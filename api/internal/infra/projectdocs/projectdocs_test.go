@@ -3,6 +3,7 @@ package projectdocs
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -157,7 +158,11 @@ func TestAuthorityMapMatchesThisRepository(t *testing.T) {
 	units := map[string]bool{}
 	for _, entry := range entries {
 		units[entry.Unit] = true
-		assert.Empty(t, entry.Missing, "%s: %s", entry.Source, entry.Concern)
+		// project:init strips docs/scaffold/, so an initialized project lacks those guides.
+		missing := slices.DeleteFunc(slices.Clone(entry.Missing), func(linked string) bool {
+			return strings.HasPrefix(linked, "docs/scaffold/")
+		})
+		assert.Empty(t, missing, "%s: %s", entry.Source, entry.Concern)
 		for _, linked := range entry.Paths {
 			if strings.HasSuffix(linked, "/") {
 				continue
