@@ -1,7 +1,13 @@
 package infra
 
 import (
+	"context"
+
 	"github.com/google/wire"
+	"gorm.io/gorm"
+
+	"github.com/fastagi/fastbuild/api/internal/capabilities/workflow"
+	"github.com/fastagi/fastbuild/api/internal/capabilities/workflow/durable"
 
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
 	"github.com/fastagi/fastbuild/api/internal/infra/database"
@@ -40,10 +46,35 @@ var ConfiguredProviderSet = wire.NewSet(
 
 	// Rate-limit stores - process-local or shared PostgreSQL, from the typed config
 	ratelimit.ProvideStores,
+
+	// Durable workflows - PostgreSQL run ledger on the workflow queue; nil without a database
+	NewDurableWorkflows,
 )
 
 // NewEventBus provides the process event bus. Asynchronous deliveries published with a
 // transaction context start only after that transaction commits.
 func NewEventBus() *events.EventBus {
 	return events.NewEventBus(events.WithAfterCommit(database.AfterCommit))
+}
+
+// NewDurableWorkflows provides the durable workflow engine on the process workflow queue. Runs
+// started or resumed inside database.RunInTransaction commit or roll back with it, together with
+// the queue job that advances them. Without a database it returns a nil engine, whose methods
+// report durable.ErrUnavailable.
+func NewDurableWorkflows(cfg *config.Config, db *gorm.DB) (*durable.Engine, error) {
+	if db == nil {
+		return nil, nil
+	}
+	return durable.New(durable.Options{
+		Database:    db,
+		Queue:       workflow.GlobalQueue(),
+		Transaction: database.TransactionFromContext,
+		RunInTransaction: func(ctx context.Context, fn func(ctx context.Context) error) error {
+			return database.RunInSavepoint(ctx, db, fn)
+		},
+		DefaultQueue:  cfg.Queue.DefaultQueue,
+		LeaseDuration: cfg.Queue.LeaseDuration,
+		// One advance must end well inside the queue worker's job timeout.
+		AdvanceBudget: cfg.Queue.WorkerTimeout / 2,
+	})
 }

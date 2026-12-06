@@ -11,6 +11,18 @@ has an impact level:
 Newest changes come first. Merge the upstream branch, run `make check`, then work through the
 entries in order.
 
+## Unreleased — Durable workflows
+
+### Medium — New core migration and two schedules
+
+Run migrations: `2026_12_06_000000_create_workflow_runs_tables` creates the empty `workflow_runs`
+and `workflow_run_steps` tables for every starter selection. `app.Application` has a new
+`Workflows` field (`*durable.Engine`, nil without a database); regenerate Wire if the fork builds
+its own application struct. With `SCHEDULER_ENABLED=true` and a database, the scheduler now also
+runs `workflow:runs:recover` every minute and `workflow:runs:prune` hourly; both are single cheap
+statements while no workflow is in use. Nothing else changes until a module registers a workflow.
+See `api/docs/DURABLE_WORKFLOWS.md`.
+
 ## Unreleased — `apps/` and `packages/` layout
 
 ### High — Deployable units moved under `apps/` and `packages/`

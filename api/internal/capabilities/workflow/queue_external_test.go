@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/fastagi/fastbuild/api/internal/capabilities/workflow"
 )
 
@@ -911,5 +913,43 @@ func TestSyncDriver_WithAfterCommitRunsJobAfterCommit(t *testing.T) {
 	commits.commit()
 	if after, _ := manager.Size(ctx, "default"); after != before+1 {
 		t.Fatalf("size after commit = %d, want %d", after, before+1)
+	}
+}
+
+type factoryBuiltJob struct {
+	Value int `json:"value"`
+
+	sink func(int)
+}
+
+func (j *factoryBuiltJob) Handle(context.Context) error {
+	j.sink(j.Value)
+	return nil
+}
+
+func TestRegisterJobFactoryGivesQueuedJobsTheirDependencies(t *testing.T) {
+	manager := workflow.NewQueueManager()
+	driver := workflow.NewMemoryDriver(4)
+	t.Cleanup(func() { require.NoError(t, driver.Close()) })
+	manager.RegisterDriver("memory", driver)
+	require.NoError(t, manager.SetDefaultDriver("memory"))
+
+	received := make(chan int, 1)
+	manager.RegisterJobFactory(&factoryBuiltJob{}, func() workflow.Job {
+		return &factoryBuiltJob{sink: func(value int) { received <- value }}
+	})
+	// A nil prototype or factory is ignored rather than registered half-way.
+	manager.RegisterJobFactory(nil, func() workflow.Job { return nil })
+	manager.RegisterJobFactory(&factoryBuiltJob{}, nil)
+
+	require.NoError(t, manager.Dispatch(context.Background(), &factoryBuiltJob{Value: 7}))
+	worker := manager.NewWorker(workflow.WorkerConfig{Queue: "default"})
+	require.NoError(t, worker.ProcessNext(context.Background()))
+
+	select {
+	case value := <-received:
+		require.Equal(t, 7, value, "the queued data is decoded into the instance the factory built")
+	case <-time.After(time.Second):
+		t.Fatal("the factory-built job did not run")
 	}
 }

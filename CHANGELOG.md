@@ -8,6 +8,17 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 
 ### Added
 
+- **Durable workflows (API).** `internal/capabilities/workflow/durable` runs a Go function made of
+  named steps to its end across restarts, deploys, and long waits, on the PostgreSQL queue. A
+  finished step is never run again; a step retries with backoff and gets a stable idempotency key;
+  `Sleep` and typed tokens (`NewToken`, `Wait`, `Resume`) wait without holding a worker; `Start`,
+  `StartOnce`, and `Resume` follow `database.RunInTransaction`. Runs are leased with fencing
+  tokens, recovered by the `workflow:runs:recover` schedule, pruned by `workflow:runs:prune`, and
+  operated with `workflow:runs`, `:show`, `:retry`, `:cancel`, `:prune`, and `:recover`.
+  `durabletest` is an in-memory engine for unit tests. There is no HTTP surface. See
+  `api/docs/DURABLE_WORKFLOWS.md`.
+- `workflow.QueueManager.RegisterJobFactory` lets a queue job carry dependencies without a global,
+  and `workflow.WithClock` gives the PostgreSQL queue driver a controllable clock for tests.
 - End-to-end coverage for the main Web and Admin Console flows (registration, organizations,
   webhook endpoints, API keys, assets, command palette, audit details, route errors), WCAG AA checks
   with axe in light and dark mode, and screenshot comparison at phone and desktop widths.
