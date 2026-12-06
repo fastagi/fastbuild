@@ -6,6 +6,9 @@ and supports both lightweight local execution and PostgreSQL-backed durable work
 The implementation lives in `internal/capabilities/workflow`; there is no separate queue or
 scheduler package.
 
+A task with several steps, a long sleep, or a wait for an outside event belongs in a durable
+workflow, which runs on this queue: see [DURABLE_WORKFLOWS.md](DURABLE_WORKFLOWS.md).
+
 ## Driver Matrix
 
 | Driver | Execution | Persistence | Intended use |
@@ -137,15 +140,17 @@ deployments that scale each loop on its own; see [DEPLOYMENT.md](DEPLOYMENT.md#w
 
 ## Built-In Schedules
 
-The scheduler registers one schedule per bounded prune operation. Each runs the same operation as
-the one-shot command of the same name, with that command's default batch and retention. Times are
-UTC.
+The scheduler registers one schedule per bounded maintenance operation. Each runs the same
+operation as the one-shot command of the same name, with that command's default batch and
+retention. Times are UTC.
 
 | Schedule | Cadence | One run | Owner | Enabled when |
 |---|---|---|---|---|
 | `ratelimit:prune` | Hourly at :05 | Deletes expired shared buckets, up to 100 batches of 1,000 | Rate-limit store | `RATE_LIMIT_STORE=postgres` |
 | `auth-session:prune` | Hourly at :17 | Deletes up to 500 terminal sessions older than `AUTH_SESSION_RETENTION` | `user` starter | `DB_ENABLED=true` |
 | `workflow:prune` | Hourly at :27 | Deletes up to 1,000 finished tasks older than 720h | Workflow queue | `QUEUE_DRIVER=postgres` |
+| `workflow:runs:recover` | Every minute | Re-enqueues up to 500 [durable workflow](DURABLE_WORKFLOWS.md) runs whose wake-up was lost | Durable workflows | `DB_ENABLED=true` |
+| `workflow:runs:prune` | Hourly at :37 | Deletes up to 1,000 finished workflow runs older than 720h | Durable workflows | `DB_ENABLED=true` |
 | `asset:prune` | Every 15 minutes | Cleans up to 100 abandoned uploads and deleted objects | `asset` starter | `asset` in `OPTIONAL_STARTERS` |
 | `webhook:prune` | Daily at 03:37 | Deletes terminal history older than `WEBHOOK_EVENT_RETENTION` | `webhook` starter | `webhook` in `OPTIONAL_STARTERS` |
 | `usage:prune` | Daily at 03:47 | Deletes finalized receipts older than 90 days | `usage` starter | `usage` in `OPTIONAL_STARTERS` |
@@ -167,7 +172,7 @@ schedule is not registered.
   `schedule.run_skipped` at debug level. Session locks need a direct connection or a session-mode
   pooler, and each worker needs `DB_MAX_OPEN_CONNS` of at least 2. The lock prevents concurrent
   runs; two replicas whose clocks tick at different seconds of the same minute can each run once,
-  which is safe because every prune is idempotent and bounded.
+  which is safe because every operation is idempotent and bounded.
 - **Bounded runs.** A run processes one command-sized batch, is limited to five minutes, never
   overlaps itself, and runs in its own goroutine so a slow prune does not delay another schedule.
   A backlog larger than the hourly batch drains over later runs, or immediately with the one-shot
@@ -210,6 +215,20 @@ Retry, cancel, and prune emit structured `workflow.task_retried`, `workflow.task
 [built-in schedule](#built-in-schedules) when the scheduler is on; otherwise schedule it like the
 other retention commands. Repeat it while it reports a full batch.
 
+## Jobs With Dependencies
+
+A worker builds a job from its registered type and decodes the queued JSON into it, so a job
+registered with `RegisterJob` can only reach collaborators through globals. Register a factory
+instead when a job needs them:
+
+```go
+manager.RegisterJobFactory(&SendDigest{}, func() workflow.Job {
+	return &SendDigest{mailer: mailer} // unexported fields are not serialized
+})
+```
+
+The factory returns the instance the queued data is decoded into. Dispatch stays the same.
+
 ## Custom Drivers
 
 Downstream applications may implement `workflow.Driver` or `workflow.DurableDriver` for a
@@ -225,6 +244,9 @@ Do not present `QUEUE_DRIVER=memory` as horizontally scalable. Every API or work
 independent queue, so producers and consumers in different replicas cannot see one another's jobs.
 
 ## Verification
+
+`workflow.WithClock` gives the PostgreSQL driver a controllable clock, so a test can make a
+delayed task due without sleeping.
 
 ```bash
 make test-race-critical

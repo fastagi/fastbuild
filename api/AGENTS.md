@@ -166,6 +166,7 @@ Capabilities should not gain HTTP files merely to match that template.
 | Benchmarks and k6 load baseline | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) |
 | Middleware | [docs/MIDDLEWARE.md](docs/MIDDLEWARE.md) |
 | Workflow lifecycle | [docs/WORKFLOW.md](docs/WORKFLOW.md) |
+| Durable multi-step workflows | [docs/DURABLE_WORKFLOWS.md](docs/DURABLE_WORKFLOWS.md) |
 | Deployment | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) |
 | Route discovery | [docs/ROUTE_DISCOVERY.md](docs/ROUTE_DISCOVERY.md) |
 | Architecture decisions | [docs/adr/README.md](docs/adr/README.md) |
