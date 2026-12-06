@@ -165,6 +165,7 @@ type QueueManager struct {
 	defaultDriver string
 	defaultQueue  string
 	jobRegistry   map[string]reflect.Type
+	jobFactories  map[string]func() Job
 }
 
 var (
@@ -187,6 +188,7 @@ func NewQueueManager() *QueueManager {
 		defaultDriver: "sync",
 		defaultQueue:  "default",
 		jobRegistry:   make(map[string]reflect.Type),
+		jobFactories:  make(map[string]func() Job),
 	}
 	manager.RegisterDriver("sync", NewSyncDriver())
 	return manager
@@ -259,11 +261,37 @@ func (m *QueueManager) RegisterJob(job Job) {
 	m.jobRegistry[t.Name()] = t
 }
 
+// RegisterJobFactory registers a job type whose instances need dependencies. Workers build each
+// instance with factory and then decode the queued data into it, so the factory can return a job
+// that already holds its collaborators in fields excluded from JSON. The job type is taken from
+// prototype and must match what factory returns.
+func (m *QueueManager) RegisterJobFactory(prototype Job, factory func() Job) {
+	if prototype == nil || factory == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t := reflect.TypeOf(prototype)
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	m.jobRegistry[t.Name()] = t
+	m.jobFactories[t.Name()] = factory
+}
+
 // createJob creates a job instance from type name
 func (m *QueueManager) createJob(typeName string) (Job, error) {
 	m.mu.RLock()
 	t, ok := m.jobRegistry[typeName]
+	factory := m.jobFactories[typeName]
 	m.mu.RUnlock()
+
+	if factory != nil {
+		if job := factory(); job != nil {
+			return job, nil
+		}
+		return nil, fmt.Errorf("job factory for %s returned nil", typeName)
+	}
 
 	if !ok {
 		return nil, fmt.Errorf("unknown job type: %s", typeName)
