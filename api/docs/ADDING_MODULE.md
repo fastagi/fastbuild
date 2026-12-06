@@ -108,7 +108,10 @@ its verified `OrganizationID`, `MembershipID`, `UserID`, and `Role`. Never autho
 parameter, reject any mismatch instead of allowing two competing scopes. Context-protected
 mutations automatically make the verified organization identifiers available to the audit change
 collector. Named middleware must be registered before route assembly; an unknown name stops startup
-instead of silently leaving a route unprotected.
+instead of silently leaving a route unprotected. Startup reports it together with every other
+assembly problem (duplicate routes or route names, undeclared error codes, unknown permission keys,
+unowned migrations); see [Assembly Validation](CONFIGURATION.md#assembly-validation) and run
+`go run ./cmd/fastbuild doctor` after adding a module.
 
 Test at least missing selection, malformed selection, non-member non-disclosure, current role, and
 membership removal. The public behavior is defined in

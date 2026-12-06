@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/fastagi/fastbuild/api/internal/infra/preflight"
 	"github.com/fastagi/fastbuild/api/pkg/response"
 )
 
@@ -26,6 +27,8 @@ type Route struct {
 	middleware  []Middleware
 	router      *Router
 	constraints map[string]*regexp.Regexp
+	// detached marks a route a collecting router refused to register; see Router.addRoute.
+	detached bool
 }
 
 // Shared constraint patterns are compiled once per process.
@@ -39,11 +42,26 @@ var (
 )
 
 // Name sets the route name for URL generation
+//
+// A name must identify one route. Reusing a name keeps the latest route for URL generation and is
+// reported through Router.Problems.
 func (r *Route) Name(name string) *Route {
 	r.name = name
-	if r.router != nil {
-		r.router.namedRoutes[name] = r
+	if r.router == nil || r.detached {
+		return r
 	}
+	if existing, taken := r.router.namedRoutes[name]; taken && existing != r {
+		r.router.report(preflight.Problem{
+			Code:  preflight.CodeRouteDuplicateName,
+			Owner: r.router.owner,
+			Message: fmt.Sprintf(
+				"route name %q is used by %s %s (%s) and %s %s",
+				name, existing.method, existing.path, existing.router.owner, r.method, r.path,
+			),
+			Hint: "give each route a unique name",
+		})
+	}
+	r.router.namedRoutes[name] = r
 	return r
 }
 
@@ -67,9 +85,23 @@ type Router struct {
 	middlewareGroups map[string][]Middleware
 	middlewareAlias  map[string]Middleware
 	globalPatterns   map[string]string
+	// owner names the starter whose registration code is running; see OwnedBy.
+	owner string
+	// state is shared by every group derived from one root router.
+	state *assemblyState
 }
 
-// New creates a new Router wrapping a gin.Engine
+// assemblyState records what one router tree has assembled so defects can be reported together.
+type assemblyState struct {
+	collecting       bool
+	problems         []preflight.Problem
+	routes           map[string]*Route // "METHOD /path"
+	shapes           map[string]*Route // "METHOD /path" with parameter names erased
+	middlewareOwners map[string]string
+}
+
+// New creates a strict Router wrapping a gin.Engine: an unknown middleware name or a conflicting
+// route panics at the registration that causes it.
 func New(engine *gin.Engine) *Router {
 	return &Router{
 		engine:           engine,
@@ -78,7 +110,49 @@ func New(engine *gin.Engine) *Router {
 		middlewareGroups: make(map[string][]Middleware),
 		middlewareAlias:  make(map[string]Middleware),
 		globalPatterns:   make(map[string]string),
+		owner:            preflight.OwnerCore,
+		state: &assemblyState{
+			routes:           make(map[string]*Route),
+			shapes:           make(map[string]*Route),
+			middlewareOwners: make(map[string]string),
+		},
 	}
+}
+
+// NewCollecting creates a Router that records assembly defects instead of panicking at the first
+// one, so a caller can report all of them together. A defective registration is skipped (an unknown
+// middleware name protects nothing), so the caller MUST read Problems after assembly and refuse to
+// serve the engine when it is not empty.
+func NewCollecting(engine *gin.Engine) *Router {
+	r := New(engine)
+	r.state.collecting = true
+	return r
+}
+
+// OwnedBy returns a view of this router that attributes later registrations to owner, normally the
+// starter name. Groups created from the view inherit the owner.
+func (r *Router) OwnedBy(owner string) *Router {
+	if r == nil {
+		return nil
+	}
+	view := *r
+	view.middleware = append([]Middleware{}, r.middleware...)
+	if owner != "" {
+		view.owner = owner
+	}
+	return &view
+}
+
+// Problems returns every assembly defect recorded so far in deterministic order. A strict router
+// records only the defects it does not panic on (reused route and middleware names).
+func (r *Router) Problems() []preflight.Problem {
+	problems := append([]preflight.Problem(nil), r.state.problems...)
+	preflight.Sort(problems)
+	return problems
+}
+
+func (r *Router) report(problem preflight.Problem) {
+	r.state.problems = append(r.state.problems, problem)
 }
 
 // Group creates a new route group with shared attributes
@@ -93,6 +167,8 @@ func (r *Router) Group(prefix string, fn func(*Router)) *Router {
 		middlewareGroups: r.middlewareGroups,
 		middlewareAlias:  r.middlewareAlias,
 		globalPatterns:   r.globalPatterns,
+		owner:            r.owner,
+		state:            r.state,
 	}
 	fn(child)
 	return r
@@ -110,6 +186,8 @@ func (r *Router) Prefix(prefix string) *Router {
 		middlewareGroups: r.middlewareGroups,
 		middlewareAlias:  r.middlewareAlias,
 		globalPatterns:   r.globalPatterns,
+		owner:            r.owner,
+		state:            r.state,
 	}
 }
 
@@ -191,9 +269,78 @@ func (r *Router) addRoute(method, path string, handler Handler) *Route {
 		router:      r,
 		constraints: make(map[string]*regexp.Regexp),
 	}
-	// Register with a wrapper that will apply constraints
-	r.group.Handle(method, path, route.wrapHandler())
+	if !r.state.collecting {
+		// Register with a wrapper that will apply constraints
+		r.group.Handle(method, path, route.wrapHandler())
+		return route
+	}
+
+	// Collecting mode: report the defect and leave the route out of the engine, so one bad
+	// registration cannot hide the ones after it.
+	key := method + " " + route.path
+	shape := method + " " + routeShape(route.path)
+	if existing, duplicate := r.state.routes[key]; duplicate {
+		route.detached = true
+		r.report(preflight.Problem{
+			Code:    preflight.CodeRouteDuplicate,
+			Owner:   r.owner,
+			Message: fmt.Sprintf("%s is registered more than once (first by %s)", key, existing.router.owner),
+			Hint:    "remove one registration or change its method or path",
+		})
+		return route
+	}
+	if existing, ambiguous := r.state.shapes[shape]; ambiguous {
+		route.detached = true
+		r.report(preflight.Problem{
+			Code:  preflight.CodeRouteAmbiguous,
+			Owner: r.owner,
+			Message: fmt.Sprintf(
+				"%s matches the same requests as %s %s (%s)",
+				key, existing.method, existing.path, existing.router.owner,
+			),
+			Hint: "two routes may not differ only by parameter name; merge them or change a static segment",
+		})
+		return route
+	}
+	if conflict := r.tryHandle(method, path, route.wrapHandler()); conflict != "" {
+		route.detached = true
+		r.report(preflight.Problem{
+			Code:    preflight.CodeRouteConflict,
+			Owner:   r.owner,
+			Message: fmt.Sprintf("%s cannot be registered: %s", key, conflict),
+			Hint:    "change the path so it does not collide with an existing route or wildcard",
+		})
+		return route
+	}
+	r.state.routes[key] = route
+	r.state.shapes[shape] = route
 	return route
+}
+
+// tryHandle registers a route and returns the engine's refusal, if any, as text. Gin reports
+// conflicts it detects itself (wildcards, routes registered directly on the engine) by panicking.
+func (r *Router) tryHandle(method, path string, handler Handler) (conflict string) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			conflict = fmt.Sprint(recovered)
+		}
+	}()
+	r.group.Handle(method, path, handler)
+	return ""
+}
+
+// routeShape erases parameter names, so "/users/:id" and "/users/:name" compare equal.
+func routeShape(path string) string {
+	segments := strings.Split(path, "/")
+	for index, segment := range segments {
+		switch {
+		case strings.HasPrefix(segment, ":"):
+			segments[index] = ":"
+		case strings.HasPrefix(segment, "*"):
+			segments[index] = "*"
+		}
+	}
+	return strings.Join(segments, "/")
 }
 
 // wrapHandler wraps the handler with constraint middleware
@@ -374,18 +521,36 @@ func (r *Router) Routes() map[string]string {
 
 // MiddlewareGroup registers a named middleware group
 func (r *Router) MiddlewareGroup(name string, middleware ...Middleware) *Router {
+	r.claimMiddlewareName(name)
 	r.middlewareGroups[name] = middleware
 	return r
 }
 
 // AliasMiddleware registers a middleware alias
 func (r *Router) AliasMiddleware(alias string, middleware Middleware) *Router {
+	r.claimMiddlewareName(alias)
 	r.middlewareAlias[alias] = middleware
 	return r
 }
 
+// claimMiddlewareName reports a name registered twice: the later registration silently replaces
+// (or, across a group and an alias, is shadowed by) the earlier one, which can swap a guard.
+func (r *Router) claimMiddlewareName(name string) {
+	if previous, taken := r.state.middlewareOwners[name]; taken {
+		r.report(preflight.Problem{
+			Code:    preflight.CodeMiddlewareDuplicate,
+			Owner:   r.owner,
+			Message: fmt.Sprintf("middleware name %q is registered more than once (first by %s)", name, previous),
+			Hint:    "rename one registration; a middleware name must have exactly one owner",
+		})
+		return
+	}
+	r.state.middlewareOwners[name] = r.owner
+}
+
 // WithMiddleware applies middleware by name (group or alias).
-// Unknown names panic during route assembly so authorization typos cannot fail open.
+// Unknown names panic during route assembly so authorization typos cannot fail open. A collecting
+// router reports the name instead; its caller refuses to serve (see NewCollecting).
 func (r *Router) WithMiddleware(names ...string) *Router {
 	var middlewares []Middleware
 	for _, name := range names {
@@ -393,6 +558,13 @@ func (r *Router) WithMiddleware(names ...string) *Router {
 			middlewares = append(middlewares, group...)
 		} else if alias, ok := r.middlewareAlias[name]; ok {
 			middlewares = append(middlewares, alias)
+		} else if r.state.collecting {
+			r.report(preflight.Problem{
+				Code:    preflight.CodeMiddlewareUnregistered,
+				Owner:   r.owner,
+				Message: fmt.Sprintf("middleware %q is applied under %q but never registered", name, r.prefix),
+				Hint:    "register it in RegisterMiddleware of an active starter, select the starter that owns it, or fix the name",
+			})
 		} else {
 			panic(fmt.Sprintf("router: middleware %q is not registered", name))
 		}
