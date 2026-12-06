@@ -8,7 +8,6 @@ import (
 	"github.com/fastagi/fastbuild/api/internal/starter/assembly"
 	"github.com/fastagi/fastbuild/api/pkg/handler"
 	"github.com/fastagi/fastbuild/api/pkg/pagination"
-	"github.com/fastagi/fastbuild/api/pkg/response"
 )
 
 // Handler owns permission starter HTTP routes.
@@ -31,174 +30,140 @@ func NewHandler(service *service, guard *Guard) *Handler {
 func (h *Handler) Name() string { return config.StarterPermission }
 
 // GetEffective returns the current persisted permission context.
-func (h *Handler) GetEffective(c *gin.Context) {
-	organization, ok := permissionOrganizationContext(c)
-	if !ok {
-		return
+func (h *Handler) GetEffective(c *gin.Context) (any, error) {
+	organization, err := permissionOrganizationContext(c)
+	if err != nil {
+		return nil, err
 	}
 	effective, err := h.service.Effective(c.Request.Context(), organization)
-	if err != nil {
-		response.HandleError(c, "Failed to resolve permission context", err)
-		return
-	}
-	response.Success(c, effective)
+	return effective, handler.Fail("Failed to resolve permission context", err)
 }
 
 // ListPermissions returns the immutable code-owned catalog.
-func (h *Handler) ListPermissions(c *gin.Context) {
-	organization, ok := permissionOrganizationContext(c)
-	if !ok {
-		return
+func (h *Handler) ListPermissions(c *gin.Context) (any, error) {
+	organization, err := permissionOrganizationContext(c)
+	if err != nil {
+		return nil, err
 	}
 	permissions, err := h.service.Catalog(c.Request.Context(), organization)
 	if err != nil {
-		response.HandleError(c, "Failed to list permissions", err)
-		return
+		return nil, handler.Fail("Failed to list permissions", err)
 	}
-	response.Success(c, &PermissionCatalogResponse{Permissions: permissions})
+	return &PermissionCatalogResponse{Permissions: permissions}, nil
 }
 
 // ListRoles returns paginated access roles for the active organization.
-func (h *Handler) ListRoles(c *gin.Context) {
-	organization, ok := permissionOrganizationContext(c)
-	if !ok {
-		return
+func (h *Handler) ListRoles(c *gin.Context) (any, error) {
+	organization, err := permissionOrganizationContext(c)
+	if err != nil {
+		return nil, err
 	}
 	page := pagination.FromContext(c)
 	roles, total, err := h.service.ListRoles(c.Request.Context(), organization, page.GetPage(), page.GetPerPage())
 	if err != nil {
-		response.HandleError(c, "Failed to list access roles", err)
-		return
+		return nil, handler.Fail("Failed to list access roles", err)
 	}
 	paginator := pagination.NewPaginator(roles, total, page.GetPage(), page.GetPerPage())
 	paginator.SetPath(c.Request.URL.Path)
-	response.Success(c, paginator)
+	return paginator, nil
 }
 
 // GetRole returns one active-organization access role.
-func (h *Handler) GetRole(c *gin.Context) {
-	organization, roleID, ok := permissionContextAndID(c, "id")
-	if !ok {
-		return
+func (h *Handler) GetRole(c *gin.Context) (any, error) {
+	organization, roleID, err := permissionContextAndID(c, "id")
+	if err != nil {
+		return nil, err
 	}
 	role, err := h.service.GetRole(c.Request.Context(), organization, roleID)
-	if err != nil {
-		response.HandleError(c, "Access role not found", err)
-		return
-	}
-	response.Success(c, role)
+	return role, handler.Fail("Access role not found", err)
 }
 
 // CreateRole creates one access role.
-func (h *Handler) CreateRole(c *gin.Context) {
-	organization, ok := permissionOrganizationContext(c)
-	if !ok {
-		return
+func (h *Handler) CreateRole(c *gin.Context) (any, error) {
+	organization, err := permissionOrganizationContext(c)
+	if err != nil {
+		return nil, err
 	}
 	var request CreateAccessRoleRequest
-	if !handler.BindJSON(c, &request) {
-		return
-	}
-	if errors := request.validationErrors(); len(errors) > 0 {
-		response.ValidationFailed(c, errors)
-		return
+	if err = decodeValidated(c, &request); err != nil {
+		return nil, err
 	}
 	role, err := h.service.CreateRole(c.Request.Context(), organization, &request)
-	if err != nil {
-		response.HandleError(c, "Failed to create access role", err)
-		return
-	}
-	response.Created(c, role)
+	return handler.Created(role), handler.Fail("Failed to create access role", err)
 }
 
 // UpdateRole changes one access role without changing its slug.
-func (h *Handler) UpdateRole(c *gin.Context) {
-	organization, roleID, ok := permissionContextAndID(c, "id")
-	if !ok {
-		return
+func (h *Handler) UpdateRole(c *gin.Context) (any, error) {
+	organization, roleID, err := permissionContextAndID(c, "id")
+	if err != nil {
+		return nil, err
 	}
 	var request UpdateAccessRoleRequest
-	if !handler.BindJSON(c, &request) {
-		return
-	}
-	if errors := request.validationErrors(); len(errors) > 0 {
-		response.ValidationFailed(c, errors)
-		return
+	if err = decodeValidated(c, &request); err != nil {
+		return nil, err
 	}
 	role, err := h.service.UpdateRole(c.Request.Context(), organization, roleID, &request)
-	if err != nil {
-		response.HandleError(c, "Failed to update access role", err)
-		return
-	}
-	response.Success(c, role)
+	return role, handler.Fail("Failed to update access role", err)
 }
 
 // DeleteRole removes a role and its assignments.
-func (h *Handler) DeleteRole(c *gin.Context) {
-	organization, roleID, ok := permissionContextAndID(c, "id")
-	if !ok {
-		return
+func (h *Handler) DeleteRole(c *gin.Context) (any, error) {
+	organization, roleID, err := permissionContextAndID(c, "id")
+	if err != nil {
+		return nil, err
 	}
-	if err := h.service.DeleteRole(c.Request.Context(), organization, roleID); err != nil {
-		response.HandleError(c, "Failed to delete access role", err)
-		return
-	}
-	response.NoContent(c)
+	err = h.service.DeleteRole(c.Request.Context(), organization, roleID)
+	return handler.NoContent(), handler.Fail("Failed to delete access role", err)
 }
 
 // GetMemberRoles returns one member's access-role IDs.
-func (h *Handler) GetMemberRoles(c *gin.Context) {
-	organization, memberID, ok := permissionContextAndID(c, "member_id")
-	if !ok {
-		return
+func (h *Handler) GetMemberRoles(c *gin.Context) (any, error) {
+	organization, memberID, err := permissionContextAndID(c, "member_id")
+	if err != nil {
+		return nil, err
 	}
 	assignment, err := h.service.MemberRoles(c.Request.Context(), organization, memberID)
-	if err != nil {
-		response.HandleError(c, "Failed to read member access roles", err)
-		return
-	}
-	response.Success(c, assignment)
+	return assignment, handler.Fail("Failed to read member access roles", err)
 }
 
 // ReplaceMemberRoles atomically replaces one member's access-role IDs.
-func (h *Handler) ReplaceMemberRoles(c *gin.Context) {
-	organization, memberID, ok := permissionContextAndID(c, "member_id")
-	if !ok {
-		return
+func (h *Handler) ReplaceMemberRoles(c *gin.Context) (any, error) {
+	organization, memberID, err := permissionContextAndID(c, "member_id")
+	if err != nil {
+		return nil, err
 	}
 	var request ReplaceMemberAccessRolesRequest
-	if !handler.BindJSON(c, &request) {
-		return
-	}
-	if errors := request.validationErrors(); len(errors) > 0 {
-		response.ValidationFailed(c, errors)
-		return
+	if err = decodeValidated(c, &request); err != nil {
+		return nil, err
 	}
 	assignment, err := h.service.ReplaceMemberRoles(c.Request.Context(), organization, memberID, &request)
-	if err != nil {
-		response.HandleError(c, "Failed to replace member access roles", err)
-		return
-	}
-	response.Success(c, assignment)
+	return assignment, handler.Fail("Failed to replace member access roles", err)
 }
 
-func permissionOrganizationContext(c *gin.Context) (domain.OrganizationContext, bool) {
+// decodeValidated binds a JSON body, then applies the request's catalog-aware field checks.
+func decodeValidated(c *gin.Context, request interface{ validationErrors() map[string][]string }) error {
+	if err := handler.DecodeJSON(c, request); err != nil {
+		return err
+	}
+	return handler.Invalid(request.validationErrors())
+}
+
+func permissionOrganizationContext(c *gin.Context) (domain.OrganizationContext, error) {
 	organization, ok := domain.OrganizationContextFromContext(c.Request.Context())
 	if !ok {
-		response.HandleError(c, "Organization context required", domain.ErrOrganizationContextRequired)
-		return domain.OrganizationContext{}, false
+		return domain.OrganizationContext{}, handler.Fail(
+			"Organization context required",
+			domain.ErrOrganizationContextRequired,
+		)
 	}
-	return organization, true
+	return organization, nil
 }
 
-func permissionContextAndID(c *gin.Context, parameter string) (domain.OrganizationContext, uint, bool) {
-	organization, ok := permissionOrganizationContext(c)
-	if !ok {
-		return domain.OrganizationContext{}, 0, false
+func permissionContextAndID(c *gin.Context, parameter string) (domain.OrganizationContext, uint, error) {
+	organization, err := permissionOrganizationContext(c)
+	if err != nil {
+		return domain.OrganizationContext{}, 0, err
 	}
-	id, ok := handler.ParseID(c, parameter)
-	if !ok {
-		return domain.OrganizationContext{}, 0, false
-	}
-	return organization, id, true
+	id, err := handler.PathID(c, parameter)
+	return organization, id, err
 }
