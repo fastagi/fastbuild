@@ -307,7 +307,7 @@ func (s *memoryStore) recoverLost(ctx context.Context, now, staleBefore time.Tim
 		if run.Status.Terminal() {
 			continue
 		}
-		lost := false
+		var lost bool
 		if run.Status == StatusRunning {
 			lost = run.LeaseExpiresAt != nil && !run.LeaseExpiresAt.After(staleBefore)
 		} else {

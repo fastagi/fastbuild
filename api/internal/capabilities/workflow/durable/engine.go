@@ -243,6 +243,8 @@ func (e *Engine) settle(ctx context.Context, run *Run, output []byte, handlerErr
 			return nil
 		}
 		return run.halt
+	case outcomeNone, outcomeFatal:
+		// The handler returned: its result, or the fatal step failure, finishes the run below.
 	}
 
 	done := completion{status: StatusCompleted, output: output, now: e.now()}

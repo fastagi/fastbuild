@@ -95,6 +95,8 @@ func (r *Run) enter(name, kind string) (*stepPO, error) {
 }
 
 // suspend releases the run until wakeAt and schedules the job that continues it.
+//
+//nolint:unparam // Token.Wait passes a token ID; unparam does not see calls from generic code.
 func (r *Run) suspend(status Status, wakeAt time.Time, step *stepPO, pendingTokenID string) (bool, *stepPO, error) {
 	now := r.engine.now()
 	if wakeAt.Before(now) {

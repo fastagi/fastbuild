@@ -251,9 +251,10 @@ func approvalWorkflow(e *durable.Engine, sleepBeforeWait time.Duration) *durable
 	})
 }
 
-func (h *postgresHarness) tokenID(runID, name string) string {
+// tokenID returns the ID of the approval workflow's token.
+func (h *postgresHarness) tokenID(runID string) string {
 	h.t.Helper()
-	id := h.step(runID, name).TokenID
+	id := h.step(runID, "manager-approval").TokenID
 	require.NotEmpty(h.t, id)
 	return id
 }
@@ -266,7 +267,7 @@ func TestPostgresWaitResumeDeliversValue(t *testing.T) {
 	require.NoError(t, err)
 	h.drain()
 	require.Equal(t, durable.StatusWaiting, h.detail(runID).Status)
-	tokenID := h.tokenID(runID, "manager-approval")
+	tokenID := h.tokenID(runID)
 
 	result, err := durable.Resume(ctx, h.engine, "5b6f0a0e-0000-4000-8000-000000000000", approval{})
 	require.NoError(t, err)
@@ -303,7 +304,7 @@ func TestPostgresWaitResumeBeforeWaitIsKept(t *testing.T) {
 	require.Equal(t, durable.StatusSleeping, h.detail(runID).Status, "the run has not reached the wait")
 
 	tasksBefore := h.count("workflow_tasks", "TRUE")
-	result, err := durable.Resume(ctx, h.engine, h.tokenID(runID, "manager-approval"), approval{Approved: true, By: "early"})
+	result, err := durable.Resume(ctx, h.engine, h.tokenID(runID), approval{Approved: true, By: "early"})
 	require.NoError(t, err)
 	require.Equal(t, durable.ResumeDelivered, result)
 	assert.Equal(t, tasksBefore, h.count("workflow_tasks", "TRUE"), "a run that is not waiting needs no extra job")
@@ -327,7 +328,7 @@ func TestPostgresWaitResumeTimesOut(t *testing.T) {
 	detail := h.detail(runID)
 	require.Equal(t, durable.StatusWaiting, detail.Status)
 	require.NotNil(t, detail.WakeAt)
-	tokenID := h.tokenID(runID, "manager-approval")
+	tokenID := h.tokenID(runID)
 
 	h.clock.Advance(72*time.Hour - time.Second)
 	require.Zero(t, h.drain())
@@ -427,7 +428,7 @@ func TestPostgresResumeRollsBackWithTransaction(t *testing.T) {
 	runID, err := wf.Start(ctx, struct{}{})
 	require.NoError(t, err)
 	h.drain()
-	tokenID := h.tokenID(runID, "manager-approval")
+	tokenID := h.tokenID(runID)
 	tasksBefore := h.count("workflow_tasks", "TRUE")
 
 	rollback := errors.New("business write failed")

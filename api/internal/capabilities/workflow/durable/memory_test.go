@@ -80,7 +80,7 @@ func TestMemoryRunsStepsSleepsAndWaitsWithoutPostgres(t *testing.T) {
 func TestMemoryAdvanceYieldsAfterItsBudget(t *testing.T) {
 	h := durabletest.New(t)
 	ctx := context.Background()
-	slow := func(context.Context) (int, error) {
+	slow := func(context.Context) (int, error) { //nolint:unparam // a step function returns an error
 		h.Clock.Advance(20 * time.Second)
 		return 1, nil
 	}
@@ -173,9 +173,9 @@ func TestMemoryRejectsInvalidUse(t *testing.T) {
 	assert.Contains(t, detail.Error, "positive timeout")
 
 	panicky := durable.Register(h.Engine, "panicky", func(run *durable.Run, _ struct{}) (string, error) {
-		_, err := durable.Do(run, "explode", func(context.Context) (string, error) { panic("kaboom") },
+		_, stepErr := durable.Do(run, "explode", func(context.Context) (string, error) { panic("kaboom") },
 			durable.WithRetry(durable.RetryPolicy{MaxAttempts: 1}))
-		return "", err
+		return "", stepErr
 	})
 	runID, err = panicky.Start(ctx, struct{}{})
 	require.NoError(t, err)
