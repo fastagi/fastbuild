@@ -8,6 +8,11 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 
 ### Added
 
+- **Assembly validation at startup.** `fastbuild serve`, `cmd/server`, `fastbuild doctor`, and
+  `route:list` run one pass over routes, named middleware, error mappings, permission keys, and
+  starter-owned migrations and seeders, and report every problem together with a stable code, the
+  owning starter, and a fix hint. `serve` exits before listening; `doctor --format=json` emits the
+  same list. See `api/docs/CONFIGURATION.md#assembly-validation`.
 - End-to-end coverage for the main Web and Admin Console flows (registration, organizations,
   webhook endpoints, API keys, assets, command palette, audit details, route errors), WCAG AA checks
   with axe in light and dark mode, and screenshot comparison at phone and desktop widths.

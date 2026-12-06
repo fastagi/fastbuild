@@ -13,6 +13,7 @@ import (
 
 	"github.com/fastagi/fastbuild/api/internal/bootstrap"
 	"github.com/fastagi/fastbuild/api/internal/infra/console"
+	"github.com/fastagi/fastbuild/api/internal/infra/preflight"
 	"github.com/fastagi/fastbuild/api/internal/wiring"
 )
 
@@ -82,7 +83,9 @@ func (c *RouteListCommand) Run(args []string) error {
 	defer gin.SetMode(previousMode)
 
 	engine := gin.New()
-	bootstrap.RegisterHTTPRoutes(engine, application)
+	if _, problems := bootstrap.AssembleHTTPRoutes(engine, application); len(problems) > 0 {
+		return preflight.AsError(problems)
+	}
 	catalog, err := buildRegisteredRouteCatalog(
 		application.Starters.StarterNames(),
 		engine.Routes(),

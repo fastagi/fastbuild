@@ -5,6 +5,7 @@ import (
 
 	"github.com/fastagi/fastbuild/api/internal/domain"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
+	"github.com/fastagi/fastbuild/api/internal/infra/preflight"
 	"github.com/fastagi/fastbuild/api/internal/starter/assembly"
 	"github.com/fastagi/fastbuild/api/pkg/handler"
 	"github.com/fastagi/fastbuild/api/pkg/pagination"
@@ -15,16 +16,30 @@ import (
 type Handler struct {
 	service Service
 	guard   *Guard
+	catalog *Catalog
 }
 
 var (
-	_ assembly.Module      = (*Handler)(nil)
-	_ assembly.RouteModule = (*Handler)(nil)
+	_ assembly.Module          = (*Handler)(nil)
+	_ assembly.RouteModule     = (*Handler)(nil)
+	_ assembly.PreflightModule = (*Handler)(nil)
 )
 
 // NewHandler creates the permission HTTP handler.
 func NewHandler(service *service, guard *Guard) *Handler {
-	return &Handler{service: service, guard: guard}
+	handler := &Handler{service: service, guard: guard}
+	if service != nil {
+		handler.catalog = service.catalog
+	}
+	return handler
+}
+
+// Preflight reports route guards that require a key outside the permission catalog.
+func (h *Handler) Preflight() []preflight.Problem {
+	if h == nil {
+		return nil
+	}
+	return UnknownRequiredKeys(h.guard.RequiredKeys(), h.catalog)
 }
 
 // Name returns the starter module name.

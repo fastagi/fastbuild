@@ -59,14 +59,18 @@ def main() -> int:
 
     require_all(
         failures,
-        "api/internal/bootstrap/http.go",
+        "api/internal/bootstrap/assembly_validation.go",
         (
-            "func RegisterHTTPRoutes(",
+            "func AssembleHTTPRoutes(",
             "h.RegisterRoutes(engine)",
             'engine.GET("/metrics", metrics.Handler())',
-            "routes.Setup(engine, application.Starters)",
-            "h := RegisterHTTPRoutes(r, application)",
+            "routes.Assemble(engine, application.Starters)",
         ),
+    )
+    require_all(
+        failures,
+        "api/internal/bootstrap/http.go",
+        ("h, problems := AssembleHTTPRoutes(r, application)",),
     )
     require_all(
         failures,
@@ -74,7 +78,7 @@ def main() -> int:
         (
             'routeCatalogKind          = "fastbuild.route_catalog"',
             "routeCatalogSchemaVersion = 1",
-            "bootstrap.RegisterHTTPRoutes(engine, application)",
+            "bootstrap.AssembleHTTPRoutes(engine, application)",
             'json:"schema_version"',
             'json:"active_starters"',
             'json:"routes"',

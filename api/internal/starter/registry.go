@@ -265,7 +265,7 @@ func (r *Registry) RegisterRoutes(routes *router.Router) {
 		if !ok {
 			continue
 		}
-		routeModule.RegisterRoutes(routes)
+		routeModule.RegisterRoutes(routes.OwnedBy(module.Name()))
 	}
 }
 
@@ -279,7 +279,7 @@ func (r *Registry) RegisterMiddleware(routes *router.Router) {
 		if !ok {
 			continue
 		}
-		middlewareModule.RegisterMiddleware(routes)
+		middlewareModule.RegisterMiddleware(routes.OwnedBy(module.Name()))
 	}
 }
 

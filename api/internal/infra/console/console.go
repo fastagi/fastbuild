@@ -100,7 +100,12 @@ func (app *Application) Run(args []string) error {
 	elapsed := time.Since(startTime)
 
 	if err != nil {
-		color.Red("  ✗ Error: %v", err)
+		if shouldPrintCompletionOutput(cmd) {
+			color.Red("  ✗ Error: %v", err)
+		} else {
+			// Structured output owns stdout; keep the document parseable when the command fails.
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		}
 		return err
 	}
 

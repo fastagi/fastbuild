@@ -9,7 +9,7 @@ not mistaken for a complete API contract.
 | Surface | Authority |
 |---|---|
 | [`../../packages/contracts/`](../../packages/contracts/) | Canonical request, response, status, `error_code`, `request_id`, pagination, authentication, and compatibility behavior. |
-| `bootstrap.RegisterHTTPRoutes` | One runtime registration seam shared by the HTTP server and route discovery. It owns core operational routes plus active starter routes. |
+| `bootstrap.AssembleHTTPRoutes` | One runtime registration seam shared by the HTTP server, `doctor`, and route discovery. It owns core operational routes plus active starter routes and returns every assembly problem. |
 | `fastbuild route:list` | Human-readable inventory for the currently resolved configuration. |
 | `fastbuild route:list --format=json` | Deterministic machine-readable inventory described by [`route-catalog.schema.json`](route-catalog.schema.json). |
 
@@ -32,6 +32,9 @@ make route-catalog-check
 The JSON document is written alone to stdout. Startup diagnostics use stderr, and the CLI suppresses
 its interactive completion line in JSON mode, so the command can be piped directly into `jq`, a
 JSON Schema validator, an inventory diff, or an agent tool.
+
+`route:list` runs the same [assembly validation](CONFIGURATION.md#assembly-validation) as `serve`
+and fails with the complete problem list instead of printing a catalog for a defective assembly.
 
 Configuration remains authoritative. Development enables metrics by default, while production does
 not unless `METRICS_ENABLED=true`; `/metrics` therefore appears only in catalogs whose resolved
