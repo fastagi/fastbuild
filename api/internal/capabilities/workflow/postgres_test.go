@@ -228,3 +228,20 @@ func workflowTestPayload(t *testing.T, id, key string) []byte {
 	require.NoError(t, err)
 	return payload
 }
+
+func TestPostgresDriverClockControlsDelayedAvailability(t *testing.T) {
+	db := openWorkflowPostgres(t)
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	driver, err := NewPostgresDriver(db, WithClock(func() time.Time { return now }))
+	require.NoError(t, err)
+	ctx := context.Background()
+
+	require.NoError(t, driver.PushDelayed(ctx, "default", workflowTestPayload(t, uuid.NewString(), ""), time.Hour))
+	_, err = driver.Claim(ctx, "default", time.Minute)
+	require.ErrorIs(t, err, ErrQueueEmpty, "a delayed task is not claimable before its time")
+
+	now = now.Add(time.Hour)
+	claim, err := driver.Claim(ctx, "default", time.Minute)
+	require.NoError(t, err)
+	require.NoError(t, driver.Complete(ctx, claim))
+}

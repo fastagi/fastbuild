@@ -11,6 +11,18 @@ has an impact level:
 Newest changes come first. Merge the upstream branch, run `make check`, then work through the
 entries in order.
 
+## Unreleased — Durable workflows
+
+### Medium — New core migration and two schedules
+
+Run migrations: `2026_12_06_000000_create_workflow_runs_tables` creates the empty `workflow_runs`
+and `workflow_run_steps` tables for every starter selection. `app.Application` has a new
+`Workflows` field (`*durable.Engine`, nil without a database); regenerate Wire if the fork builds
+its own application struct. With `SCHEDULER_ENABLED=true` and a database, the scheduler now also
+runs `workflow:runs:recover` every minute and `workflow:runs:prune` hourly; both are single cheap
+statements while no workflow is in use. Nothing else changes until a module registers a workflow.
+See `api/docs/DURABLE_WORKFLOWS.md`.
+
 ## Unreleased — `apps/` and `packages/` layout
 
 ### High — Deployable units moved under `apps/` and `packages/`
@@ -38,6 +50,14 @@ the contracts move from `../contracts/` to `../../packages/contracts/`).
 `packages/contracts/openapi.yaml`, so run them only after the move. Registry plugin payloads now
 ship under `files/apps/...` and `files/packages/contracts/...`; a project on an older release keeps
 reading the registry from its own release tag and is unaffected until it upgrades.
+
+### Low — Route catalog is schema version 2
+
+`fastbuild route:list --format=json` reports `"schema_version": 2`, and a route object may carry an
+optional `required_permission`. A consumer that validates the version 1 schema strictly must accept
+the new version and field. `bootstrap.RegisterHTTPRoutes` now also returns the assembled
+`*router.Router`, and `permission.NewGuard` takes the permission catalog; regenerate Wire output
+if your wiring constructs the guard.
 
 ## v0.26.0 — Admin deployment, route boundaries, and observability
 

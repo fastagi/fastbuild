@@ -15,6 +15,7 @@ import (
 
 	"github.com/fastagi/fastbuild/api/internal/app"
 	"github.com/fastagi/fastbuild/api/internal/capabilities/workflow"
+	"github.com/fastagi/fastbuild/api/internal/capabilities/workflow/durable"
 	"github.com/fastagi/fastbuild/api/internal/domain"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
 )
@@ -27,6 +28,15 @@ type Cadence struct {
 	Label      string
 	Expression string
 	apply      func(*workflow.Event)
+}
+
+// EveryMinute runs at the start of every minute.
+func EveryMinute() Cadence {
+	return Cadence{
+		Label:      "every minute",
+		Expression: "* * * * *",
+		apply:      func(event *workflow.Event) { event.EveryMinute() },
+	}
 }
 
 // EveryFifteenMinutes runs at minutes 0, 15, 30, and 45.
@@ -82,6 +92,7 @@ type Dependencies struct {
 	Webhooks               domain.WebhookMaintainer
 	Usage                  domain.UsageMaintainer
 	Audit                  domain.AuditLogRecorder
+	Workflows              *durable.Engine
 }
 
 // DependenciesFromApplication maps the wired application onto the schedule seams.
@@ -97,10 +108,11 @@ func DependenciesFromApplication(application *app.Application) Dependencies {
 		Webhooks:               application.WebhookMaintainer,
 		Usage:                  application.UsageMaintainer,
 		Audit:                  application.AuditRecorder,
+		Workflows:              application.Workflows,
 	}
 }
 
-// Builtin returns every built-in maintenance schedule in a stable order, including the ones the
+// Builtin returns every built-in schedule in a stable order, including the ones the
 // current configuration disables. Audit retention is deliberately absent: its cutoff is a
 // compliance decision an operator passes to audit:prune.
 func Builtin(deps Dependencies) []Definition {
@@ -161,6 +173,30 @@ func Builtin(deps Dependencies) []Definition {
 					return err
 				}
 				_, err = PruneWorkflowTasks(ctx, driver, DefaultWorkflowTaskRetention, DefaultWorkflowPruneBatch)
+				return err
+			},
+		},
+		{
+			Name:      "workflow:runs:recover",
+			Cadence:   EveryMinute(),
+			Operation: fmt.Sprintf("re-enqueue up to %d durable workflow runs whose wake-up was lost", DefaultWorkflowRunRecoverBatch),
+			Owner:     "durable workflows",
+			Gate:      "DB_ENABLED=true",
+			Enabled:   databaseEnabled,
+			Run: func(ctx context.Context) error {
+				_, err := RecoverWorkflowRuns(ctx, deps.Workflows, DefaultWorkflowRunRecoverBatch)
+				return err
+			},
+		},
+		{
+			Name:      "workflow:runs:prune",
+			Cadence:   HourlyAt(37),
+			Operation: fmt.Sprintf("delete up to %d finished workflow runs older than %s", DefaultWorkflowRunPruneBatch, DefaultWorkflowRunRetention),
+			Owner:     "durable workflows",
+			Gate:      "DB_ENABLED=true",
+			Enabled:   databaseEnabled,
+			Run: func(ctx context.Context) error {
+				_, err := PruneWorkflowRuns(ctx, deps.Workflows, DefaultWorkflowRunRetention, DefaultWorkflowRunPruneBatch)
 				return err
 			},
 		},

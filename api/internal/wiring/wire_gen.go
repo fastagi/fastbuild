@@ -50,6 +50,10 @@ func InitApplication() (*app.Application, error) {
 	if err != nil {
 		return nil, err
 	}
+	engine, err := infra.NewDurableWorkflows(configConfig, db)
+	if err != nil {
+		return nil, err
+	}
 	auditRepository := audit.NewRepository(db)
 	auditService := audit.ProvideService(auditRepository, configConfig)
 	handler := audit.NewHandler(auditService)
@@ -80,7 +84,7 @@ func InitApplication() (*app.Application, error) {
 		return nil, err
 	}
 	permissionService := permission.NewService(permissionRepository, catalog)
-	guard := permission.NewGuard(permissionService)
+	guard := permission.NewGuard(permissionService, catalog)
 	permissionHandler := permission.NewHandler(permissionService, guard)
 	notificationRepository := notification.NewRepository(db)
 	emailSender := notification.ProvideEmailSender(service)
@@ -162,6 +166,7 @@ func InitApplication() (*app.Application, error) {
 		EventBus:               eventBus,
 		Migrator:               migrator,
 		RateLimitStores:        stores,
+		Workflows:              engine,
 		Starters:               registry,
 		AuditRecorder:          auditService,
 		AuditMaintainer:        auditService,
@@ -202,6 +207,10 @@ func InitApplicationWithConfig(cfg *config.Config) (*app.Application, error) {
 	if err != nil {
 		return nil, err
 	}
+	engine, err := infra.NewDurableWorkflows(cfg, db)
+	if err != nil {
+		return nil, err
+	}
 	auditRepository := audit.NewRepository(db)
 	auditService := audit.ProvideService(auditRepository, cfg)
 	handler := audit.NewHandler(auditService)
@@ -232,7 +241,7 @@ func InitApplicationWithConfig(cfg *config.Config) (*app.Application, error) {
 		return nil, err
 	}
 	permissionService := permission.NewService(permissionRepository, catalog)
-	guard := permission.NewGuard(permissionService)
+	guard := permission.NewGuard(permissionService, catalog)
 	permissionHandler := permission.NewHandler(permissionService, guard)
 	notificationRepository := notification.NewRepository(db)
 	emailSender := notification.ProvideEmailSender(service)
@@ -314,6 +323,7 @@ func InitApplicationWithConfig(cfg *config.Config) (*app.Application, error) {
 		EventBus:               eventBus,
 		Migrator:               migrator,
 		RateLimitStores:        stores,
+		Workflows:              engine,
 		Starters:               registry,
 		AuditRecorder:          auditService,
 		AuditMaintainer:        auditService,

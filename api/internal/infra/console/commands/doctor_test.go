@@ -32,7 +32,7 @@ func TestAuditDoctorDoesNotRequireOptionalExampleKeys(t *testing.T) {
 	path := writeDoctorEnvExample(t, "APP_NAME=FastBuild\nOPTIONAL_ADAPTER_KEY=\n")
 	report := auditDoctor(path, func() (*config.Config, error) {
 		return healthyDoctorConfig(), nil
-	})
+	}, nil)
 
 	if report.failures() != 0 {
 		t.Fatalf("auditDoctor() failures = %d, checks = %#v", report.failures(), report.checks)
@@ -52,7 +52,7 @@ func TestAuditDoctorTreatsProviderModelIDsAsOpaque(t *testing.T) {
 	cfg.AI.DefaultModel = "gpt-5.4"
 	cfg.AI.OpenAI.APIKey = "test-key"
 
-	report := auditDoctor(path, func() (*config.Config, error) { return cfg, nil })
+	report := auditDoctor(path, func() (*config.Config, error) { return cfg, nil }, nil)
 
 	for _, check := range report.checks {
 		text := strings.ToLower(check.label + " " + check.detail)
@@ -72,7 +72,7 @@ func TestAuditDoctorWarnsForProviderWithoutBuiltInAdapter(t *testing.T) {
 	cfg.AI.DefaultProvider = "downstream-provider"
 	cfg.AI.DefaultModel = "downstream-model"
 
-	report := auditDoctor(path, func() (*config.Config, error) { return cfg, nil })
+	report := auditDoctor(path, func() (*config.Config, error) { return cfg, nil }, nil)
 
 	if !report.has(checkWarning, "requires a downstream adapter") {
 		t.Fatalf("adapter warning missing from report: %#v", report.checks)
@@ -83,7 +83,7 @@ func TestAuditDoctorReportsConfigLoadFailure(t *testing.T) {
 	path := writeDoctorEnvExample(t, "APP_NAME=FastBuild\n")
 	report := auditDoctor(path, func() (*config.Config, error) {
 		return nil, errors.New("invalid configuration")
-	})
+	}, nil)
 
 	if !report.has(checkFailure, "config.Load()") {
 		t.Fatalf("config failure missing from report: %#v", report.checks)
@@ -95,7 +95,7 @@ func TestAuditDoctorPreservesProductionAliasInReport(t *testing.T) {
 	cfg := healthyDoctorConfig()
 	cfg.App.Env = "release"
 
-	report := auditDoctor(path, func() (*config.Config, error) { return cfg, nil })
+	report := auditDoctor(path, func() (*config.Config, error) { return cfg, nil }, nil)
 
 	if !report.has(checkOK, "APP_ENV=release (production defaults active)") {
 		t.Fatalf("production alias check missing from report: %#v", report.checks)

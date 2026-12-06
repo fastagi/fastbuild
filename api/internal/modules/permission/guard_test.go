@@ -78,7 +78,7 @@ func TestGuardRequiresTypedOrganizationContextAndAuthorization(t *testing.T) {
 				if tt.context != nil {
 					c.Request = c.Request.WithContext(domain.WithOrganizationContext(c.Request.Context(), *tt.context))
 				}
-			}, NewGuard(tt.authorizer).Require("projects.read"), func(c *gin.Context) {
+			}, NewGuard(tt.authorizer, nil).Require("projects.read"), func(c *gin.Context) {
 				called = true
 				c.Status(http.StatusNoContent)
 			})

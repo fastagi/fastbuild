@@ -8,6 +8,28 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 
 ### Added
 
+- **Durable workflows (API).** `internal/capabilities/workflow/durable` runs a Go function made of
+  named steps to its end across restarts, deploys, and long waits, on the PostgreSQL queue. A
+  finished step is never run again; a step retries with backoff and gets a stable idempotency key;
+  `Sleep` and typed tokens (`NewToken`, `Wait`, `Resume`) wait without holding a worker; `Start`,
+  `StartOnce`, and `Resume` follow `database.RunInTransaction`. Runs are leased with fencing
+  tokens, recovered by the `workflow:runs:recover` schedule, pruned by `workflow:runs:prune`, and
+  operated with `workflow:runs`, `:show`, `:retry`, `:cancel`, `:prune`, and `:recover`.
+  `durabletest` is an in-memory engine for unit tests. There is no HTTP surface. See
+  `api/docs/DURABLE_WORKFLOWS.md`.
+- `workflow.QueueManager.RegisterJobFactory` lets a queue job carry dependencies without a global,
+  and `workflow.WithClock` gives the PostgreSQL queue driver a controllable clock for tests.
+- **Assembly validation at startup.** `fastbuild serve`, `cmd/server`, `fastbuild doctor`, and
+  `route:list` run one pass over routes, named middleware, error mappings, permission keys, and
+  starter-owned migrations and seeders, and report every problem together with a stable code, the
+  owning starter, and a fix hint. `serve` exits before listening; `doctor --format=json` emits the
+  same list. See `api/docs/CONFIGURATION.md#assembly-validation`.
+- **Agent documentation entry point.** `docs/README.md` maps each scope to its `AGENTS.md`
+  authority map, and `fastbuild mcp` gains read-only `docs_list`, `docs_read`, `route_catalog`, and
+  `command_list` tools. `docs_read` reads documentation only and refuses paths that leave the
+  project.
+- `upgrading-fastbuild` skill for `project:upgrade`, `UPGRADING.md`, and the plugin lock file, and
+  `admin-contract-data` skill for contract-bound Admin Console services.
 - End-to-end coverage for the main Web and Admin Console flows (registration, organizations,
   webhook endpoints, API keys, assets, command palette, audit details, route errors), WCAG AA checks
   with axe in light and dark mode, and screenshot comparison at phone and desktop widths.
@@ -36,6 +58,12 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   publisher's transaction commits, and the `sync` and `memory` queue drivers hold a job dispatched
   inside a transaction until then. See `api/docs/DATABASE.md` and `api/docs/WORKFLOW.md`.
 
+- **Route-declared permissions.** A route or group states its permission key with
+  `RequirePermission(key)`. The `permission` starter's guard enforces it before the handler, route
+  assembly rejects an unknown key or a route missing `auth` or `organization_context`, and the key
+  appears as `required_permission` in `route:list` and as `x-required-permission` in
+  `openapi.yaml`, which `check:routes` compares. The permission starter's routes declare their keys.
+
 ### Changed
 
 - **Faster PostgreSQL tests.** API feature tests clone each test's database from a template that
@@ -43,6 +71,7 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   (`CreatePostgresDatabaseFromTemplate`), instead of migrating every database. Isolation is still
   one database per test. Test helpers share one maintenance pool, and stale `fastbuild_*` test
   databases, templates, and schemas left by killed runs are reaped after one hour.
+- The route catalog is schema version 2: route objects may carry `required_permission`.
 - **Leaner CI by default.** Merges to `main` no longer rerun the suite; end-to-end and plugin
   checks run weekly and on demand instead of on pull requests; container and performance checks run
   on demand, and `release.yml` still builds and scans every image. See `docs/CI.md`.
