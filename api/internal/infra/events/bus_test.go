@@ -428,3 +428,143 @@ func TestEventBus_ShutdownWaitsForAsyncDeliveries(t *testing.T) {
 		t.Fatalf("Publish after Shutdown = %v, want ErrEventBusClosed", err)
 	}
 }
+
+// deferredCommit is a stand-in for database.AfterCommit: it holds callbacks while a "transaction"
+// is open and runs them inline otherwise.
+type deferredCommit struct {
+	open    bool
+	pending []func(context.Context)
+}
+
+func (d *deferredCommit) afterCommit(ctx context.Context, fn func(context.Context)) {
+	if d.open {
+		d.pending = append(d.pending, fn)
+		return
+	}
+	fn(ctx)
+}
+
+func (d *deferredCommit) commit() {
+	d.open = false
+	for _, fn := range d.pending {
+		fn(context.Background())
+	}
+	d.pending = nil
+}
+
+func (d *deferredCommit) rollback() {
+	d.open = false
+	d.pending = nil
+}
+
+func TestEventBus_WithAfterCommitDefersOnlyAsyncDeliveries(t *testing.T) {
+	commits := &deferredCommit{}
+	bus := NewEventBus(WithAfterCommit(commits.afterCommit))
+	var syncCalls atomic.Int32
+	asyncCalls := make(chan string, 8)
+	bus.Subscribe("order.created", func(context.Context, Event) error {
+		syncCalls.Add(1)
+		return nil
+	})
+	bus.Subscribe("order.*", func(_ context.Context, e Event) error {
+		asyncCalls <- e.EventName()
+		return nil
+	}, WithAsync())
+	expectAsync := func(want int) {
+		t.Helper()
+		for range want {
+			select {
+			case <-asyncCalls:
+			case <-time.After(2 * time.Second):
+				t.Fatal("expected an async delivery")
+			}
+		}
+		select {
+		case name := <-asyncCalls:
+			t.Fatalf("unexpected async delivery of %q", name)
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+
+	// Rolled back: the sync handler ran inline, nothing asynchronous ever starts.
+	commits.open = true
+	if err := bus.Publish(context.Background(), newTestEvent("order.created", "")); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	bus.PublishAsync(context.Background(), newTestEvent("order.queued", ""))
+	if got := syncCalls.Load(); got != 1 {
+		t.Fatalf("sync handler calls inside the transaction = %d, want 1", got)
+	}
+	commits.rollback()
+	expectAsync(0)
+
+	// Committed: both deferred deliveries start, each once.
+	commits.open = true
+	if err := bus.Publish(context.Background(), newTestEvent("order.created", "")); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	bus.PublishAsync(context.Background(), newTestEvent("order.queued", ""))
+	expectAsync(0)
+	commits.commit()
+	expectAsync(2)
+
+	// No transaction: unchanged immediate delivery.
+	if err := bus.Publish(context.Background(), newTestEvent("order.created", "")); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	expectAsync(1)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := bus.Shutdown(ctx); err != nil {
+		t.Fatalf("shutdown must not wait for rolled-back deliveries: %v", err)
+	}
+}
+
+func TestEventBus_DropsDeferredDeliveryCommittedAfterClose(t *testing.T) {
+	commits := &deferredCommit{open: true}
+	bus := NewEventBus(WithAfterCommit(commits.afterCommit))
+	var calls atomic.Int32
+	bus.Subscribe("order.created", func(context.Context, Event) error {
+		calls.Add(1)
+		return nil
+	}, WithAsync())
+
+	if err := bus.Publish(context.Background(), newTestEvent("order.created", "")); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := bus.Shutdown(ctx); err != nil {
+		t.Fatalf("shutdown must not wait for an uncommitted delivery: %v", err)
+	}
+	commits.commit()
+	time.Sleep(50 * time.Millisecond)
+	if got := calls.Load(); got != 0 {
+		t.Fatalf("deliveries after close = %d, want 0", got)
+	}
+}
+
+func TestEventBus_AsyncHandlerPanicIsRecovered(t *testing.T) {
+	bus := NewEventBus()
+	delivered := make(chan struct{})
+	bus.Subscribe("order.created", func(context.Context, Event) error { panic("handler failure") }, WithAsync(), WithPriority(10))
+	bus.Subscribe("order.created", func(context.Context, Event) error {
+		close(delivered)
+		return nil
+	}, WithAsync())
+
+	if err := bus.Publish(context.Background(), newTestEvent("order.created", "")); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	select {
+	case <-delivered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a panicking async handler prevented another delivery")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := bus.Shutdown(ctx); err != nil {
+		t.Fatalf("shutdown after a handler panic: %v", err)
+	}
+}

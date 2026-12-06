@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"strings"
 	"sync"
@@ -84,6 +85,65 @@ var (
 	// ErrTaskNotFound indicates that a durable task does not exist.
 	ErrTaskNotFound = errors.New("workflow task not found")
 )
+
+// AfterCommitFunc runs fn once the transaction carried by ctx has committed and drops it when that
+// transaction rolls back. Without a transaction in ctx it must call fn(ctx) before returning.
+// The capability cannot import the database package, so the composition root injects it.
+type AfterCommitFunc func(ctx context.Context, fn func(ctx context.Context))
+
+// InProcessDriverOption configures the process-local sync and memory drivers.
+type InProcessDriverOption func(*commitDeferral)
+
+// WithAfterCommit makes a process-local driver transaction-aware: a job pushed with a transaction
+// context is handed to the driver only after that transaction commits and is dropped on rollback.
+// Such a push returns nil immediately; a failure of the deferred push, including a sync job's
+// handler error, can no longer reach the caller and is logged instead. Outside a transaction the
+// push runs inline and returns its error, as without this option.
+func WithAfterCommit(afterCommit AfterCommitFunc) InProcessDriverOption {
+	return func(d *commitDeferral) { d.afterCommit = afterCommit }
+}
+
+type commitDeferral struct {
+	afterCommit AfterCommitFunc
+}
+
+func newCommitDeferral(opts []InProcessDriverOption) commitDeferral {
+	var deferral commitDeferral
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&deferral)
+		}
+	}
+	return deferral
+}
+
+// run executes push now, or after the commit of the transaction carried by ctx.
+func (d commitDeferral) run(ctx context.Context, queue string, push func(context.Context) error) error {
+	if d.afterCommit == nil {
+		return push(ctx)
+	}
+	var (
+		mu        sync.Mutex
+		returned  bool
+		inlineErr error
+	)
+	d.afterCommit(ctx, func(pushCtx context.Context) {
+		err := push(pushCtx)
+		mu.Lock()
+		defer mu.Unlock()
+		if !returned {
+			inlineErr = err
+			return
+		}
+		if err != nil {
+			slog.ErrorContext(pushCtx, "workflow.deferred_enqueue_failed", "queue", queue, "error", err)
+		}
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	returned = true
+	return inlineErr
+}
 
 // JobPayload represents the serialized job data
 type JobPayload struct {
@@ -420,20 +480,29 @@ func Cancel(ctx context.Context, taskID string) error {
 
 // SyncDriver executes jobs synchronously (for development/testing)
 type SyncDriver struct {
-	mu      sync.Mutex
-	queues  map[string][][]byte
-	manager *QueueManager
+	mu       sync.Mutex
+	queues   map[string][][]byte
+	manager  *QueueManager
+	deferral commitDeferral
 }
 
 // NewSyncDriver creates a new sync driver
-func NewSyncDriver() *SyncDriver {
+func NewSyncDriver(opts ...InProcessDriverOption) *SyncDriver {
 	return &SyncDriver{
-		queues: make(map[string][][]byte),
+		queues:   make(map[string][][]byte),
+		deferral: newCommitDeferral(opts),
 	}
 }
 
-// Push adds a job and executes it immediately
+// Push adds a job and executes it immediately. With WithAfterCommit and a transaction in ctx the
+// job executes after the commit instead.
 func (d *SyncDriver) Push(ctx context.Context, queue string, payload []byte) error {
+	return d.deferral.run(ctx, queue, func(pushCtx context.Context) error {
+		return d.execute(pushCtx, queue, payload)
+	})
+}
+
+func (d *SyncDriver) execute(ctx context.Context, queue string, payload []byte) error {
 	// For sync driver, we execute immediately
 	manager := d.manager
 	if manager == nil {
@@ -475,14 +544,17 @@ func (d *SyncDriver) PushDelayed(ctx context.Context, queue string, payload []by
 		return d.Push(ctx, queue, payload)
 	}
 
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-		return d.Push(ctx, queue, payload)
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	// The delay starts after the commit, so the wait never holds a transaction open.
+	return d.deferral.run(ctx, queue, func(pushCtx context.Context) error {
+		timer := time.NewTimer(delay)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+			return d.execute(pushCtx, queue, payload)
+		case <-pushCtx.Done():
+			return pushCtx.Err()
+		}
+	})
 }
 
 // Pop retrieves the next job
@@ -534,6 +606,7 @@ type MemoryDriver struct {
 	delayedSlots chan struct{}
 	operations   sync.WaitGroup
 	closeOnce    sync.Once
+	deferral     commitDeferral
 }
 
 type memoryQueue struct {
@@ -546,7 +619,7 @@ type memoryQueue struct {
 }
 
 // NewMemoryDriver creates a new memory driver
-func NewMemoryDriver(bufferSize int) *MemoryDriver {
+func NewMemoryDriver(bufferSize int, opts ...InProcessDriverOption) *MemoryDriver {
 	if bufferSize < 1 {
 		bufferSize = 1
 	}
@@ -555,6 +628,7 @@ func NewMemoryDriver(bufferSize int) *MemoryDriver {
 		bufSize:      bufferSize,
 		done:         make(chan struct{}),
 		delayedSlots: make(chan struct{}, bufferSize),
+		deferral:     newCommitDeferral(opts),
 	}
 }
 
@@ -643,13 +717,16 @@ func (d *MemoryDriver) getQueue(name string, create bool) (*memoryQueue, error) 
 	return queue, nil
 }
 
-// Push adds a job to the queue
+// Push adds a job to the queue. With WithAfterCommit and a transaction in ctx the job becomes
+// visible to workers after the commit instead.
 func (d *MemoryDriver) Push(ctx context.Context, queue string, payload []byte) error {
-	if err := d.beginOperation(ctx); err != nil {
-		return err
-	}
-	defer d.operations.Done()
-	return d.push(ctx, queue, payload)
+	return d.deferral.run(ctx, queue, func(pushCtx context.Context) error {
+		if err := d.beginOperation(pushCtx); err != nil {
+			return err
+		}
+		defer d.operations.Done()
+		return d.push(pushCtx, queue, payload)
+	})
 }
 
 func (d *MemoryDriver) push(ctx context.Context, queueName string, payload []byte) error {
@@ -686,11 +763,18 @@ func (d *MemoryDriver) push(ctx context.Context, queueName string, payload []byt
 }
 
 // PushDelayed schedules a job for in-process delivery. The pending delivery is
-// canceled when its context is canceled or the driver is closed.
+// canceled when its context is canceled or the driver is closed. With WithAfterCommit and a
+// transaction in ctx the delay starts after the commit.
 func (d *MemoryDriver) PushDelayed(ctx context.Context, queue string, payload []byte, delay time.Duration) error {
 	if delay <= 0 {
 		return d.Push(ctx, queue, payload)
 	}
+	return d.deferral.run(ctx, queue, func(pushCtx context.Context) error {
+		return d.scheduleDelayed(pushCtx, queue, payload, delay)
+	})
+}
+
+func (d *MemoryDriver) scheduleDelayed(ctx context.Context, queue string, payload []byte, delay time.Duration) error {
 	if err := d.beginOperation(ctx); err != nil {
 		return err
 	}

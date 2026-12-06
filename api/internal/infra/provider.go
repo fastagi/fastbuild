@@ -29,8 +29,8 @@ var ConfiguredProviderSet = wire.NewSet(
 	// Email Service - depends on Config
 	email.NewService,
 
-	// Event Bus
-	events.NewEventBus,
+	// Event Bus - async deliveries published inside a transaction wait for its commit
+	NewEventBus,
 
 	// Object storage - disabled, local, or private R2 from the typed config.
 	storage.ProviderSet,
@@ -41,3 +41,9 @@ var ConfiguredProviderSet = wire.NewSet(
 	// Rate-limit stores - process-local or shared PostgreSQL, from the typed config
 	ratelimit.ProvideStores,
 )
+
+// NewEventBus provides the process event bus. Asynchronous deliveries published with a
+// transaction context start only after that transaction commits.
+func NewEventBus() *events.EventBus {
+	return events.NewEventBus(events.WithAfterCommit(database.AfterCommit))
+}

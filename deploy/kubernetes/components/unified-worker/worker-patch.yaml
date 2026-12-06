@@ -1,0 +1,16 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fastbuild-worker
+spec:
+  template:
+    spec:
+      # `work` waits QUEUE_WORKER_TIMEOUT plus 15s for in-flight jobs before it gives up.
+      terminationGracePeriodSeconds: 90
+      containers:
+        - name: worker
+          args: ["work"]
+          env:
+            # Built-in schedules run only in the worker; API replicas keep the shared default.
+            - name: SCHEDULER_ENABLED
+              value: "true"

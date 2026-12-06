@@ -2,7 +2,6 @@ package operatorcommands
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -11,6 +10,7 @@ import (
 	"syscall"
 
 	"github.com/fastagi/fastbuild/api/internal/bootstrap"
+	"github.com/fastagi/fastbuild/api/internal/bootstrap/schedules"
 	"github.com/fastagi/fastbuild/api/internal/domain"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
 	"github.com/fastagi/fastbuild/api/internal/infra/console"
@@ -18,11 +18,11 @@ import (
 )
 
 const (
-	defaultAuthenticationSessionPruneBatch = 500
+	defaultAuthenticationSessionPruneBatch = schedules.DefaultAuthenticationSessionPruneBatch
 	maxAuthenticationSessionPruneBatch     = 10_000
 )
 
-var errAuthenticationSessionMaintainerUnavailable = errors.New("authentication session maintainer is unavailable")
+var errAuthenticationSessionMaintainerUnavailable = schedules.ErrAuthenticationSessionMaintainerUnavailable
 
 // AuthenticationSessionPruneCommand removes one bounded batch of terminal sessions beyond retention.
 type AuthenticationSessionPruneCommand struct {
@@ -72,10 +72,8 @@ func runAuthenticationSessionPrune(
 	maintainer domain.AuthenticationSessionMaintainer,
 	batch int,
 ) (int64, error) {
-	if maintainer == nil {
-		return 0, errAuthenticationSessionMaintainerUnavailable
-	}
-	return maintainer.PruneAuthenticationSessions(ctx, batch)
+	// The auth-session:prune schedule runs the same operation.
+	return schedules.PruneAuthenticationSessions(ctx, maintainer, batch)
 }
 
 func parseAuthenticationSessionPruneArgs(args []string) (int, error) {

@@ -17,9 +17,32 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   the API `request_id`. Unknown console routes in both shells keep the navigation.
 - Web `PageContainer`, `PageHeader`, `EmptyState`, `ResponsiveTable`, and `UserAvatar` primitives;
   Admin Console `Button` `loading` prop and `StatusBadge` `metadata` variant.
+- **One worker process.** `fastbuild work` runs the queue worker, the scheduler, and the webhook
+  and notification delivery loops of the selected starters in one process, with `--only` to narrow
+  the set. A failed or panicking loop stops the process so its supervisor restarts it.
+  `workflow:work`, `webhook:work`, and `notification:work` are unchanged.
+- **Built-in maintenance schedules.** With `SCHEDULER_ENABLED=true`, the scheduler runs
+  `ratelimit:prune`, `auth-session:prune`, `workflow:prune`, `asset:prune`, `webhook:prune`, and
+  `usage:prune` for the starters and drivers in use, one replica at a time through a PostgreSQL
+  advisory lock. `workflow:schedule:list` shows them. `audit:prune` stays manual. See
+  `api/docs/WORKFLOW.md`.
+- `deploy/kubernetes/components/unified-worker` and `overlays/example-single-worker` deploy the
+  single worker as an alternative to the per-worker components and maintenance CronJobs.
+- `workflow:schedule:run` and `workflow:schedule:work` wire the application and register the
+  built-in schedules; before, no schedule was registered and they did nothing.
+- **Transaction-aware side effects (API).** `database.RunInTransaction` and `RunInSavepoint` own a
+  transaction and run `database.AfterCommit` hooks once after the outermost commit; a rollback
+  discards them. The event bus starts async handlers and `PublishAsync` deliveries only after the
+  publisher's transaction commits, and the `sync` and `memory` queue drivers hold a job dispatched
+  inside a transaction until then. See `api/docs/DATABASE.md` and `api/docs/WORKFLOW.md`.
 
 ### Changed
 
+- **Faster PostgreSQL tests.** API feature tests clone each test's database from a template that
+  the production migration path fills once per process and starter selection
+  (`CreatePostgresDatabaseFromTemplate`), instead of migrating every database. Isolation is still
+  one database per test. Test helpers share one maintenance pool, and stale `fastbuild_*` test
+  databases, templates, and schemas left by killed runs are reaped after one hour.
 - **Leaner CI by default.** Merges to `main` no longer rerun the suite; end-to-end and plugin
   checks run weekly and on demand instead of on pull requests; container and performance checks run
   on demand, and `release.yml` still builds and scans every image. See `docs/CI.md`.
@@ -34,6 +57,9 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 
 ### Fixed
 
+- The PostgreSQL workflow queue could not enqueue or retry a task under `simple_protocol`, the
+  default `DB_QUERY_EXEC_MODE`: the JSON payload was sent as `bytea` and rejected by the `jsonb`
+  column. The payload is now bound as text.
 - Web `max-w-*` utilities and dialog sizes use Tailwind's scale; a theme override had made them far
   too wide.
 - Dark mode: brand panels are readable, Web menu highlights and skeletons are visible, and the
