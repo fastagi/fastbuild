@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -27,18 +28,18 @@ const (
 
 // TaskPO is the durable execution ledger for provider-neutral workflow jobs.
 type TaskPO struct {
-	ID                string     `gorm:"type:uuid;primaryKey"`
-	Queue             string     `gorm:"size:128;not null;index:idx_workflow_tasks_claim,priority:1"`
-	IdempotencyKey    *string    `gorm:"size:128"`
-	Payload           []byte     `gorm:"type:jsonb;not null"`
-	PayloadHash       string     `gorm:"size:64;not null"`
-	Status            string     `gorm:"size:20;not null;index:idx_workflow_tasks_claim,priority:2;index:idx_workflow_tasks_lease,priority:1;check:workflow_tasks_status_check,status IN ('pending','processing','completed','failed','canceled')"`
-	Attempts          int        `gorm:"not null;default:0"`
-	MaxAttempts       int        `gorm:"not null"`
-	AvailableAt       time.Time  `gorm:"not null;index:idx_workflow_tasks_claim,priority:3"`
-	LeaseToken        string     `gorm:"size:64;not null;default:''"`
-	LeaseExpiresAt    *time.Time `gorm:"index:idx_workflow_tasks_lease,priority:2"`
-	FencingToken      uint64     `gorm:"not null;default:0"`
+	ID                string      `gorm:"type:uuid;primaryKey"`
+	Queue             string      `gorm:"size:128;not null;index:idx_workflow_tasks_claim,priority:1"`
+	IdempotencyKey    *string     `gorm:"size:128"`
+	Payload           taskPayload `gorm:"type:jsonb;not null"`
+	PayloadHash       string      `gorm:"size:64;not null"`
+	Status            string      `gorm:"size:20;not null;index:idx_workflow_tasks_claim,priority:2;index:idx_workflow_tasks_lease,priority:1;check:workflow_tasks_status_check,status IN ('pending','processing','completed','failed','canceled')"`
+	Attempts          int         `gorm:"not null;default:0"`
+	MaxAttempts       int         `gorm:"not null"`
+	AvailableAt       time.Time   `gorm:"not null;index:idx_workflow_tasks_claim,priority:3"`
+	LeaseToken        string      `gorm:"size:64;not null;default:''"`
+	LeaseExpiresAt    *time.Time  `gorm:"index:idx_workflow_tasks_lease,priority:2"`
+	FencingToken      uint64      `gorm:"not null;default:0"`
 	CancelRequestedAt *time.Time
 	CompletedAt       *time.Time
 	FailedAt          *time.Time
@@ -48,6 +49,31 @@ type TaskPO struct {
 }
 
 func (TaskPO) TableName() string { return "workflow_tasks" }
+
+// taskPayload binds the JSON envelope as text. A plain []byte is sent as bytea under the
+// PostgreSQL simple protocol, the runtime default, which a jsonb column rejects.
+type taskPayload []byte
+
+func (p taskPayload) Value() (driver.Value, error) {
+	if p == nil {
+		return nil, nil
+	}
+	return string(p), nil
+}
+
+func (p *taskPayload) Scan(source any) error {
+	switch value := source.(type) {
+	case nil:
+		*p = nil
+	case []byte:
+		*p = append((*p)[:0], value...)
+	case string:
+		*p = append((*p)[:0], value...)
+	default:
+		return fmt.Errorf("scan workflow task payload: unsupported type %T", source)
+	}
+	return nil
+}
 
 // DurableClaim identifies one fenced ownership interval for a task.
 type DurableClaim struct {
@@ -310,7 +336,7 @@ func (d *PostgresDriver) Retry(ctx context.Context, claim *DurableClaim, payload
 	}
 	result := d.db.WithContext(ctx).Model(&TaskPO{}).
 		Where("id = ? AND status = ? AND lease_token = ? AND fencing_token = ? AND cancel_requested_at IS NULL", claim.ID, taskStatusProcessing, claim.LeaseToken, claim.FencingToken).
-		Updates(map[string]any{"status": taskStatusPending, "payload": payload, "available_at": availableAt, "lease_token": "", "lease_expires_at": nil, "last_failure_code": failureCode(cause), "updated_at": time.Now().UTC()})
+		Updates(map[string]any{"status": taskStatusPending, "payload": taskPayload(payload), "available_at": availableAt, "lease_token": "", "lease_expires_at": nil, "last_failure_code": failureCode(cause), "updated_at": time.Now().UTC()})
 	if result.Error != nil {
 		return result.Error
 	}

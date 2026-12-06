@@ -1,6 +1,8 @@
 package feature
 
 import (
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -34,7 +36,6 @@ func setupApp(t *testing.T, configure func(*config.Config), optionalStarters ...
 	cfg.App.URL = "http://localhost:0"
 	cfg.Starters.Optional = append([]string(nil), optionalStarters...)
 	cfg.Server.Mode = "test"
-	cfg.Database = test_platform.CreatePostgresDatabase(t)
 	cfg.Queue = config.QueueConfig{
 		Driver: "sync", DefaultQueue: "default", BufferSize: 256,
 		WorkerConcurrency: 1, WorkerSleep: time.Second, WorkerTimeout: time.Minute,
@@ -59,10 +60,18 @@ func setupApp(t *testing.T, configure func(*config.Config), optionalStarters ...
 		configure(cfg)
 	}
 
+	// Every test still owns one database, but it is cloned from a template that the
+	// production migration path filled once per process and starter selection.
+	cfg.Database = test_platform.CreatePostgresDatabaseFromTemplate(
+		t, migratedTemplateKey(cfg), migratedTemplateBuilder(cfg),
+	)
+
 	if _, err := config.Use(cfg); err != nil {
 		panic("failed to register test config: " + err.Error())
 	}
 
+	// The application itself is wired per test against that test's own database, so
+	// everything startup does beyond migrations still happens for each test.
 	application, err := wiring.InitApplicationWithConfig(cfg)
 	if err != nil {
 		panic("failed to init test application: " + err.Error())
@@ -71,12 +80,39 @@ func setupApp(t *testing.T, configure func(*config.Config), optionalStarters ...
 		t.Cleanup(func() { _ = sqlDB.Close() })
 	}
 
-	if err := bootstrap.RunRegisteredMigrations(application.Migrator); err != nil {
-		panic("failed to run migrations for test db: " + err.Error())
-	}
-
 	kernel := bootstrap.NewHttpKernel(application)
 	return kernel.Engine
+}
+
+// migratedTemplateKey names the schema a configuration produces. Registered
+// migrations are the core set plus those owned by the selected starters, so the
+// optional-starter selection is the only configuration that changes the schema.
+func migratedTemplateKey(cfg *config.Config) string {
+	return test_platform.PostgresTemplateKey(cfg.Starters.Optional...)
+}
+
+// migratedTemplateBuilder migrates a template database exactly as a test used to
+// migrate its own: the real DI graph plus the registered migrations, including
+// the rows those migrations seed.
+func migratedTemplateBuilder(cfg *config.Config) test_platform.PostgresTemplateBuilder {
+	return func(database config.DatabaseConfig) error {
+		templateConfig := *cfg
+		templateConfig.Database = database
+		if _, err := config.Use(&templateConfig); err != nil {
+			return fmt.Errorf("register template config: %w", err)
+		}
+		application, err := wiring.InitApplicationWithConfig(&templateConfig)
+		if err != nil {
+			return fmt.Errorf("init template application: %w", err)
+		}
+		migrationErr := bootstrap.RunRegisteredMigrations(application.Migrator)
+		// A template can only be cloned once nothing is connected to it.
+		sqlDB, err := application.DB.DB()
+		if err != nil {
+			return errors.Join(migrationErr, fmt.Errorf("resolve template pool: %w", err))
+		}
+		return errors.Join(migrationErr, sqlDB.Close())
+	}
 }
 
 // NewTestCase is a shortcut to create a test case with the setup app

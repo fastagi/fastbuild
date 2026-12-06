@@ -86,3 +86,29 @@ func TestRepositoryDeleteAccountRunsPolicyAndSoftDeleteAtomically(t *testing.T) 
 	require.NoError(t, db.Unscoped().First(&deleted, po.ID).Error)
 	assert.True(t, deleted.DeletedAt.Valid)
 }
+
+func TestRepositoryDeleteAccountRunsAfterCommitHooksOnlyOnCommit(t *testing.T) {
+	db := testplatform.OpenPostgres(t, nil, &UserPO{}, &AuthenticationSessionPO{})
+	po := &UserPO{Username: "hooked-delete", Email: "hooked-delete@example.com", Password: "not-used", Status: 1}
+	require.NoError(t, db.Create(po).Error)
+	repo := NewRepository(db)
+	policyErr := errors.New("policy rejected deletion")
+	hooks := 0
+
+	err := repo.DeleteAccount(context.Background(), po.ID, func(ctx context.Context) error {
+		infradatabase.AfterCommit(ctx, func(context.Context) { hooks++ })
+		return policyErr
+	})
+	require.ErrorIs(t, err, policyErr)
+	assert.Zero(t, hooks, "a rejected deletion must not start side effects")
+
+	require.NoError(t, repo.DeleteAccount(context.Background(), po.ID, func(ctx context.Context) error {
+		infradatabase.AfterCommit(ctx, func(context.Context) {
+			hooks++
+			assert.ErrorIs(t, db.First(&UserPO{}, po.ID).Error, gorm.ErrRecordNotFound, "the deletion must be visible to the hook")
+		})
+		assert.Zero(t, hooks, "the side effect must wait for the commit")
+		return nil
+	}))
+	assert.Equal(t, 1, hooks)
+}

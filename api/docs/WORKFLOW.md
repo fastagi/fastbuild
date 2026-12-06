@@ -17,6 +17,35 @@ scheduler package.
 Both drivers honor cancellation while waiting for a delayed dispatch. The memory driver also honors
 context cancellation while blocked on a full or empty queue.
 
+## Transactional Enqueue
+
+A job dispatched with a context that carries a database transaction (one owned by
+`database.RunInTransaction`, see [DATABASE.md](DATABASE.md#transactions-and-after-commit-side-effects))
+follows that transaction:
+
+| Driver | Inside a transaction | On rollback |
+|---|---|---|
+| `postgres` | The `workflow_tasks` row and the idempotency lookup use the caller's transaction, so the task commits atomically with the business write and is invisible to workers until then | The row never exists |
+| `memory` | The push (or the start of the delay) waits for the commit | The job is dropped |
+| `sync` | The job executes after the commit, outside the transaction | The job never runs |
+
+- Only `postgres` is atomic with the business write. For `sync` and `memory` a crash between the
+  commit and the deferred push loses the job, which matches their non-durable contract.
+- A deferred `sync` or `memory` dispatch returns nil before the push happens. A later failure, such
+  as a `sync` job's handler error or a closed driver, cannot reach the caller and is logged as
+  `workflow.deferred_enqueue_failed`. A deferred `memory` push into a full queue waits on the
+  committing goroutine until a worker frees a slot or the driver closes; the request deadline no
+  longer bounds it.
+- An idempotency-key collision inside a transaction does not abort it: the insert runs under a
+  savepoint, and the existing task ID (or `ErrIdempotencyConflict`) is returned as usual.
+- Without a transaction in the context every driver behaves as before.
+
+The capability does not import the database package. The composition root injects both behaviors
+through `workflow.QueueRuntimeConfig`: `TransactionResolver` (`database.TransactionFromContext`) for
+the `postgres` driver and `AfterCommit` (`database.AfterCommit`) for `sync` and `memory`. Leaving a
+field nil keeps the non-transactional behavior. Drivers constructed directly take
+`workflow.WithTransactionResolver` and `workflow.WithAfterCommit`.
+
 ## Memory Driver Contract
 
 - `NewMemoryDriver(n)` creates a bounded FIFO for each queue name. Values below one are normalized
@@ -73,6 +102,84 @@ Keep `QUEUE_LEASE_DURATION` greater than `QUEUE_WORKER_TIMEOUT`. The heartbeat i
 shorter than the lease duration. Handler side effects still need their own idempotency key because
 reliable queues provide at-least-once execution around process failure.
 
+## Unified Worker
+
+`fastbuild work` runs every background loop in one process, so a small deployment needs one
+worker instead of one process per concern:
+
+| Loop | Runs | Same loop as |
+|---|---|---|
+| `queue` | When `QUEUE_DRIVER` is `memory` or `postgres` | `workflow:work` |
+| `schedule` | When `SCHEDULER_ENABLED=true` | `workflow:schedule:work` |
+| `webhook` | When the `webhook` starter is selected | `webhook:work` |
+| `notification` | When the `notification` starter is selected | `notification:work` |
+
+```bash
+QUEUE_DRIVER=postgres SCHEDULER_ENABLED=true ./bin/fastbuild work
+./bin/fastbuild work --only=queue,schedule --queue=default --concurrency=4
+```
+
+- Without `--only`, a loop the configuration cannot run is skipped and logged as
+  `work.loop_skipped`; `work.started` lists the loops that run. With `--only`, an unknown name or a
+  loop the configuration cannot run is an error before anything starts.
+- Configuration loads once, the application is wired once, and tracing starts once. The delivery
+  loops use the `webhook:work` and `notification:work` defaults (`--batch=25 --poll=2s`).
+- `SIGINT` or `SIGTERM` cancels every loop. The process waits for in-flight work for
+  `QUEUE_WORKER_TIMEOUT` plus 15 seconds and exits 0.
+- A loop that returns an error, panics, or stops before shutdown cancels the other loops, and the
+  process exits non-zero so its supervisor restarts it.
+
+Webhook and notification deliveries are not moved onto the workflow queue. Their ledgers commit
+with the business write and own retry, replay, and automatic disablement
+([ADR 0009](adr/0009-outbound-webhook-delivery-boundary.md)); `work` only changes which process
+runs their loops. `workflow:work`, `webhook:work`, and `notification:work` remain available for
+deployments that scale each loop on its own; see [DEPLOYMENT.md](DEPLOYMENT.md#worker-topology).
+
+## Built-In Schedules
+
+The scheduler registers one schedule per bounded prune operation. Each runs the same operation as
+the one-shot command of the same name, with that command's default batch and retention. Times are
+UTC.
+
+| Schedule | Cadence | One run | Owner | Enabled when |
+|---|---|---|---|---|
+| `ratelimit:prune` | Hourly at :05 | Deletes expired shared buckets, up to 100 batches of 1,000 | Rate-limit store | `RATE_LIMIT_STORE=postgres` |
+| `auth-session:prune` | Hourly at :17 | Deletes up to 500 terminal sessions older than `AUTH_SESSION_RETENTION` | `user` starter | `DB_ENABLED=true` |
+| `workflow:prune` | Hourly at :27 | Deletes up to 1,000 finished tasks older than 720h | Workflow queue | `QUEUE_DRIVER=postgres` |
+| `asset:prune` | Every 15 minutes | Cleans up to 100 abandoned uploads and deleted objects | `asset` starter | `asset` in `OPTIONAL_STARTERS` |
+| `webhook:prune` | Daily at 03:37 | Deletes terminal history older than `WEBHOOK_EVENT_RETENTION` | `webhook` starter | `webhook` in `OPTIONAL_STARTERS` |
+| `usage:prune` | Daily at 03:47 | Deletes finalized receipts older than 90 days | `usage` starter | `usage` in `OPTIONAL_STARTERS` |
+
+`audit:prune` has no schedule. Audit retention is a compliance decision, so an operator passes the
+cutoff explicitly.
+
+`fastbuild workflow:schedule:list` prints this table for the current configuration, including
+which schedules are enabled. It needs no database.
+
+Schedules are registered in one place, `schedules.RegisterBuiltin` in
+`internal/bootstrap/schedules`. `work` calls it when `SCHEDULER_ENABLED=true`;
+`workflow:schedule:work` and `workflow:schedule:run` call it whenever they are invoked. A disabled
+schedule is not registered.
+
+- **One runner across replicas.** Before a run, the scheduler takes a PostgreSQL session advisory
+  lock (`pg_try_advisory_lock`) keyed by the schedule name on a dedicated connection, and releases
+  it afterwards. A replica that does not get the lock skips the run and logs
+  `schedule.run_skipped` at debug level. Session locks need a direct connection or a session-mode
+  pooler, and each worker needs `DB_MAX_OPEN_CONNS` of at least 2. The lock prevents concurrent
+  runs; two replicas whose clocks tick at different seconds of the same minute can each run once,
+  which is safe because every prune is idempotent and bounded.
+- **Bounded runs.** A run processes one command-sized batch, is limited to five minutes, never
+  overlaps itself, and runs in its own goroutine so a slow prune does not delay another schedule.
+  A backlog larger than the hourly batch drains over later runs, or immediately with the one-shot
+  command and a larger `--batch`.
+- **Logs.** `schedule.registered` lists the registered schedules at start-up. Each run logs
+  `schedule.run_completed` or `schedule.run_failed`, next to the operation's own event such as
+  `workflow.tasks_pruned`. A failed run does not stop the worker; the next due time retries.
+- **Audit.** The webhook and usage schedules write the same system audit entry as their commands.
+
+To add a schedule downstream, add a `Definition` to `schedules.Builtin` with a staggered cadence
+and a `Run` function that calls an existing bounded operation.
+
 ## Worker Lifecycle
 
 `Worker.Stop` interrupts an empty-queue wait and retry sleep, cancels the worker run context, and
@@ -83,7 +190,8 @@ waits for worker goroutines to exit. `Stop` can be called more than once. A typi
 3. Call `Worker.Stop` and wait for active workers.
 4. Call `Driver.Close` to cancel delayed deliveries and release memory.
 
-The CLI worker already uses a signal-aware parent context for `SIGINT` and `SIGTERM`.
+The CLI workers (`work` and `workflow:work`) already use a signal-aware parent context for
+`SIGINT` and `SIGTERM`.
 
 ## Operating Durable Tasks
 
@@ -98,8 +206,9 @@ printed; the payload hash identifies duplicates.
 | `workflow:prune [--older-than=720h] [--batch=1000]` | Delete completed, failed, and canceled tasks last updated before the cutoff, oldest first, in one bounded batch (at most 10,000). Pending and processing tasks are never pruned |
 
 Retry, cancel, and prune emit structured `workflow.task_retried`, `workflow.task_canceled`, and
-`workflow.tasks_pruned` log events. Schedule `workflow:prune` like the other retention commands;
-repeat it while it reports a full batch.
+`workflow.tasks_pruned` log events. `workflow:prune` runs hourly as a
+[built-in schedule](#built-in-schedules) when the scheduler is on; otherwise schedule it like the
+other retention commands. Repeat it while it reports a full batch.
 
 ## Custom Drivers
 
@@ -120,6 +229,8 @@ independent queue, so producers and consumers in different replicas cannot see o
 ```bash
 make test-race-critical
 make benchmark-workflow
+go test -race ./internal/bootstrap/schedules ./internal/bootstrap/operatorcommands
+FASTBUILD_TEST_POSTGRES_DSN='postgres://...' go test ./internal/bootstrap/schedules -run Postgres
 FASTBUILD_TEST_POSTGRES_DSN='postgres://...' go test ./internal/capabilities/workflow -run Postgres
 go test ./...
 ```

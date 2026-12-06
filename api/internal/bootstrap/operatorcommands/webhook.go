@@ -18,6 +18,7 @@ import (
 
 	"github.com/fastagi/fastbuild/api/internal/app"
 	"github.com/fastagi/fastbuild/api/internal/bootstrap"
+	"github.com/fastagi/fastbuild/api/internal/bootstrap/schedules"
 	"github.com/fastagi/fastbuild/api/internal/domain"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
 	"github.com/fastagi/fastbuild/api/internal/infra/console"
@@ -77,13 +78,22 @@ func (c *WebhookWorkCommand) Run(args []string) error {
 	defer bootstrap.ShutdownTracing(tracerProvider)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	slog.Info("webhook.worker_started", "batch", workerConfig.Batch, "poll", workerConfig.Poll.String())
-	processed, err := runWebhookWorker(ctx, application.WebhookDispatcher, workerConfig)
+	processed, err := startWebhookWorker(ctx, application.WebhookDispatcher, workerConfig)
 	if err != nil && !errors.Is(err, context.Canceled) {
 		return err
 	}
 	c.output.Success("Webhook worker stopped after processing %d deliveries", processed)
 	return nil
+}
+
+// startWebhookWorker announces and runs the delivery loop. webhook:work and the unified worker
+// share it so both processes claim, trace, and back off identically.
+func startWebhookWorker(ctx context.Context, worker webhookWorker, cfg webhookWorkerConfig) (int, error) {
+	if worker == nil {
+		return 0, errWebhookRuntimeUnavailable
+	}
+	slog.Info("webhook.worker_started", "batch", cfg.Batch, "poll", cfg.Poll.String())
+	return runWebhookWorker(ctx, worker, cfg)
 }
 
 func runWebhookWorker(ctx context.Context, worker webhookWorker, cfg webhookWorkerConfig) (int, error) {
@@ -330,7 +340,7 @@ func (c *WebhookPruneCommand) Run(args []string) error {
 	if application.WebhookMaintainer == nil {
 		return errWebhookRuntimeUnavailable
 	}
-	before := time.Now().UTC().Add(-cfg.Webhook.EventRetention)
+	before := schedules.WebhookHistoryCutoff(time.Now(), cfg.Webhook.EventRetention)
 	if values != "" {
 		before, err = time.Parse(time.RFC3339, values)
 		if err != nil {
@@ -338,17 +348,11 @@ func (c *WebhookPruneCommand) Run(args []string) error {
 		}
 	}
 	ctx := context.Background()
-	result, err := application.WebhookMaintainer.PruneWebhookHistory(ctx, before)
+	// The webhook:prune schedule runs the same operation, including its audit entry.
+	result, err := schedules.PruneWebhookHistory(ctx, application.WebhookMaintainer, application.AuditRecorder, before)
 	if err != nil {
 		return err
 	}
-	recordWebhookCLIAudit(ctx, application, nil, "prune", 0, map[string]any{
-		"before":     before.UTC(),
-		"attempts":   result.Attempts,
-		"deliveries": result.Deliveries,
-		"events":     result.Events,
-		"secrets":    result.Secrets,
-	})
 	c.output.Success(
 		"Pruned %d attempts, %d deliveries, %d events, and %d expired secrets",
 		result.Attempts,

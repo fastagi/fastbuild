@@ -14,11 +14,13 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/fastagi/fastbuild/api/internal/bootstrap"
+	"github.com/fastagi/fastbuild/api/internal/bootstrap/schedules"
 	"github.com/fastagi/fastbuild/api/internal/capabilities/workflow"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
 	"github.com/fastagi/fastbuild/api/internal/infra/console"
 	"github.com/fastagi/fastbuild/api/internal/infra/database"
 	"github.com/fastagi/fastbuild/api/internal/infra/metrics"
+	"github.com/fastagi/fastbuild/api/internal/wiring"
 )
 
 // WorkflowWorkCommand runs a workflow queue worker.
@@ -95,6 +97,34 @@ func (c *WorkflowWorkCommand) Run(args []string) error {
 		return err
 	}
 
+	workerCfg, err := QueueWorkerConfig(cfg, args)
+	if err != nil {
+		return err
+	}
+
+	if workflow.GlobalQueue().DefaultDriverName() == "sync" {
+		c.output.Warning("QUEUE_DRIVER=sync executes jobs inline; use QUEUE_DRIVER=memory for a long-running worker")
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if err := RunQueueWorker(ctx, manager, workerCfg); err != nil {
+		return err
+	}
+	c.output.Success("Workflow worker stopped")
+	return nil
+}
+
+// BootstrapWorkflowRuntime applies the startup snapshot to the process-wide workflow queue. The
+// unified worker calls it once with the wired application's database.
+func BootstrapWorkflowRuntime(cfg *config.Config, db *gorm.DB) (*workflow.Manager, error) {
+	return workflow.Bootstrap(workflowQueueRuntimeConfig(cfg, db))
+}
+
+// QueueWorkerConfig builds the queue worker settings from configuration and the workflow:work
+// flags (--queue, --concurrency, --max-jobs).
+func QueueWorkerConfig(cfg *config.Config, args []string) (workflow.WorkerConfig, error) {
 	workerCfg := workflow.WorkerConfig{
 		Queue:             cfg.Queue.DefaultQueue,
 		Concurrency:       cfg.Queue.WorkerConcurrency,
@@ -105,28 +135,24 @@ func (c *WorkflowWorkCommand) Run(args []string) error {
 		ObserveQueue:      metrics.SetWorkflowQueueStats,
 	}
 	if applyErr := applyWorkflowWorkerArgs(args, &workerCfg); applyErr != nil {
-		return applyErr
+		return workflow.WorkerConfig{}, applyErr
 	}
 	if strings.TrimSpace(workerCfg.Queue) == "" {
 		workerCfg.Queue = "default"
 	}
+	return workerCfg, nil
+}
 
-	driverName := workflow.GlobalQueue().DefaultDriverName()
-	if driverName == "sync" {
-		c.output.Warning("QUEUE_DRIVER=sync executes jobs inline; use QUEUE_DRIVER=memory for a long-running worker")
-	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	slog.Info("workflow.worker_started", "queue", workerCfg.Queue, "driver", driverName)
+// RunQueueWorker starts a queue worker on the manager's default driver and blocks until every
+// worker goroutine exits. Canceling ctx stops claiming and lets in-flight jobs finish within
+// their worker timeout.
+func RunQueueWorker(ctx context.Context, manager *workflow.Manager, workerCfg workflow.WorkerConfig) error {
+	slog.Info("workflow.worker_started", "queue", workerCfg.Queue, "driver", workflow.GlobalQueue().DefaultDriverName())
 	worker, err := manager.StartWorker(ctx, workerCfg)
 	if err != nil {
 		return fmt.Errorf("failed to start workflow worker: %w", err)
 	}
-
 	worker.Wait()
-	c.output.Success("Workflow worker stopped")
 	return nil
 }
 
@@ -139,7 +165,7 @@ func (c *WorkflowScheduleRunCommand) Run(args []string) error {
 		return loggerErr
 	}
 
-	manager, err := workflow.Bootstrap(workflowQueueRuntimeConfig(cfg, nil))
+	manager, registration, _, err := bootstrapScheduleRuntime(cfg)
 	if err != nil {
 		return err
 	}
@@ -148,7 +174,13 @@ func (c *WorkflowScheduleRunCommand) Run(args []string) error {
 		c.output.Warning("SCHEDULER_ENABLED=false; running due schedules because command was invoked explicitly")
 	}
 
-	if err := manager.RunDue(context.Background(), time.Now()); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := manager.RunDue(ctx, time.Now()); err != nil {
+		return fmt.Errorf("failed to run due workflow schedules: %w", err)
+	}
+	// Built-in schedules run in their own goroutines; a one-shot run waits for them.
+	if err := registration.Wait(); err != nil {
 		return fmt.Errorf("failed to run due workflow schedules: %w", err)
 	}
 
@@ -165,12 +197,12 @@ func (c *WorkflowScheduleWorkCommand) Run(args []string) error {
 		return loggerErr
 	}
 
-	manager, err := workflow.Bootstrap(workflowQueueRuntimeConfig(cfg, nil))
+	manager, registration, db, err := bootstrapScheduleRuntime(cfg)
 	if err != nil {
 		return err
 	}
 
-	tracerProvider := bootstrap.InitTracing(cfg, nil)
+	tracerProvider := bootstrap.InitTracing(cfg, db)
 	defer bootstrap.ShutdownTracing(tracerProvider)
 
 	if !cfg.Scheduler.Enabled {
@@ -180,10 +212,36 @@ func (c *WorkflowScheduleWorkCommand) Run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	slog.Info("workflow.scheduler_started")
-	manager.StartScheduler(ctx)
+	RunSchedulerLoop(ctx, manager, registration)
 	c.output.Success("Workflow scheduler stopped")
 	return nil
+}
+
+// bootstrapScheduleRuntime wires the application, configures the workflow runtime, and registers
+// the built-in schedules for the schedule commands.
+func bootstrapScheduleRuntime(cfg *config.Config) (*workflow.Manager, *schedules.Registration, *gorm.DB, error) {
+	application, err := wiring.InitApplicationWithConfig(cfg)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("initialize workflow scheduler: %w", err)
+	}
+	manager, err := workflow.Bootstrap(workflowQueueRuntimeConfig(cfg, application.DB))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	registration, err := schedules.RegisterBuiltin(manager, application)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return manager, registration, application.DB, nil
+}
+
+// RunSchedulerLoop runs the scheduler until ctx is canceled, then waits for in-flight scheduled
+// runs. workflow:schedule:work and the unified worker share it.
+func RunSchedulerLoop(ctx context.Context, manager *workflow.Manager, registration *schedules.Registration) {
+	slog.Info("workflow.scheduler_started")
+	manager.StartScheduler(ctx)
+	// Failures were logged when they happened; the loop only needs the runs to finish.
+	_ = registration.Wait() //nolint:errcheck
 }
 
 func applyWorkflowWorkerArgs(args []string, cfg *workflow.WorkerConfig) error {
@@ -246,5 +304,7 @@ func workflowQueueRuntimeConfig(cfg *config.Config, db *gorm.DB) workflow.QueueR
 		Database:     db,
 		// Tasks pushed inside a business transaction commit or roll back with it.
 		TransactionResolver: database.TransactionFromContext,
+		// Process-local drivers hold a job pushed inside a transaction until it commits.
+		AfterCommit: database.AfterCommit,
 	}
 }

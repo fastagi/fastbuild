@@ -109,6 +109,7 @@ func DefaultManifests(version string) []Manifest {
 		Registration{Command: NewWorkflowWorkCommand()},
 		Registration{Command: NewWorkflowScheduleRunCommand()},
 		Registration{Command: NewWorkflowScheduleWorkCommand()},
+		Registration{Command: NewWorkflowScheduleListCommand()},
 		Registration{Command: NewWorkflowTasksCommand()},
 		Registration{Command: NewWorkflowRetryCommand()},
 		Registration{Command: NewWorkflowCancelCommand()},

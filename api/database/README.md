@@ -116,3 +116,34 @@ When a change adds a migration, regenerate the golden file and review its diff a
 FASTBUILD_UPDATE_GOLDEN_SCHEMA=1 FASTBUILD_TEST_POSTGRES_DSN=postgres://... \
   go test ./database/migrations -run TestMigrationsProduceGoldenSchema
 ```
+
+## Test Databases
+
+PostgreSQL-backed tests read `FASTBUILD_TEST_POSTGRES_DSN` and skip when it is unset. The helpers in
+`internal/infra/testing` give every test its own resources and remove them when the test ends:
+
+| Helper | Isolation | Use for |
+|---|---|---|
+| `OpenPostgres(t, cfg, models...)` | One schema per test | Repository and SQL behavior |
+| `CreatePostgresDatabase(t)` | One empty database per test | Tests that migrate or configure the database themselves |
+| `CreatePostgresDatabaseFromTemplate(t, key, build)` | One database per test, cloned from a migrated template | Suites where every test needs the same migrated schema |
+
+`CreatePostgresDatabaseFromTemplate` runs `build` once per test process and key against an empty
+template database, then creates each test's database with `CREATE DATABASE ... TEMPLATE`. Rows that
+migrations seed are part of the template, so every clone has them. The rules:
+
+- The key must cover everything that changes the schema. Feature tests use the optional-starter
+  selection (`PostgresTemplateKey(cfg.Starters.Optional...)`), because registered migrations are the
+  core set plus those of the selected starters.
+- `build` must run the production migration path and close its pool before it returns. A template
+  cannot be cloned while a session is connected to it.
+- Give the package a `TestMain` that calls `RunWithPostgresCleanup(m)`, so templates are dropped
+  when the process ends.
+- Tests whose subject is the migrations themselves (this package, `internal/infra/migration`, and
+  the golden schema test) keep running real migrations on an empty database.
+
+Resources are named `fastbuild_<database|schema|template>_<pid>_<unix nanos>_<sequence>`. A killed
+run cannot clean up, so each test process reaps leftovers on first use. It drops a resource only
+when the name has exactly that shape, is not the DSN's own database, is older than one hour, belongs
+to another pid whose liveness lock is free (every test process holds a PostgreSQL advisory lock on
+its pid), and, for a database, has no open sessions.

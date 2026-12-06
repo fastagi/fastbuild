@@ -809,3 +809,107 @@ func TestQueue_Clear(t *testing.T) {
 		t.Fatalf("Clear failed: %v", err)
 	}
 }
+
+// heldCommit is a stand-in for the injected after-commit function: it holds callbacks while a
+// "transaction" is open and runs them inline otherwise.
+type heldCommit struct {
+	open    bool
+	pending []func(context.Context)
+}
+
+func (h *heldCommit) afterCommit(ctx context.Context, fn func(context.Context)) {
+	if h.open {
+		h.pending = append(h.pending, fn)
+		return
+	}
+	fn(ctx)
+}
+
+func (h *heldCommit) commit() {
+	h.open = false
+	for _, fn := range h.pending {
+		fn(context.Background())
+	}
+	h.pending = nil
+}
+
+func TestMemoryDriver_WithAfterCommitHoldsPushUntilCommit(t *testing.T) {
+	commits := &heldCommit{}
+	driver := workflow.NewMemoryDriver(4, workflow.WithAfterCommit(commits.afterCommit))
+	defer driver.Close()
+	ctx := context.Background()
+	size := func() int64 {
+		t.Helper()
+		value, err := driver.Size(ctx, "default")
+		if err != nil {
+			t.Fatalf("size: %v", err)
+		}
+		return value
+	}
+
+	commits.open = true
+	if err := driver.Push(ctx, "default", []byte(`{"id":"held"}`)); err != nil {
+		t.Fatalf("push inside a transaction: %v", err)
+	}
+	if err := driver.PushDelayed(ctx, "default", []byte(`{"id":"held-delayed"}`), time.Millisecond); err != nil {
+		t.Fatalf("delayed push inside a transaction: %v", err)
+	}
+	if got := size(); got != 0 {
+		t.Fatalf("size before commit = %d, want 0", got)
+	}
+	commits.commit()
+	deadline := time.Now().Add(2 * time.Second)
+	for size() != 2 {
+		if time.Now().After(deadline) {
+			t.Fatalf("size after commit = %d, want 2", size())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// Rolled back: the held push is simply never run.
+	commits.open = true
+	if err := driver.Push(ctx, "default", []byte(`{"id":"dropped"}`)); err != nil {
+		t.Fatalf("push inside a transaction: %v", err)
+	}
+	commits.open, commits.pending = false, nil
+	if got := size(); got != 2 {
+		t.Fatalf("size after rollback = %d, want 2", got)
+	}
+
+	// Outside a transaction errors still reach the caller.
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := driver.Push(canceled, "default", []byte(`{}`)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("push with a canceled context = %v, want context.Canceled", err)
+	}
+}
+
+func TestSyncDriver_WithAfterCommitRunsJobAfterCommit(t *testing.T) {
+	commits := &heldCommit{}
+	manager := workflow.NewQueueManager()
+	manager.RegisterDriver("sync", workflow.NewSyncDriver(workflow.WithAfterCommit(commits.afterCommit)))
+	manager.RegisterJob(&FailingJob{})
+	ctx := context.Background()
+
+	// Inline, the handler error is returned as before.
+	if err := manager.Dispatch(ctx, &FailingJob{}); err == nil {
+		t.Fatal("expected the handler error outside a transaction")
+	}
+	before, err := manager.Size(ctx, "default")
+	if err != nil {
+		t.Fatalf("size: %v", err)
+	}
+
+	// Deferred, the dispatch succeeds and the job runs (and is requeued for retry) at commit.
+	commits.open = true
+	if err := manager.Dispatch(ctx, &FailingJob{}); err != nil {
+		t.Fatalf("dispatch inside a transaction: %v", err)
+	}
+	if during, _ := manager.Size(ctx, "default"); during != before {
+		t.Fatalf("job ran before the commit: size %d, want %d", during, before)
+	}
+	commits.commit()
+	if after, _ := manager.Size(ctx, "default"); after != before+1 {
+		t.Fatalf("size after commit = %d, want %d", after, before+1)
+	}
+}

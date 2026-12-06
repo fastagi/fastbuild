@@ -92,6 +92,11 @@ Capabilities should not gain HTTP files merely to match that template.
 - Name starters with the `config.Starter*` constants and check selection with
   `cfg.Starters.Selected(...)`; never compare starter names as literals.
 - Never introduce reverse imports from domain/core layers into modules.
+- Own a transaction with `database.RunInTransaction` (or `RunInSavepoint`), not a bare
+  `db.Transaction` plus `ContextWithTransaction`. Start anything that leaves the transaction
+  (email, outbound HTTP, cache invalidation, goroutines) with `database.AfterCommit`; events and
+  queue dispatches made with the transaction context already wait for the commit. See
+  [docs/DATABASE.md](docs/DATABASE.md#transactions-and-after-commit-side-effects).
 
 ### Database Dialect
 

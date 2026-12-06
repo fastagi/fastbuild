@@ -1,0 +1,25 @@
+# Example overlay for a small deployment: the same starters as ../example, with every background
+# loop and retention schedule in the one `fastbuild work` Deployment instead of a Deployment or
+# CronJob per concern. Switch to ../example when delivery needs to scale on its own.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: fastbuild
+
+resources:
+  - ../../base
+
+components:
+  - ../../components/unified-worker
+
+patches:
+  - target:
+      kind: ConfigMap
+      name: fastbuild-api-config
+    patch: |-
+      - op: replace
+        path: /data/OPTIONAL_STARTERS
+        value: organization,notification,webhook,operator
+      - op: add
+        path: /data/OPERATOR_ALLOWED_ORIGINS
+        value: https://admin.example.com
