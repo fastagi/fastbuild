@@ -140,8 +140,19 @@ func handlerProbeEngine(t *testing.T) *gin.Engine {
 			MembershipID: 91, UserID: 17, Role: domain.OrganizationRoleAdmin,
 		}))
 	})
+	// The probe records what the handlers answer, so declared permissions pass straight through.
+	routes.PermissionEnforcer(handlerProbeEnforcer{})
 	h.RegisterRoutes(routes)
+	require.NoError(t, routes.ValidatePermissions())
 	return engine
+}
+
+type handlerProbeEnforcer struct{}
+
+func (handlerProbeEnforcer) Known(string) bool { return true }
+
+func (handlerProbeEnforcer) Require(string) gin.HandlerFunc {
+	return func(c *gin.Context) { c.Next() }
 }
 
 func TestHandlerResponsesMatchRecordedContract(t *testing.T) {

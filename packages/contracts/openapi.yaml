@@ -1317,6 +1317,7 @@ paths:
   /v1/access-roles:
     get:
       operationId: listAccessRoles
+      x-required-permission: permission.roles.read
       summary: List access roles in the active organization
       description: Requires `permission.roles.read`. Ordered by name, then ID.
       tags:
@@ -1353,6 +1354,7 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
     post:
       operationId: createAccessRole
+      x-required-permission: permission.roles.manage
       summary: Create an access role in the active organization
       description: Requires `permission.roles.manage`; non-owners may only grant permissions they currently
         hold.
@@ -1402,6 +1404,7 @@ paths:
   /v1/access-roles/{access_role_id}:
     get:
       operationId: getAccessRole
+      x-required-permission: permission.roles.read
       summary: Get one access role in the active organization
       description: Requires `permission.roles.read`.
       tags:
@@ -1437,6 +1440,7 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
     patch:
       operationId: updateAccessRole
+      x-required-permission: permission.roles.manage
       summary: Replace an access role's name and complete permission set
       description: Requires `permission.roles.manage`; non-owners must hold every permission in both the
         current and the new set. The slug is immutable.
@@ -1483,6 +1487,7 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
     delete:
       operationId: deleteAccessRole
+      x-required-permission: permission.roles.manage
       summary: Delete an access role and its assignments
       description: Requires `permission.roles.manage`; non-owners must dominate the role's permissions.
       tags:
@@ -1510,6 +1515,7 @@ paths:
   /v1/organization-members/{member_id}/access-roles:
     get:
       operationId: getMemberAccessRoles
+      x-required-permission: permission.assignments.read
       summary: Get one member's access-role assignments
       description: Requires `permission.assignments.read`.
       tags:
@@ -1545,6 +1551,7 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
     put:
       operationId: replaceMemberAccessRoles
+      x-required-permission: permission.assignments.manage
       summary: Atomically replace one member's complete access-role set
       description: Requires `permission.assignments.manage`; non-owners must dominate both the current
         and the requested roles. An empty or omitted `access_role_ids` removes every assignment.
@@ -1624,6 +1631,7 @@ paths:
   /v1/permissions:
     get:
       operationId: listPermissions
+      x-required-permission: permission.roles.read
       summary: List the code-owned permission catalog
       description: Requires `permission.roles.read`.
       tags:

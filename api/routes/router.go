@@ -34,5 +34,10 @@ func assemble(r *router.Router, engine *gin.Engine, starters *starter.Registry) 
 		RegisterAPI(api, starters)
 	})
 
+	// A declared permission key must resolve to a guard before any request is served. Like an
+	// unknown middleware name, a bad declaration stops a strict assembly and is reported by a
+	// collecting one, so it cannot fail open.
+	r.ResolvePermissions()
+
 	return r
 }

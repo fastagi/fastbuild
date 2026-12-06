@@ -25,6 +25,7 @@ const (
 	CodeErrorCodeMalformed     = "error.code_malformed"
 	CodeErrorStatusInvalid     = "error.status_invalid"
 	CodePermissionKeyUnknown   = "permission.key_unknown"
+	CodePermissionDeclaration  = "permission.declaration_invalid"
 	CodeStarterAssetUnknown    = "starter.asset_unknown"
 	CodeStarterAssetDuplicate  = "starter.asset_duplicate_owner"
 	CodeStarterAssetUnowned    = "starter.asset_unowned"

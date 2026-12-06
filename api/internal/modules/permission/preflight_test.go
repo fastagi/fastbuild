@@ -14,7 +14,7 @@ func TestHandlerPreflightReportsRequiredKeysOutsideCatalog(t *testing.T) {
 		t.Fatalf("NewDefaultCatalog() error = %v", err)
 	}
 	service := NewService(nil, catalog)
-	guard := NewGuard(service)
+	guard := NewGuard(service, catalog)
 	handler := NewHandler(service, guard)
 
 	guard.Require(PermissionRolesRead)
@@ -41,7 +41,7 @@ func TestHandlerPreflightAcceptsCatalogKeys(t *testing.T) {
 		t.Fatalf("NewDefaultCatalog() error = %v", err)
 	}
 	service := NewService(nil, catalog)
-	guard := NewGuard(service)
+	guard := NewGuard(service, catalog)
 	for _, key := range DefaultPermissionKeys() {
 		guard.Require(key)
 	}

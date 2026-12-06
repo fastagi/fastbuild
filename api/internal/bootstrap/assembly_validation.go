@@ -13,6 +13,7 @@ import (
 	"github.com/fastagi/fastbuild/api/internal/infra/health"
 	"github.com/fastagi/fastbuild/api/internal/infra/metrics"
 	"github.com/fastagi/fastbuild/api/internal/infra/preflight"
+	"github.com/fastagi/fastbuild/api/internal/infra/router"
 	"github.com/fastagi/fastbuild/api/internal/starter"
 	"github.com/fastagi/fastbuild/api/internal/starter/assembly"
 	"github.com/fastagi/fastbuild/api/pkg/response"
@@ -30,6 +31,16 @@ import (
 // the returned list is not empty. `serve`, `doctor`, and `route:list` all go through this function,
 // so they report the same list.
 func AssembleHTTPRoutes(engine *gin.Engine, application *app.Application) (*health.Health, []preflight.Problem) {
+	h, _, problems := AssembleHTTPRouter(engine, application)
+	return h, problems
+}
+
+// AssembleHTTPRouter is AssembleHTTPRoutes that also returns the assembled router, which carries
+// the authorization metadata routes declare, for route discovery.
+func AssembleHTTPRouter(
+	engine *gin.Engine,
+	application *app.Application,
+) (*health.Health, *router.Router, []preflight.Problem) {
 	previousMode := gin.Mode()
 	gin.SetMode(gin.ReleaseMode)
 	defer gin.SetMode(previousMode)
@@ -40,7 +51,7 @@ func AssembleHTTPRoutes(engine *gin.Engine, application *app.Application) (*heal
 	if application.Config.Metrics.Enabled {
 		engine.GET("/metrics", metrics.Handler())
 	}
-	_, problems := routes.Assemble(engine, application.Starters)
+	assembled, problems := routes.Assemble(engine, application.Starters)
 
 	modules := application.Starters.Modules()
 	problems = append(problems, checkErrorMappings(errorMappingSources(modules), domain.ErrorCodes())...)
@@ -52,7 +63,7 @@ func AssembleHTTPRoutes(engine *gin.Engine, application *app.Application) (*heal
 		}
 	}
 	preflight.Sort(problems)
-	return h, problems
+	return h, assembled, problems
 }
 
 // errorMappingSource is the error mappings one owner registers.

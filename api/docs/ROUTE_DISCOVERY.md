@@ -14,8 +14,10 @@ not mistaken for a complete API contract.
 | `fastbuild route:list --format=json` | Deterministic machine-readable inventory described by [`route-catalog.schema.json`](route-catalog.schema.json). |
 
 The registered route catalog is not an OpenAPI Description. It deliberately contains no inferred
-request bodies, response schemas, status codes, authentication rules, middleware claims, or
-authorization policy. Those semantics remain in the owning Markdown and OpenAPI contracts plus
+request bodies, response schemas, status codes, authentication rules, or middleware claims. The one
+authorization fact it carries is `required_permission`: the exact key a route declared with
+`RequirePermission`, read from the router rather than inferred. A route without the field declared
+no key; it may still be authenticated, role-checked, or checked inside its service. Those semantics remain in the owning Markdown and OpenAPI contracts plus
 implementation tests. FastBuild does not expose a runtime `/swagger` or `/openapi.json` endpoint.
 
 ## Commands
@@ -46,11 +48,12 @@ default starters and selected optional starters.
 ```json
 {
   "kind": "fastbuild.route_catalog",
-  "schema_version": 1,
-  "active_starters": ["audit", "apikey", "user"],
+  "schema_version": 2,
+  "active_starters": ["audit", "apikey", "user", "organization", "permission"],
   "routes": [
     { "method": "GET", "path": "/" },
     { "method": "GET", "path": "/health/ready" },
+    { "method": "GET", "path": "/v1/access-roles", "required_permission": "permission.roles.read" },
     { "method": "POST", "path": "/v1/login" }
   ]
 }
@@ -59,13 +62,16 @@ default starters and selected optional starters.
 The top-level and route objects are closed. Starter names are canonical lowercase identifiers;
 method/path pairs are unique; paths are absolute; and routes are sorted by path then method. The
 document omits timestamps, handlers, hostnames, and process IDs so identical assembly produces
-stable JSON. A structural change increments `schema_version` and updates the JSON Schema, validator,
+stable JSON. `required_permission` is optional, is omitted rather than empty, and is always a
+canonical permission key. Version 2 added it. A structural change increments `schema_version` and updates the JSON Schema, validator,
 tests, docs, and consumers together.
 
 [`../scripts/validate-route-catalog.py`](../scripts/validate-route-catalog.py) provides a dependency-
 free strict validator. [`../scripts/verify-route-catalog.sh`](../scripts/verify-route-catalog.sh)
 builds the real CLI, runs it from a clean temporary directory so local `.env` files cannot affect
 the result, and requires the default starters plus core health, metrics, login, and profile routes.
+It then assembles the `organization` and `permission` starters and requires the key each permission
+route declares.
 CI executes that verifier after the API test tier.
 
 ## Change Workflow
@@ -87,7 +93,8 @@ omitted runtime-only routes, and have been removed.
 for reviewed operations. Its coverage is intentionally incremental and explicit: included paths own
 schemas and generated types, while omitted paths remain governed by their Markdown contracts. The
 contract route check normalizes path parameters and requires every included operation to exist in
-this runtime catalog.
+this runtime catalog. It also requires each operation's `x-required-permission` to equal the
+route's `required_permission`.
 
 The two machine surfaces remain distinct. OpenAPI owns reviewed HTTP shapes and compatibility;
 `route:list` owns the exact topology assembled by one configuration, including operational and

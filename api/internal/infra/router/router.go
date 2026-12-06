@@ -29,6 +29,16 @@ type Route struct {
 	constraints map[string]*regexp.Regexp
 	// detached marks a route a collecting router refused to register; see Router.addRoute.
 	detached bool
+
+	// permission is the declared required permission key; see permission.go.
+	permission      string
+	permissionGuard Middleware
+	// middlewareNames are the named middleware applied to the owning group when the route was
+	// registered, which is exactly the set Gin runs for it.
+	middlewareNames []string
+	// guarded reports whether requests pass through wrapHandler, the only place a declared
+	// permission is enforced.
+	guarded bool
 }
 
 // Shared constraint patterns are compiled once per process.
@@ -89,6 +99,13 @@ type Router struct {
 	owner string
 	// state is shared by every group derived from one root router.
 	state *assemblyState
+
+	// middlewareNames records WithMiddleware names applied to this group and its ancestors.
+	middlewareNames []string
+	// permission is the group default for routes registered after RequirePermission.
+	permission string
+	// permissions is shared by every group of one router tree.
+	permissions *permissionRegistry
 }
 
 // assemblyState records what one router tree has assembled so defects can be reported together.
@@ -116,6 +133,7 @@ func New(engine *gin.Engine) *Router {
 			shapes:           make(map[string]*Route),
 			middlewareOwners: make(map[string]string),
 		},
+		permissions: &permissionRegistry{},
 	}
 }
 
@@ -137,6 +155,7 @@ func (r *Router) OwnedBy(owner string) *Router {
 	}
 	view := *r
 	view.middleware = append([]Middleware{}, r.middleware...)
+	view.middlewareNames = append([]string(nil), r.middlewareNames...)
 	if owner != "" {
 		view.owner = owner
 	}
@@ -169,6 +188,9 @@ func (r *Router) Group(prefix string, fn func(*Router)) *Router {
 		globalPatterns:   r.globalPatterns,
 		owner:            r.owner,
 		state:            r.state,
+		middlewareNames:  append([]string(nil), r.middlewareNames...),
+		permission:       r.permission,
+		permissions:      r.permissions,
 	}
 	fn(child)
 	return r
@@ -188,6 +210,9 @@ func (r *Router) Prefix(prefix string) *Router {
 		globalPatterns:   r.globalPatterns,
 		owner:            r.owner,
 		state:            r.state,
+		middlewareNames:  append([]string(nil), r.middlewareNames...),
+		permission:       r.permission,
+		permissions:      r.permissions,
 	}
 }
 
@@ -242,6 +267,9 @@ func (r *Router) HEAD(path string, handler Handler) *Route {
 // Any registers a route for all HTTP methods
 func (r *Router) Any(path string, handler Handler) *Route {
 	route := r.addRoute("ANY", path, handler)
+	// The handler below serves every real method without wrapHandler, so ValidatePermissions
+	// rejects a permission declared on this route.
+	route.guarded = false
 	r.group.Any(path, handler)
 	return route
 }
@@ -249,11 +277,15 @@ func (r *Router) Any(path string, handler Handler) *Route {
 // Match registers a route for specific HTTP methods
 func (r *Router) Match(methods []string, path string, handler Handler) *Route {
 	route := &Route{
-		method:  strings.Join(methods, "|"),
-		path:    r.prefix + path,
-		handler: handler,
-		router:  r,
+		method:          strings.Join(methods, "|"),
+		path:            r.prefix + path,
+		handler:         handler,
+		router:          r,
+		permission:      r.permission,
+		middlewareNames: append([]string(nil), r.middlewareNames...),
 	}
+	// Match bypasses wrapHandler, so ValidatePermissions rejects a permission declared here.
+	r.permissions.routes = append(r.permissions.routes, route)
 	for _, method := range methods {
 		r.group.Handle(method, path, handler)
 	}
@@ -263,15 +295,19 @@ func (r *Router) Match(methods []string, path string, handler Handler) *Route {
 // addRoute adds a route to the router
 func (r *Router) addRoute(method, path string, handler Handler) *Route {
 	route := &Route{
-		method:      method,
-		path:        r.prefix + path,
-		handler:     handler,
-		router:      r,
-		constraints: make(map[string]*regexp.Regexp),
+		method:          method,
+		path:            r.prefix + path,
+		handler:         handler,
+		router:          r,
+		constraints:     make(map[string]*regexp.Regexp),
+		permission:      r.permission,
+		middlewareNames: append([]string(nil), r.middlewareNames...),
+		guarded:         true,
 	}
 	if !r.state.collecting {
 		// Register with a wrapper that will apply constraints
 		r.group.Handle(method, path, route.wrapHandler())
+		r.permissions.routes = append(r.permissions.routes, route)
 		return route
 	}
 
@@ -314,6 +350,7 @@ func (r *Router) addRoute(method, path string, handler Handler) *Route {
 	}
 	r.state.routes[key] = route
 	r.state.shapes[shape] = route
+	r.permissions.routes = append(r.permissions.routes, route)
 	return route
 }
 
@@ -356,6 +393,10 @@ func (rt *Route) wrapHandler() Handler {
 				response.AbortNotFound(c, fmt.Sprintf("Invalid parameter: %s", param))
 				return
 			}
+		}
+		// Enforce the declared permission before any route guard or the handler.
+		if rt.permission != "" && !rt.enforcePermission(c) {
+			return
 		}
 		// Apply route-specific guards; see Route.Middleware for the ordering contract.
 		for _, mw := range rt.middleware {
@@ -572,6 +613,7 @@ func (r *Router) WithMiddleware(names ...string) *Router {
 	if len(middlewares) > 0 {
 		r.group.Use(middlewares...)
 	}
+	r.middlewareNames = append(r.middlewareNames, names...)
 	return r
 }
 

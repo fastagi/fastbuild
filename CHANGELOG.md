@@ -52,6 +52,12 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   publisher's transaction commits, and the `sync` and `memory` queue drivers hold a job dispatched
   inside a transaction until then. See `api/docs/DATABASE.md` and `api/docs/WORKFLOW.md`.
 
+- **Route-declared permissions.** A route or group states its permission key with
+  `RequirePermission(key)`. The `permission` starter's guard enforces it before the handler, route
+  assembly rejects an unknown key or a route missing `auth` or `organization_context`, and the key
+  appears as `required_permission` in `route:list` and as `x-required-permission` in
+  `openapi.yaml`, which `check:routes` compares. The permission starter's routes declare their keys.
+
 ### Changed
 
 - **Faster PostgreSQL tests.** API feature tests clone each test's database from a template that
@@ -59,6 +65,7 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   (`CreatePostgresDatabaseFromTemplate`), instead of migrating every database. Isolation is still
   one database per test. Test helpers share one maintenance pool, and stale `fastbuild_*` test
   databases, templates, and schemas left by killed runs are reaped after one hour.
+- The route catalog is schema version 2: route objects may carry `required_permission`.
 - **Leaner CI by default.** Merges to `main` no longer rerun the suite; end-to-end and plugin
   checks run weekly and on demand instead of on pull requests; container and performance checks run
   on demand, and `release.yml` still builds and scans every image. See `docs/CI.md`.

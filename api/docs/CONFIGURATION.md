@@ -321,6 +321,7 @@ hint:
 | `error.status_invalid` | An error mapping uses a status outside 4xx/5xx. |
 | `error.mapping_conflict` | One error is mapped to two different responses. |
 | `permission.key_unknown` | A route guard requires a permission key absent from the catalog. |
+| `permission.declaration_invalid` | A route declares a required permission that cannot be enforced: the key is not in the catalog, no enforcer is registered, the route lacks the middleware the enforcer needs, or it is registered with `Match` or `Any`. |
 | `starter.asset_unknown` | A starter lists a migration or seeder that is not registered. |
 | `starter.asset_duplicate_owner` | Two owners list the same migration or seeder. |
 | `starter.asset_unowned` | A registered migration or seeder has no owner and would never run. |

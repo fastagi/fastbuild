@@ -77,8 +77,8 @@ def main() -> int:
         "api/internal/infra/console/commands/route_list.go",
         (
             'routeCatalogKind          = "fastbuild.route_catalog"',
-            "routeCatalogSchemaVersion = 1",
-            "bootstrap.AssembleHTTPRoutes(engine, application)",
+            "routeCatalogSchemaVersion = 2",
+            "bootstrap.AssembleHTTPRouter(engine, application)",
             'json:"schema_version"',
             'json:"active_starters"',
             'json:"routes"',
@@ -174,13 +174,13 @@ def main() -> int:
                 failures.append(
                     "route catalog schema must use JSON Schema Draft 2020-12"
                 )
-            if schema.get("$id") != "urn:fastbuild:schema:route-catalog:v1":
-                failures.append("route catalog schema must use the stable version 1 URN")
+            if schema.get("$id") != "urn:fastbuild:schema:route-catalog:v2":
+                failures.append("route catalog schema must use the stable version 2 URN")
             if schema.get("additionalProperties") is not False:
                 failures.append("route catalog schema top-level object must be closed")
             if set(schema.get("required", [])) != expected_required:
                 failures.append(
-                    "route catalog schema must require exactly the version 1 fields"
+                    "route catalog schema must require exactly the version 2 fields"
                 )
 
     require_executable(failures, "api/scripts/verify-route-catalog.sh")

@@ -11,6 +11,7 @@ import (
 	"github.com/fastagi/fastbuild/api/internal/domain"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
 	"github.com/fastagi/fastbuild/api/internal/infra/preflight"
+	"github.com/fastagi/fastbuild/api/internal/infra/router"
 	"github.com/fastagi/fastbuild/api/pkg/response"
 )
 
@@ -23,11 +24,32 @@ type Guard struct {
 	// shared by concurrent test routers safe.
 	mu       sync.Mutex
 	required map[domain.PermissionKey]struct{}
+	catalog  *Catalog
 }
 
-// NewGuard creates a permission route guard factory.
-func NewGuard(authorizer domain.PermissionAuthorizer) *Guard {
-	return &Guard{authorizer: authorizer}
+// NewGuard creates a permission route guard factory over the code-owned catalog.
+func NewGuard(authorizer domain.PermissionAuthorizer, catalog *Catalog) *Guard {
+	return &Guard{authorizer: authorizer, catalog: catalog}
+}
+
+// Known reports exact catalog registration, so route assembly rejects an unregistered key.
+func (g *Guard) Known(permission domain.PermissionKey) bool {
+	return g != nil && g.catalog.Contains(permission)
+}
+
+// routeEnforcer adapts the guard to the router, which carries declared keys as text.
+type routeEnforcer struct {
+	guard *Guard
+}
+
+var _ router.PermissionEnforcer = routeEnforcer{}
+
+func (e routeEnforcer) Known(permission string) bool {
+	return e.guard.Known(domain.PermissionKey(permission))
+}
+
+func (e routeEnforcer) Require(permission string) gin.HandlerFunc {
+	return e.guard.Require(domain.PermissionKey(permission))
 }
 
 // Require returns middleware for one exact registered permission.
