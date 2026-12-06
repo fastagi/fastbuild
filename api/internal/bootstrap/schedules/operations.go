@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/fastagi/fastbuild/api/internal/capabilities/workflow"
+	"github.com/fastagi/fastbuild/api/internal/capabilities/workflow/durable"
 	"github.com/fastagi/fastbuild/api/internal/domain"
 	"github.com/fastagi/fastbuild/api/internal/infra/ratelimit"
 )
@@ -25,6 +26,9 @@ const (
 	DefaultAssetPruneBatch                 = 100
 	DefaultWorkflowPruneBatch              = 1000
 	DefaultWorkflowTaskRetention           = 30 * 24 * time.Hour
+	DefaultWorkflowRunRecoverBatch         = 500
+	DefaultWorkflowRunPruneBatch           = 1000
+	DefaultWorkflowRunRetention            = 30 * 24 * time.Hour
 	// UsageReceiptRetention is the shortest receipt horizon the usage starter accepts for pruning.
 	UsageReceiptRetention = 90 * 24 * time.Hour
 )
@@ -40,6 +44,8 @@ var (
 	ErrUsageMaintainerUnavailable = errors.New("usage command service is unavailable")
 	// ErrWorkflowTaskStoreUnavailable reports a runtime without the durable task ledger.
 	ErrWorkflowTaskStoreUnavailable = errors.New("durable workflow task store is unavailable")
+	// ErrWorkflowRunStoreUnavailable reports a runtime without the durable workflow engine.
+	ErrWorkflowRunStoreUnavailable = errors.New("durable workflow engine is unavailable")
 )
 
 // AssetPruner is the part of the asset maintainer the cleanup operation needs.
@@ -183,5 +189,35 @@ func PruneWorkflowTasks(
 		return 0, err
 	}
 	slog.InfoContext(ctx, "workflow.tasks_pruned", "deleted", deleted, "retention", retention.String())
+	return deleted, nil
+}
+
+// RecoverWorkflowRuns re-enqueues one bounded batch of durable workflow runs whose wake-up job was
+// lost or whose worker died. It logs only when it recovered something.
+func RecoverWorkflowRuns(ctx context.Context, engine *durable.Engine, batch int) (int, error) {
+	if engine == nil {
+		return 0, ErrWorkflowRunStoreUnavailable
+	}
+	recovered, err := engine.Recover(ctx, batch)
+	if err != nil {
+		return 0, err
+	}
+	if recovered > 0 {
+		slog.InfoContext(ctx, "workflow.runs_recovered", "recovered", recovered)
+	}
+	return recovered, nil
+}
+
+// PruneWorkflowRuns deletes one bounded batch of finished durable workflow runs older than
+// retention, with their steps.
+func PruneWorkflowRuns(ctx context.Context, engine *durable.Engine, retention time.Duration, batch int) (int64, error) {
+	if engine == nil {
+		return 0, ErrWorkflowRunStoreUnavailable
+	}
+	deleted, err := engine.Prune(ctx, time.Now().Add(-retention), batch)
+	if err != nil {
+		return 0, err
+	}
+	slog.InfoContext(ctx, "workflow.runs_pruned", "deleted", deleted, "retention", retention.String())
 	return deleted, nil
 }

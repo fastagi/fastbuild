@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/fastagi/fastbuild/api/internal/capabilities/workflow"
+	"github.com/fastagi/fastbuild/api/internal/capabilities/workflow/durable"
 	"github.com/fastagi/fastbuild/api/internal/domain"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
 )
@@ -54,6 +55,8 @@ func TestBuiltinListsEveryBoundedPruneAndNeverAudit(t *testing.T) {
 		"ratelimit:prune",
 		"auth-session:prune",
 		"workflow:prune",
+		"workflow:runs:recover",
+		"workflow:runs:prune",
 		"asset:prune",
 		"webhook:prune",
 		"usage:prune",
@@ -63,11 +66,14 @@ func TestBuiltinListsEveryBoundedPruneAndNeverAudit(t *testing.T) {
 }
 
 func TestBuiltinEnablementFollowsStarterSelectionAndDrivers(t *testing.T) {
-	assert.Equal(t, []string{"auth-session:prune"}, enabledNames(Builtin(Dependencies{Config: scheduleTestConfig()})))
+	assert.Equal(t,
+		[]string{"auth-session:prune", "workflow:runs:recover", "workflow:runs:prune"},
+		enabledNames(Builtin(Dependencies{Config: scheduleTestConfig()})),
+	)
 
 	selected := scheduleTestConfig(config.StarterAsset, config.StarterWebhook, config.StarterUsage)
 	assert.Equal(t,
-		[]string{"auth-session:prune", "asset:prune", "webhook:prune", "usage:prune"},
+		[]string{"auth-session:prune", "workflow:runs:recover", "workflow:runs:prune", "asset:prune", "webhook:prune", "usage:prune"},
 		enabledNames(Builtin(Dependencies{Config: selected})),
 	)
 
@@ -75,7 +81,7 @@ func TestBuiltinEnablementFollowsStarterSelectionAndDrivers(t *testing.T) {
 	durable.Queue.Driver = "postgres"
 	durable.Middleware.RateLimitStore.Driver = config.RateLimitStorePostgres
 	assert.Equal(t,
-		[]string{"ratelimit:prune", "auth-session:prune", "workflow:prune"},
+		[]string{"ratelimit:prune", "auth-session:prune", "workflow:prune", "workflow:runs:recover", "workflow:runs:prune"},
 		enabledNames(Builtin(Dependencies{Config: durable})),
 	)
 
@@ -199,6 +205,8 @@ func TestBuiltinRunsReportMissingRuntimeSeams(t *testing.T) {
 	assert.ErrorIs(t, definitionByName(t, definitions, "webhook:prune").Run(ctx), ErrWebhookMaintainerUnavailable)
 	assert.ErrorIs(t, definitionByName(t, definitions, "usage:prune").Run(ctx), ErrUsageMaintainerUnavailable)
 	assert.ErrorIs(t, definitionByName(t, definitions, "workflow:prune").Run(ctx), ErrWorkflowTaskStoreUnavailable)
+	assert.ErrorIs(t, definitionByName(t, definitions, "workflow:runs:recover").Run(ctx), ErrWorkflowRunStoreUnavailable)
+	assert.ErrorIs(t, definitionByName(t, definitions, "workflow:runs:prune").Run(ctx), ErrWorkflowRunStoreUnavailable)
 	assert.Error(t, definitionByName(t, definitions, "ratelimit:prune").Run(ctx))
 }
 
@@ -333,4 +341,33 @@ func TestRegistrationTreatsShutdownInterruptionAsClean(t *testing.T) {
 func TestAdvisoryLockKeyIsStablePerSchedule(t *testing.T) {
 	assert.Equal(t, AdvisoryLockKey("webhook:prune"), AdvisoryLockKey("webhook:prune"))
 	assert.NotEqual(t, AdvisoryLockKey("webhook:prune"), AdvisoryLockKey("usage:prune"))
+}
+
+func TestWorkflowRunSchedulesRecoverAndPruneThroughTheEngine(t *testing.T) {
+	now := time.Now().UTC().Add(-45 * 24 * time.Hour)
+	memory := durable.NewMemory(func() time.Time { return now })
+	finished := durable.Register(memory.Engine, "finished", func(*durable.Run, struct{}) (string, error) { return "done", nil })
+	ctx := context.Background()
+
+	oldRun, err := finished.Start(ctx, struct{}{})
+	require.NoError(t, err)
+	_, err = memory.RunDue(ctx)
+	require.NoError(t, err)
+	// A second run is started but its wake-up never runs, as if the job had been lost.
+	lost, err := finished.Start(ctx, struct{}{})
+	require.NoError(t, err)
+
+	now = time.Now().UTC()
+	definitions := Builtin(Dependencies{Config: scheduleTestConfig(), Workflows: memory.Engine})
+	recoverRuns := definitionByName(t, definitions, "workflow:runs:recover")
+	assert.Equal(t, "* * * * *", recoverRuns.Cadence.Expression)
+	require.NoError(t, recoverRuns.Run(ctx))
+	require.NoError(t, definitionByName(t, definitions, "workflow:runs:prune").Run(ctx))
+
+	_, err = memory.Get(ctx, oldRun)
+	require.ErrorIs(t, err, durable.ErrRunNotFound, "a run finished 45 days ago is past the 30-day retention")
+	detail, err := memory.Get(ctx, lost)
+	require.NoError(t, err)
+	assert.Equal(t, durable.StatusPending, detail.Status, "an unfinished run is recovered, never pruned")
+	assert.Equal(t, 2, memory.Pending(), "recovery scheduled a second wake-up for the lost run")
 }

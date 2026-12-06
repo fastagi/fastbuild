@@ -39,6 +39,11 @@ func TestScheduleListRowsShowCadenceOwnerAndEnablement(t *testing.T) {
 		byName["webhook:prune"],
 	)
 	assert.Equal(t, "yes", byName["workflow:prune"][4])
+	assert.Equal(t,
+		[]string{"workflow:runs:recover", "every minute", "* * * * *", "durable workflows", "yes", "DB_ENABLED=true"},
+		byName["workflow:runs:recover"],
+	)
+	assert.Equal(t, "yes", byName["workflow:runs:prune"][4])
 	assert.Equal(t, "yes", byName["auth-session:prune"][4])
 	assert.Equal(t, "no", byName["asset:prune"][4])
 	assert.Equal(t, "no", byName["usage:prune"][4])
