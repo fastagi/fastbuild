@@ -13,15 +13,20 @@ import (
 
 	"github.com/fastagi/fastbuild/api/internal/bootstrap"
 	"github.com/fastagi/fastbuild/api/internal/infra/console"
+	"github.com/fastagi/fastbuild/api/internal/infra/router"
 	"github.com/fastagi/fastbuild/api/internal/wiring"
 )
 
 const (
 	routeCatalogKind          = "fastbuild.route_catalog"
-	routeCatalogSchemaVersion = 1
+	routeCatalogSchemaVersion = 2
 )
 
-var routeCatalogStarterPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+var (
+	routeCatalogStarterPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+	// Same grammar and length bound as domain.PermissionKey and route-catalog.schema.json.
+	routeCatalogPermissionPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$`)
+)
 
 type routeListFormat string
 
@@ -37,6 +42,8 @@ type routeListOptions struct {
 type registeredRoute struct {
 	Method string `json:"method"`
 	Path   string `json:"path"`
+	// RequiredPermission is the permission key the route declares, enforced before its handler.
+	RequiredPermission string `json:"required_permission,omitempty"`
 }
 
 type registeredRouteCatalog struct {
@@ -82,10 +89,11 @@ func (c *RouteListCommand) Run(args []string) error {
 	defer gin.SetMode(previousMode)
 
 	engine := gin.New()
-	bootstrap.RegisterHTTPRoutes(engine, application)
+	_, routes := bootstrap.RegisterHTTPRoutes(engine, application)
 	catalog, err := buildRegisteredRouteCatalog(
 		application.Starters.StarterNames(),
 		engine.Routes(),
+		routes.Declarations(),
 	)
 	if err != nil {
 		return fmt.Errorf("build registered route catalog: %w", err)
@@ -103,9 +111,9 @@ func (c *RouteListCommand) Run(args []string) error {
 	c.output.TwoColumn("Active starters", activeStarters)
 	rows := make([][]string, 0, len(catalog.Routes))
 	for _, route := range catalog.Routes {
-		rows = append(rows, []string{route.Method, route.Path})
+		rows = append(rows, []string{route.Method, route.Path, route.RequiredPermission})
 	}
-	c.output.Table([]string{"Method", "Path"}, rows)
+	c.output.Table([]string{"Method", "Path", "Required permission"}, rows)
 	return nil
 }
 
@@ -160,7 +168,24 @@ func parseRouteListOptions(args []string) (routeListOptions, error) {
 func buildRegisteredRouteCatalog(
 	activeStarters []string,
 	routes gin.RoutesInfo,
+	declarations []router.RouteDeclaration,
 ) (registeredRouteCatalog, error) {
+	// Only a declaration that names a served route may enter the catalog.
+	requiredPermissions := make(map[string]string, len(declarations))
+	for _, declaration := range declarations {
+		if declaration.RequiredPermission == "" {
+			continue
+		}
+		if len(declaration.RequiredPermission) > 100 ||
+			!routeCatalogPermissionPattern.MatchString(declaration.RequiredPermission) {
+			return registeredRouteCatalog{}, fmt.Errorf(
+				"route %s %s declares non-canonical permission %q",
+				declaration.Method, declaration.Path, declaration.RequiredPermission,
+			)
+		}
+		requiredPermissions[strings.ToUpper(declaration.Method)+" "+declaration.Path] = declaration.RequiredPermission
+	}
+
 	starters := append([]string(nil), activeStarters...)
 	seenStarters := make(map[string]struct{}, len(starters))
 	for _, starterName := range starters {
@@ -189,7 +214,15 @@ func buildRegisteredRouteCatalog(
 			return registeredRouteCatalog{}, fmt.Errorf("registered route %q is duplicated", key)
 		}
 		seenRoutes[key] = struct{}{}
-		registered = append(registered, registeredRoute{Method: method, Path: path})
+		registered = append(registered, registeredRoute{
+			Method:             method,
+			Path:               path,
+			RequiredPermission: requiredPermissions[key],
+		})
+		delete(requiredPermissions, key)
+	}
+	for key, permission := range requiredPermissions {
+		return registeredRouteCatalog{}, fmt.Errorf("permission %q is declared for unregistered route %q", permission, key)
 	}
 	if len(registered) == 0 {
 		return registeredRouteCatalog{}, fmt.Errorf("registered route catalog is empty")

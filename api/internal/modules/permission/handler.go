@@ -18,8 +18,9 @@ type Handler struct {
 }
 
 var (
-	_ assembly.Module      = (*Handler)(nil)
-	_ assembly.RouteModule = (*Handler)(nil)
+	_ assembly.Module           = (*Handler)(nil)
+	_ assembly.RouteModule      = (*Handler)(nil)
+	_ assembly.MiddlewareModule = (*Handler)(nil)
 )
 
 // NewHandler creates the permission HTTP handler.

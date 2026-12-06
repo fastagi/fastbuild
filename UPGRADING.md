@@ -39,6 +39,14 @@ the contracts move from `../contracts/` to `../../packages/contracts/`).
 ship under `files/apps/...` and `files/packages/contracts/...`; a project on an older release keeps
 reading the registry from its own release tag and is unaffected until it upgrades.
 
+### Low — Route catalog is schema version 2
+
+`fastbuild route:list --format=json` reports `"schema_version": 2`, and a route object may carry an
+optional `required_permission`. A consumer that validates the version 1 schema strictly must accept
+the new version and field. `bootstrap.RegisterHTTPRoutes` now also returns the assembled
+`*router.Router`, and `permission.NewGuard` takes the permission catalog; regenerate Wire output
+if your wiring constructs the guard.
+
 ## v0.26.0 — Admin deployment, route boundaries, and observability
 
 ### Medium — Web devtools routes are off in production

@@ -16,12 +16,33 @@ const undocumentedRoutes = new Map([
   ['GET /metrics', 'Prometheus text exposition, not a JSON operation'],
 ]);
 
+// Operation extension naming the exact permission key the Go route declares and enforces.
+const requiredPermissionExtension = 'x-required-permission';
+const permissionKeyPattern = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
+
 const schema = parse(await readFile(schemaPath, 'utf8'));
 const declaredRoutes = [];
+const declaredPermissions = new Map();
+const malformedPermissions = [];
 for (const [path, pathItem] of Object.entries(schema.paths ?? {})) {
-  for (const method of Object.keys(pathItem ?? {})) {
-    if (httpMethods.has(method)) declaredRoutes.push(routeKey(method, path));
+  for (const [method, operation] of Object.entries(pathItem ?? {})) {
+    if (!httpMethods.has(method)) continue;
+    const route = routeKey(method, path);
+    declaredRoutes.push(route);
+    if (operation === null || typeof operation !== 'object') continue;
+    if (!Object.hasOwn(operation, requiredPermissionExtension)) continue;
+    const permission = operation[requiredPermissionExtension];
+    if (typeof permission !== 'string' || permission.length > 100 || !permissionKeyPattern.test(permission)) {
+      malformedPermissions.push(`${route} (${JSON.stringify(permission)})`);
+      continue;
+    }
+    declaredPermissions.set(route, permission);
   }
+}
+if (malformedPermissions.length > 0) {
+  throw new Error(
+    `OpenAPI ${requiredPermissionExtension} must be one canonical permission key: ${malformedPermissions.join(', ')}`,
+  );
 }
 if (declaredRoutes.length === 0) throw new Error('OpenAPI contract has no HTTP operations');
 const duplicates = declaredRoutes.filter((route, index) => declaredRoutes.indexOf(route) !== index);
@@ -68,11 +89,34 @@ if (missingFromRuntime.length > 0) {
 if (missingFromContract.length > 0) {
   failures.push(`Go routes missing from openapi.yaml: ${missingFromContract.sort().join(', ')}`);
 }
+
+// The declared permission is compared in both directions: a route guarded by a key the contract
+// omits and a contract key no route enforces are both drift.
+const runtimePermissions = new Map(
+  runtimeCatalog.routes
+    .filter(route => route.required_permission !== undefined)
+    .map(route => [routeKey(route.method, route.path), route.required_permission]),
+);
+const permissionDrift = [];
+for (const route of new Set([...declaredPermissions.keys(), ...runtimePermissions.keys()])) {
+  if (!declared.has(route) || !runtimeRoutes.has(route)) continue; // reported above
+  const contractPermission = declaredPermissions.get(route);
+  const runtimePermission = runtimePermissions.get(route);
+  if (contractPermission !== runtimePermission) {
+    permissionDrift.push(
+      `${route}: openapi.yaml declares ${contractPermission ?? 'none'}, the Go route declares ${runtimePermission ?? 'none'}`,
+    );
+  }
+}
+if (permissionDrift.length > 0) {
+  failures.push(`${requiredPermissionExtension} does not match the Go route catalog:\n  ${permissionDrift.sort().join('\n  ')}`);
+}
 if (failures.length > 0) throw new Error(failures.join('\n'));
 
 console.log(
   `OpenAPI route check passed (${declaredRoutes.length} operations, ${runtimeRoutes.size} runtime routes ` +
-    `with ${optionalStarters.length} optional starters, ${undocumentedRoutes.size} intentionally undocumented).`,
+    `with ${optionalStarters.length} optional starters, ${undocumentedRoutes.size} intentionally undocumented, ` +
+    `${runtimePermissions.size} required permissions matched).`,
 );
 
 async function fastbuild(args, env) {

@@ -80,7 +80,7 @@ func InitApplication() (*app.Application, error) {
 		return nil, err
 	}
 	permissionService := permission.NewService(permissionRepository, catalog)
-	guard := permission.NewGuard(permissionService)
+	guard := permission.NewGuard(permissionService, catalog)
 	permissionHandler := permission.NewHandler(permissionService, guard)
 	notificationRepository := notification.NewRepository(db)
 	emailSender := notification.ProvideEmailSender(service)
@@ -232,7 +232,7 @@ func InitApplicationWithConfig(cfg *config.Config) (*app.Application, error) {
 		return nil, err
 	}
 	permissionService := permission.NewService(permissionRepository, catalog)
-	guard := permission.NewGuard(permissionService)
+	guard := permission.NewGuard(permissionService, catalog)
 	permissionHandler := permission.NewHandler(permissionService, guard)
 	notificationRepository := notification.NewRepository(db)
 	emailSender := notification.ProvideEmailSender(service)

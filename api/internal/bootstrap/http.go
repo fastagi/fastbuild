@@ -26,6 +26,7 @@ import (
 	"github.com/fastagi/fastbuild/api/internal/infra/metrics"
 	infraMiddleware "github.com/fastagi/fastbuild/api/internal/infra/middleware"
 	"github.com/fastagi/fastbuild/api/internal/infra/ratelimit"
+	"github.com/fastagi/fastbuild/api/internal/infra/router"
 	"github.com/fastagi/fastbuild/api/internal/infra/tracing"
 	"github.com/fastagi/fastbuild/api/pkg/logger"
 	"github.com/fastagi/fastbuild/api/pkg/response"
@@ -76,7 +77,7 @@ func NewHttpKernel(application *app.Application) *HttpKernel {
 	// Let event-aware starters attach subscribers without exposing that dispatch to callers.
 	application.Starters.RegisterEvents(application.EventBus)
 
-	h := RegisterHTTPRoutes(r, application)
+	h, _ := RegisterHTTPRoutes(r, application)
 
 	return &HttpKernel{
 		App:            application,
@@ -89,7 +90,9 @@ func NewHttpKernel(application *app.Application) *HttpKernel {
 // RegisterHTTPRoutes assembles every core and starter-owned HTTP route from one
 // application snapshot. Operator discovery uses this same seam as the server so
 // route inventory cannot silently omit operational endpoints.
-func RegisterHTTPRoutes(engine *gin.Engine, application *app.Application) *health.Health {
+//
+// The returned router carries the authorization metadata routes declare, for route discovery.
+func RegisterHTTPRoutes(engine *gin.Engine, application *app.Application) (*health.Health, *router.Router) {
 	previousMode := gin.Mode()
 	gin.SetMode(gin.ReleaseMode)
 	defer gin.SetMode(previousMode)
@@ -100,8 +103,7 @@ func RegisterHTTPRoutes(engine *gin.Engine, application *app.Application) *healt
 	if application.Config.Metrics.Enabled {
 		engine.GET("/metrics", metrics.Handler())
 	}
-	routes.Setup(engine, application.Starters)
-	return h
+	return h, routes.Setup(engine, application.Starters)
 }
 
 // Handle starts the HTTP server with graceful shutdown
