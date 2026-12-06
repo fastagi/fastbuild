@@ -45,11 +45,20 @@ must move together.
    - Do not put action verbs in resource paths.
 
 4. **Implement the handler**
-   - Parse IDs with handler helpers.
-   - Bind request bodies with `handler.BindJSON()`.
+   - Match the style the module already uses; never mix styles inside one
+     handler function. `docs/ADDING_MODULE.md#handler-styles` has the full table.
+   - Writing style, `func(c *gin.Context)`: `handler.ParseID`,
+     `handler.BindJSON()`, then `response.Success`, `response.Created`,
+     `response.NoContent`, or `response.HandleError`. Required when the
+     handler streams, redirects, sets headers or cookies, or writes a cursor
+     page; it is also what the generators emit.
+   - Returning style, `func(c *gin.Context) (any, error)` registered with
+     `handler.Wrap(...)`: `handler.PathID`, `handler.DecodeJSON`, then
+     `return value, handler.Fail(message, err)`; `handler.Created(value)` and
+     `handler.NoContent()` select 201 and 204. Use it for plain JSON
+     endpoints in a module that already uses it (`permission` is the
+     reference) or in a new hand-written module.
    - Call one service operation.
-   - Return through `response.Success`, `response.Created`,
-     `response.NoContent`, or central error handling.
    - Never expose provider details or branch public behavior on raw error text.
 
 5. **Implement list behavior**

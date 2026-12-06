@@ -1,0 +1,223 @@
+{
+  "create role": {
+    "status": 201,
+    "headers": {
+      "Content-Type": [
+        "application/json; charset=utf-8"
+      ]
+    },
+    "body": "{\"code\":0,\"message\":\"created\",\"data\":{\"id\":7,\"organization_id\":42,\"name\":\"Billing\",\"slug\":\"billing\",\"permissions\":[\"billing.read\"],\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:05Z\"}}"
+  },
+  "create role binding failure": {
+    "status": 422,
+    "headers": {
+      "Content-Type": [
+        "application/json; charset=utf-8"
+      ]
+    },
+    "body": "{\"code\":422,\"error_code\":\"COMMON.VALIDATION_FAILED\",\"message\":\"Validation failed\",\"errors\":{\"name\":[\"must be at least 2 characters\"],\"slug\":[\"is required\"]},\"request_id\":\"req-permission-1\"}"
+  },
+  "create role conflict": {
+    "status": 409,
+    "headers": {
+      "Content-Type": [
+        "application/json; charset=utf-8"
+      ]
+    },
+    "body": "{\"code\":409,\"error_code\":\"PERMISSION.ROLE_SLUG_ALREADY_EXISTS\",\"message\":\"Failed to create access role\",\"error\":\"save role: access role slug already exists\",\"request_id\":\"req-permission-1\"}"
+  },
+  "create role malformed json": {
+    "status": 400,
+    "headers": {
+      "Content-Type": [
+        "application/json; charset=utf-8"
+      ]
+    },
+    "body": "{\"code\":400,\"error_code\":\"COMMON.INVALID_INPUT\",\"message\":\"Invalid request body\",\"error\":\"unexpected EOF\",\"request_id\":\"req-permission-1\"}"
+  },
+  "create role oversized body": {
+    "status": 413,
+    "headers": {
+      "Content-Type": [
+        "application/json; charset=utf-8"
+      ]
+    },
+    "body": "{\"code\":413,\"error_code\":\"COMMON.REQUEST_TOO_LARGE\",\"message\":\"Request body too large\",\"request_id\":\"req-permission-1\"}"
+  },
+  "create role slug failure": {
+    "status": 422,
+    "headers": {
+      "Content-Type": [
+        "application/json; charset=utf-8"
+      ]
+    },
+    "body": "{\"code\":422,\"error_code\":\"COMMON.VALIDATION_FAILED\",\"message\":\"Validation failed\",\"errors\":{\"slug\":[\"slug must contain 3-50 lowercase letters, numbers, or hyphens and cannot end with a hyphen\"]},\"request_id\":\"req-permission-1\"}"
+  },
+  "create role without organization": {
+    "status": 400,
+    "headers": {
+      "Content-Type": [
+        "application/json; charset=utf-8"
+      ]
+    },
+    "body": "{\"code\":400,\"error_code\":\"ORGANIZATION.CONTEXT_REQUIRED\",\"message\":\"Organization context required\",\"error\":\"organization context is required\",\"request_id\":\"req-permission-1\"}"
+  },
+  "delete role": {
+    "status": 204,
+    "headers": {},
+    "body": ""
+  },
+  "delete role not found": {
+    "status": 404,
+    "headers": {
+      "Content-Type": [
+        "application/json; charset=utf-8"
+      ]
+    },
+    "body": "{\"code\":404,\"error_code\":\"PERMISSION.ROLE_NOT_FOUND\",\"message\":\"Failed to delete access role\",\"error\":\"load role: access role not found\",\"request_id\":\"req-permission-1\"}"
+  },
+  "get role": {
+    "status": 200,
+    "headers": {
+      "Content-Type": [
+        "application/json; charset=utf-8"
+      ]
+    },
+    "body": "{\"code\":0,\"message\":\"success\",\"data\":{\"id\":5,\"organization_id\":42,\"name\":\"Billing\",\"slug\":\"billing\",\"permissions\":[\"billing.read\"],\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:05Z\"}}"
+  },
+  "get role internal error": {
+    "status": 500,
+    "headers": {
+      "Content-Type": [
+        "application/json; charset=utf-8"
+      ]
+    },
+    "body": "{\"code\":500,\"error_code\":\"COMMON.INTERNAL\",\"message\":\"Access role not found\",\"error\":\"probe storage unavailable\",\"request_id\":\"req-permission-1\"}"
+  },
+  "get role not found": {
+    "status": 404,
+    "headers": {
+      "Content-Type": [
+        "application/json; charset=utf-8"
+      ]
+    },
+    "body": "{\"code\":404,\"error_code\":\"PERMISSION.ROLE_NOT_FOUND\",\"message\":\"Access role not found\",\"error\":\"load role: access role not found\",\"request_id\":\"req-permission-1\"}"
+  },
+  "get role without organization": {
+    "status": 400,
+    "headers": {
+      "Content-Type": [
+        "application/json; charset=utf-8"
+      ]
+    },
+    "body": "{\"code\":400,\"error_code\":\"ORGANIZATION.CONTEXT_REQUIRED\",\"message\":\"Organization context required\",\"error\":\"organization context is required\",\"request_id\":\"req-permission-1\"}"
+  },
+  "get role zero id": {
+    "status": 400,
+    "headers": {
+      "Content-Type": [
+        "application/json; charset=utf-8"
+      ]
+    },
+    "body": "{\"code\":400,\"error_code\":\"COMMON.INVALID_INPUT\",\"message\":\"Invalid ID format\",\"request_id\":\"req-permission-1\"}"
+  },
+  "list roles": {
+    "status": 200,
+    "headers": {
+      "Content-Type": [
+        "application/json; charset=utf-8"
+      ]
+    },
+    "body": "{\"code\":0,\"message\":\"success\",\"data\":[{\"id\":1,\"organization_id\":42,\"name\":\"Billing\",\"slug\":\"billing\",\"permissions\":[\"billing.read\"],\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:05Z\"},{\"id\":2,\"organization_id\":42,\"name\":\"Billing\",\"slug\":\"billing\",\"permissions\":[\"billing.read\"],\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:05Z\"}],\"meta\":{\"current_page\":2,\"per_page\":2,\"total\":37,\"last_page\":19,\"from\":3,\"to\":4},\"links\":{\"first\":\"/access-roles?page=1\",\"last\":\"/access-roles?page=19\",\"prev\":\"/access-roles?page=1\",\"next\":\"/access-roles?page=3\"}}"
+  },
+  "list roles internal error": {
+    "status": 500,
+    "headers": {
+      "Content-Type": [
+        "application/json; charset=utf-8"
+      ]
+    },
+    "body": "{\"code\":500,\"error_code\":\"COMMON.INTERNAL\",\"message\":\"Failed to list access roles\",\"error\":\"probe storage unavailable\",\"request_id\":\"req-permission-1\"}"
+  },
+  "member roles": {
+    "status": 200,
+    "headers": {
+      "Content-Type": [
+        "application/json; charset=utf-8"
+      ]
+    },
+    "body": "{\"code\":0,\"message\":\"success\",\"data\":{\"member_id\":8,\"access_role_ids\":[1,2]}}"
+  },
+  "permission catalog": {
+    "status": 200,
+    "headers": {
+      "Content-Type": [
+        "application/json; charset=utf-8"
+      ]
+    },
+    "body": "{\"code\":0,\"message\":\"success\",\"data\":{\"permissions\":[\"billing.read\",\"billing.write\"]}}"
+  },
+  "permission context": {
+    "status": 200,
+    "headers": {
+      "Content-Type": [
+        "application/json; charset=utf-8"
+      ]
+    },
+    "body": "{\"code\":0,\"message\":\"success\",\"data\":{\"organization_id\":42,\"membership_id\":91,\"is_owner\":false,\"access_role_ids\":null,\"permissions\":null}}"
+  },
+  "replace member roles": {
+    "status": 200,
+    "headers": {
+      "Content-Type": [
+        "application/json; charset=utf-8"
+      ]
+    },
+    "body": "{\"code\":0,\"message\":\"success\",\"data\":{\"member_id\":8,\"access_role_ids\":[3,4]}}"
+  },
+  "replace member roles duplicate": {
+    "status": 422,
+    "headers": {
+      "Content-Type": [
+        "application/json; charset=utf-8"
+      ]
+    },
+    "body": "{\"code\":422,\"error_code\":\"COMMON.VALIDATION_FAILED\",\"message\":\"Validation failed\",\"errors\":{\"access_role_ids\":[\"access_role_ids must contain at most 100 unique positive IDs\"]},\"request_id\":\"req-permission-1\"}"
+  },
+  "replace member roles internal error": {
+    "status": 500,
+    "headers": {
+      "Content-Type": [
+        "application/json; charset=utf-8"
+      ]
+    },
+    "body": "{\"code\":500,\"error_code\":\"COMMON.INTERNAL\",\"message\":\"Failed to replace member access roles\",\"error\":\"probe storage unavailable\",\"request_id\":\"req-permission-1\"}"
+  },
+  "update role": {
+    "status": 200,
+    "headers": {
+      "Content-Type": [
+        "application/json; charset=utf-8"
+      ]
+    },
+    "body": "{\"code\":0,\"message\":\"success\",\"data\":{\"id\":5,\"organization_id\":42,\"name\":\"Billing\",\"slug\":\"billing\",\"permissions\":[\"billing.read\"],\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:05Z\"}}"
+  },
+  "update role binding failure": {
+    "status": 422,
+    "headers": {
+      "Content-Type": [
+        "application/json; charset=utf-8"
+      ]
+    },
+    "body": "{\"code\":422,\"error_code\":\"COMMON.VALIDATION_FAILED\",\"message\":\"Validation failed\",\"errors\":{\"name\":[\"is required\"]},\"request_id\":\"req-permission-1\"}"
+  },
+  "update role not found": {
+    "status": 404,
+    "headers": {
+      "Content-Type": [
+        "application/json; charset=utf-8"
+      ]
+    },
+    "body": "{\"code\":404,\"error_code\":\"PERMISSION.ROLE_NOT_FOUND\",\"message\":\"Failed to update access role\",\"error\":\"load role: access role not found\",\"request_id\":\"req-permission-1\"}"
+  }
+}

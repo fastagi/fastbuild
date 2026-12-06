@@ -128,7 +128,8 @@ Capabilities should not gain HTTP files merely to match that template.
 - Non-2xx responses expose stable dotted `error_code` values and, when
   available, `request_id`. Clients never branch on message text.
 - Wrap sentinel errors with `%w` so central mapping remains reliable.
-- Use `handler.BindJSON()` and validation tags for request bodies.
+- Use `handler.BindJSON()` (or `handler.DecodeJSON()` in a result-returning
+  handler) and validation tags for request bodies.
 - Paginate unbounded lists. A finite code-owned catalog needs the reviewed
   `// fastbuild:bounded-list max=<n> reason=<reason>` marker.
 - Resource URLs use plural nouns, not action verbs.
