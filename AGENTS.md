@@ -69,6 +69,8 @@ after selecting it.
   audit, and sensitive telemetry audits.
 - Use `plugin-integration` when a requested capability may already exist in the
   plugin registry (`fastbuild plugin:search`); install it instead of rebuilding it.
+- Use `upgrading-fastbuild` to move an initialized project to a newer FastBuild
+  release (`project:upgrade`, `UPGRADING.md`, the plugin lock file).
 - Use `business-implementation-planning` before building a new material
   business capability or cross-module workflow that lacks a complete plan.
 - Use `domain-modeling` only for global vocabulary or ownership boundaries,
@@ -85,9 +87,11 @@ The complete skill index and helper catalog are in
 
 | Concern | Authority |
 |---|---|
+| Documentation entry point and agent tools | [docs/README.md](docs/README.md) |
 | Global vocabulary and surface ownership | [CONTEXT.md](CONTEXT.md) |
 | Stable architecture and vertical flow | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Business implementation readiness | [docs/BUSINESS_IMPLEMENTATION_PLAN_STANDARD.md](docs/BUSINESS_IMPLEMENTATION_PLAN_STANDARD.md) |
+| Upgrading a project to a newer release | [UPGRADING.md](UPGRADING.md), [docs/README.md](docs/README.md#what-a-downstream-project-receives) |
 | Branch and release behavior | [docs/scaffold/BRANCHING_AND_RELEASES.md](docs/scaffold/BRANCHING_AND_RELEASES.md) |
 | CI and supply-chain policy | [docs/CI.md](docs/CI.md), [docs/DEPENDENCY_SECURITY.md](docs/DEPENDENCY_SECURITY.md), [docs/CONTAINER_SECURITY.md](docs/CONTAINER_SECURITY.md) |
 | Shared HTTP envelope and compatibility | [packages/contracts/README.md](packages/contracts/README.md) |

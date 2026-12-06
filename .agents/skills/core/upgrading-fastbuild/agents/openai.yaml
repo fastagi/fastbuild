@@ -1,0 +1,4 @@
+interface:
+  display_name: "Upgrading FastBuild"
+  short_description: "Upgrade a project to a newer FastBuild release"
+  default_prompt: "Use $upgrading-fastbuild to move this project to the requested FastBuild release, resolve the merge, apply UPGRADING.md, and verify the result."
