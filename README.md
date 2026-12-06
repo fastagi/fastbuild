@@ -137,6 +137,32 @@ plugin's `INTEGRATION.md` lists the remaining steps. `plugin:doctor`, `plugin:up
 `plugin:remove` manage installed plugins. See [docs/scaffold/VISION.md](docs/scaffold/VISION.md); plugin authors start
 with `registry/README.md` in the FastBuild repository.
 
+### Work With A Coding Agent
+
+Guidance ships in the checkout, so it always matches the project's FastBuild version.
+[docs/README.md](docs/README.md) is the entry point: it maps each scope to the `AGENTS.md`
+authority map that names the authoritative file for a concern, and it states what a project keeps
+after `project:init` and `project:upgrade`.
+
+`fastbuild mcp` gives an agent read-only tools so it asks the project instead of guessing:
+
+| Tools | Answer |
+|---|---|
+| `docs_list`, `docs_read` | Which document owns a concern, and its text. Reads documentation only and never leaves the project. |
+| `route_catalog` | The routes the API registers for the selected starters (`route:list --format=json`). |
+| `command_list` | Every CLI command with its usage. |
+| `project_info`, `plugin_*` | Module, version, starters, and the plugin registry. |
+
+```bash
+claude mcp add fastbuild -- sh -c 'cd api && go run ./cmd/fastbuild mcp'   # Claude Code
+codex mcp add fastbuild -- sh -c 'cd api && go run ./cmd/fastbuild mcp'    # Codex
+```
+
+Task workflows are skills, indexed in [.agents/skills/README.md](.agents/skills/README.md): root
+skills such as `plugin-integration` and `upgrading-fastbuild` (move a project to a newer release
+with `project:upgrade`, `UPGRADING.md`, and the plugin lock file), plus API, Web, and Admin skills
+such as `admin-feature-development` and `admin-contract-data`.
+
 ### Start Everything
 
 ```bash

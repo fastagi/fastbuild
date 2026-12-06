@@ -24,6 +24,12 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   starter-owned migrations and seeders, and report every problem together with a stable code, the
   owning starter, and a fix hint. `serve` exits before listening; `doctor --format=json` emits the
   same list. See `api/docs/CONFIGURATION.md#assembly-validation`.
+- **Agent documentation entry point.** `docs/README.md` maps each scope to its `AGENTS.md`
+  authority map, and `fastbuild mcp` gains read-only `docs_list`, `docs_read`, `route_catalog`, and
+  `command_list` tools. `docs_read` reads documentation only and refuses paths that leave the
+  project.
+- `upgrading-fastbuild` skill for `project:upgrade`, `UPGRADING.md`, and the plugin lock file, and
+  `admin-contract-data` skill for contract-bound Admin Console services.
 - End-to-end coverage for the main Web and Admin Console flows (registration, organizations,
   webhook endpoints, API keys, assets, command palette, audit details, route errors), WCAG AA checks
   with axe in light and dark mode, and screenshot comparison at phone and desktop widths.

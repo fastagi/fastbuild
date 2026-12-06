@@ -24,6 +24,21 @@ type completionOutputSuppressor interface {
 	SuppressCompletionOutput() bool
 }
 
+// applicationAware is implemented by commands that describe the application they belong to.
+type applicationAware interface {
+	SetApplication(app *Application)
+}
+
+// CommandInfo describes one registered command or alias.
+type CommandInfo struct {
+	Name        string `json:"name"`
+	Group       string `json:"group,omitempty"`
+	Description string `json:"description"`
+	Usage       string `json:"usage"`
+	// AliasOf is the command's own name when it is registered under another one.
+	AliasOf string `json:"alias_of,omitempty"`
+}
+
 // Application is the CLI application container
 type Application struct {
 	name     string
@@ -45,6 +60,9 @@ func New(name, version string) *Application {
 // RegisterAs adds a command to the application with a specific name (alias)
 func (app *Application) RegisterAs(name string, cmd Command) {
 	app.commands[name] = cmd
+	if aware, ok := cmd.(applicationAware); ok {
+		aware.SetApplication(app)
+	}
 
 	// Extract group from command name (e.g., "make:model" -> "make")
 	if idx := strings.Index(name, ":"); idx > 0 {
@@ -67,6 +85,26 @@ func (app *Application) HasCommand(name string) bool {
 	}
 	_, ok := app.commands[name]
 	return ok
+}
+
+// Commands returns every registered command and alias, sorted by name.
+func (app *Application) Commands() []CommandInfo {
+	if app == nil {
+		return nil
+	}
+	infos := make([]CommandInfo, 0, len(app.commands))
+	for name, cmd := range app.commands {
+		info := CommandInfo{Name: name, Description: cmd.Description(), Usage: cmd.Usage()}
+		if index := strings.Index(name, ":"); index > 0 {
+			info.Group = name[:index]
+		}
+		if cmd.Name() != name {
+			info.AliasOf = cmd.Name()
+		}
+		infos = append(infos, info)
+	}
+	sort.Slice(infos, func(i, j int) bool { return infos[i].Name < infos[j].Name })
+	return infos
 }
 
 // Run executes the CLI application
