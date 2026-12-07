@@ -1,9 +1,10 @@
 # FastBuild as one Shipland compose stack: PostgreSQL, the API (migrates on start), and the Web
 # shell, which is the only service that receives edge traffic and reaches the API on the stack
-# network. Paths are relative to the repository root, the compose project directory.
+# network. It sits at the repository root because Compose resolves build contexts against the
+# directory of the compose file.
 #
 # Shipland service settings: kind `stack`, build method `compose`, `compose_path`
-# `deploy/shipland/compose.yaml`, `edge_service` `web`, `edge_port` `3000`, `env_targets`
+# `compose.shipland.yaml`, `edge_service` `web`, `edge_port` `3000`, `env_targets`
 # `postgres` and `api`. Set the secrets POSTGRES_PASSWORD and DB_PASSWORD (the same value) for
 # each environment; they reach only the database and the API.
 #
