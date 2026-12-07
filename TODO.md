@@ -21,7 +21,7 @@ Handoff notes for the team continuing FastBuild development (updated 2026-11-24)
 
 ## Set Up A Machine
 
-Requirements: Docker with Compose v2, Go 1.26.10+, Node.js 22.12+ with Corepack.
+Requirements: Docker with Compose v2, Go 1.26.11+, Node.js 22.12+ with Corepack.
 The `.devcontainer` installs all of them.
 
 ```bash
