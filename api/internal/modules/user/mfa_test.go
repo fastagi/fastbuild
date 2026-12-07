@@ -508,10 +508,21 @@ func TestMFALifecycleAndRecoveryCodeSingleUse(t *testing.T) {
 	assert.Empty(t, mfaRepo.recoveryCodes[u.ID])
 }
 
-// TestOperatorSignInRequiresTheSecondFactor covers the sign-in seam other surfaces use: an account
-// with TOTP enabled gets a challenge bound to the operator audience, and only CompleteSignIn with a
-// valid code and a passing authorize callback turns it into an operator session.
-func TestOperatorSignInRequiresTheSecondFactor(t *testing.T) {
+type countingSignInThrottle struct {
+	taken  int
+	resets int
+}
+
+func (c *countingSignInThrottle) Take(context.Context, string) (bool, int, time.Time) {
+	c.taken++
+	return true, 0, time.Time{}
+}
+
+func (c *countingSignInThrottle) Reset(context.Context, string) { c.resets++ }
+
+// TestSignInSeamRequiresTheSecondFactor covers the sign-in seam other surfaces use, such as
+// operator sign-in: an account with TOTP enabled gets a session only with a valid code.
+func TestSignInSeamRequiresTheSecondFactor(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
 
@@ -527,79 +538,72 @@ func TestOperatorSignInRequiresTheSecondFactor(t *testing.T) {
 		Authentication: config.AuthenticationConfig{MFAEncryptionKey: "test-mfa-encryption-key-0123456789abcdef"},
 	})
 	mfaSvc.now = func() time.Time { return now }
+
+	throttle := &countingSignInThrottle{}
+	authSvc := NewService(userRepo, userRepo, sessions, nil, nil, nil)
+	authSvc.mfa = mfaSvc
+	authSvc.signIns = throttle
+	allow := func(context.Context, *domain.User) error { return nil }
+	signIn := func(code string, authorize func(context.Context, *domain.User) error) (*domain.IssuedSession, error) {
+		return authSvc.SignIn(ctx, "ops", "Secret123!", code, domain.SessionAudienceOperator, authorize)
+	}
+
+	// Without a second factor the password is enough and a stray code is ignored.
+	issued, err := signIn("123456", allow)
+	require.NoError(t, err)
+	assert.Equal(t, u.ID, issued.User.ID)
+	assert.Equal(t, 1, sessions.standardIssued)
+	assert.Equal(t, 1, throttle.resets)
+
 	enrolled, err := mfaSvc.EnrollTOTP(ctx, u.ID)
 	require.NoError(t, err)
 	enrollmentCode, err := totpCodeAt(enrolled.Secret, now)
 	require.NoError(t, err)
-	_, err = mfaSvc.VerifyTOTPEnrollment(ctx, u.ID, enrollmentCode)
+	verified, err := mfaSvc.VerifyTOTPEnrollment(ctx, u.ID, enrollmentCode)
 	require.NoError(t, err)
 
-	authSvc := NewService(userRepo, userRepo, sessions, nil, nil, nil)
-	authSvc.mfa = mfaSvc
-	allow := func(context.Context, *domain.User) error { return nil }
-	nextCode := func() string {
-		now = now.Add(30 * time.Second)
-		code, codeErr := totpCodeAt(enrolled.Secret, now)
-		require.NoError(t, codeErr)
-		return code
-	}
-
-	// The password alone yields a challenge and no session.
-	result, err := authSvc.SignIn(ctx, "ops", "Secret123!", domain.SessionAudienceOperator, allow)
-	require.NoError(t, err)
-	require.NotNil(t, result.Challenge)
-	assert.Nil(t, result.Session)
-	assert.Equal(t, mfaMethodTOTP, result.Challenge.Method)
-	assert.Positive(t, result.Challenge.ExpiresIn)
-	assert.Zero(t, sessions.standardIssued)
-	token := result.Challenge.Token
-
-	// A rejected caller gets no challenge either.
-	_, err = authSvc.SignIn(ctx, "ops", "Secret123!", domain.SessionAudienceOperator, func(context.Context, *domain.User) error {
-		return domain.ErrOperatorForbidden
-	})
-	require.ErrorIs(t, err, domain.ErrOperatorForbidden)
-	assert.Len(t, mfaRepo.challenges, 1)
-
-	// The public verify endpoint cannot turn an operator challenge into a user session, and the
-	// attempt neither consumes the challenge nor a code.
-	_, _, err = mfaSvc.VerifyChallenge(ctx, &MFAChallengeVerifyRequest{ChallengeToken: token, Code: nextCode()})
-	require.ErrorIs(t, err, domain.ErrMFAChallengeInvalid)
-	assert.Zero(t, sessions.standardIssued)
-
-	// A wrong code and a wrong audience both fail without a session.
-	_, err = authSvc.CompleteSignIn(ctx, token, "000000", domain.SessionAudienceOperator, allow)
+	// The password alone no longer issues a session, and the attempt stays counted.
+	_, err = signIn("", allow)
+	require.ErrorIs(t, err, domain.ErrMFARequired)
+	_, err = signIn("   ", allow)
+	require.ErrorIs(t, err, domain.ErrMFARequired)
+	// A wrong code and a replay of the enrollment code are rejected.
+	_, err = signIn("000000", allow)
 	require.ErrorIs(t, err, domain.ErrMFAInvalidCode)
-	_, err = authSvc.CompleteSignIn(ctx, token, nextCode(), domain.SessionAudienceUser, allow)
-	require.ErrorIs(t, err, domain.ErrMFAChallengeInvalid)
+	_, err = signIn(enrollmentCode, allow)
+	require.ErrorIs(t, err, domain.ErrMFAInvalidCode)
+	assert.Equal(t, 1, sessions.standardIssued)
+	assert.Equal(t, 1, throttle.resets, "a missing or wrong code must keep counting as a failed sign-in")
 
-	// An operator whose grant was revoked between the two steps is rejected before the code is used.
-	code := nextCode()
-	_, err = authSvc.CompleteSignIn(ctx, token, code, domain.SessionAudienceOperator, func(context.Context, *domain.User) error {
-		return domain.ErrOperatorForbidden
-	})
+	// A rejected caller learns nothing about the second factor and consumes no code.
+	now = now.Add(30 * time.Second)
+	code, err := totpCodeAt(enrolled.Secret, now)
+	require.NoError(t, err)
+	_, err = signIn(code, func(context.Context, *domain.User) error { return domain.ErrOperatorForbidden })
 	require.ErrorIs(t, err, domain.ErrOperatorForbidden)
-	assert.Zero(t, sessions.standardIssued)
+	_, err = signIn("", func(context.Context, *domain.User) error { return domain.ErrOperatorForbidden })
+	require.ErrorIs(t, err, domain.ErrOperatorForbidden)
 
-	// The same code still works for the authorized caller and issues an operator-audience session.
-	issued, err := authSvc.CompleteSignIn(ctx, token, code, domain.SessionAudienceOperator, allow)
+	// A wrong password fails before the second factor is consulted.
+	_, err = authSvc.SignIn(ctx, "ops", "wrong", code, domain.SessionAudienceOperator, allow)
+	require.ErrorIs(t, err, domain.ErrInvalidCredentials)
+	assert.Equal(t, 1, sessions.standardIssued)
+
+	// The valid code issues an operator-audience session, once.
+	issued, err = signIn(code, allow)
 	require.NoError(t, err)
 	assert.Equal(t, "session-access-token", issued.Credential)
-	assert.Equal(t, u.ID, issued.User.ID)
-	assert.Equal(t, []domain.SessionAudience{domain.SessionAudienceOperator}, sessions.audiences)
+	assert.Equal(t, domain.SessionAudienceOperator, sessions.audiences[len(sessions.audiences)-1])
+	assert.Equal(t, 2, sessions.standardIssued)
+	_, err = signIn(code, allow)
+	require.ErrorIs(t, err, domain.ErrMFAInvalidCode)
 
-	// The challenge is single use.
-	_, err = authSvc.CompleteSignIn(ctx, token, nextCode(), domain.SessionAudienceOperator, allow)
-	require.ErrorIs(t, err, domain.ErrMFAChallengeInvalid)
-	assert.Equal(t, 1, sessions.standardIssued)
-
-	// A challenge from the public login cannot be completed as an operator.
-	login, err := authSvc.Login(ctx, &UserLoginRequest{Username: "ops", Password: "Secret123!"})
+	// A recovery code works once.
+	_, err = signIn(verified.RecoveryCodes[0], allow)
 	require.NoError(t, err)
-	require.True(t, login.MFARequired)
-	_, err = authSvc.CompleteSignIn(ctx, login.ChallengeToken, nextCode(), domain.SessionAudienceOperator, allow)
-	require.ErrorIs(t, err, domain.ErrMFAChallengeInvalid)
-	assert.Equal(t, 1, sessions.standardIssued)
+	_, err = signIn(verified.RecoveryCodes[0], allow)
+	require.ErrorIs(t, err, domain.ErrMFAInvalidCode)
+	assert.Equal(t, 3, sessions.standardIssued)
 }
 
 func TestMFAFailClosedWithoutEncryptionKey(t *testing.T) {

@@ -18,21 +18,7 @@ import (
 const (
 	mfaChallengeFlowSession = "session"
 	mfaChallengeFlowNative  = "native"
-	// mfaChallengeFlowOperator marks a challenge that only operator sign-in may complete; the public
-	// verify endpoint rejects it, so it can never become a user session.
-	mfaChallengeFlowOperator = "operator"
 )
-
-// mfaChallengeFlowForAudience names the challenge flow that CredentialSignIn uses for an audience.
-func mfaChallengeFlowForAudience(audience domain.SessionAudience) (string, bool) {
-	switch audience {
-	case domain.SessionAudienceUser:
-		return mfaChallengeFlowSession, true
-	case domain.SessionAudienceOperator:
-		return mfaChallengeFlowOperator, true
-	}
-	return "", false
-}
 
 // MFACodeRequest carries a 6-digit TOTP code or one-time recovery code.
 type MFACodeRequest struct {
@@ -79,16 +65,11 @@ type MFAService interface {
 	VerifyTOTPEnrollment(ctx context.Context, userID uint, code string) (*MFATOTPVerifyResponse, error)
 	DisableTOTP(ctx context.Context, userID uint, code string) (*MFADisableResponse, error)
 	IsMFAEnabled(ctx context.Context, userID uint) (bool, error)
+	// VerifyCode checks a TOTP or one-time recovery code for an account with MFA enabled and
+	// consumes it, so the same code cannot be used twice.
+	VerifyCode(ctx context.Context, userID uint, code string) error
 	CreateChallenge(ctx context.Context, userID uint, flow string) (token string, expiresIn int64, err error)
 	VerifyChallenge(ctx context.Context, req *MFAChallengeVerifyRequest) (any, uint, error)
-	// CompleteChallenge consumes a challenge of exactly this flow and returns its account without
-	// issuing a session. authorize, when set, runs before the code is checked.
-	CompleteChallenge(
-		ctx context.Context,
-		req *MFAChallengeVerifyRequest,
-		flow string,
-		authorize func(context.Context, *domain.User) error,
-	) (*domain.User, error)
 }
 
 type mfaService struct {
@@ -301,11 +282,25 @@ func (s *mfaService) IsMFAEnabled(ctx context.Context, userID uint) (bool, error
 	return method != nil && method.Enabled, nil
 }
 
+func (s *mfaService) VerifyCode(ctx context.Context, userID uint, code string) error {
+	if s == nil || s.repo == nil || strings.TrimSpace(s.encryptionKey) == "" {
+		return domain.ErrServiceUnavailable
+	}
+	method, err := s.repo.GetMFAMethod(ctx, userID, mfaMethodTOTP)
+	if err != nil {
+		return err
+	}
+	if method == nil || !method.Enabled {
+		return domain.ErrMFANotEnabled
+	}
+	return s.verifySecondFactor(ctx, method, strings.TrimSpace(code))
+}
+
 func (s *mfaService) CreateChallenge(ctx context.Context, userID uint, flow string) (string, int64, error) {
 	if s == nil || s.repo == nil || s.randomBytes == nil {
 		return "", 0, domain.ErrServiceUnavailable
 	}
-	if flow != mfaChallengeFlowNative && flow != mfaChallengeFlowOperator {
+	if flow != mfaChallengeFlowNative {
 		flow = mfaChallengeFlowSession
 	}
 	idBytes, err := s.randomBytes(mfaChallengeIDBytes)
@@ -335,17 +330,60 @@ func (s *mfaService) CreateChallenge(ctx context.Context, userID uint, flow stri
 }
 
 func (s *mfaService) VerifyChallenge(ctx context.Context, req *MFAChallengeVerifyRequest) (any, uint, error) {
-	if s == nil || s.sessions == nil {
+	if s == nil || s.repo == nil || s.users == nil || s.sessions == nil || strings.TrimSpace(s.encryptionKey) == "" {
 		return nil, 0, domain.ErrServiceUnavailable
 	}
-	u, flow, err := s.completeChallenge(ctx, req, func(flow string) bool {
-		return flow != mfaChallengeFlowOperator
-	}, nil)
+	if req == nil || strings.TrimSpace(req.ChallengeToken) == "" {
+		return nil, 0, domain.ErrMFAChallengeInvalid
+	}
+
+	tokenHash := crypto.SHA256Hex(strings.TrimSpace(req.ChallengeToken))
+	challenge, err := s.repo.GetMFAChallengeByHash(ctx, tokenHash)
 	if err != nil {
 		return nil, 0, err
 	}
+	now := s.currentTime()
+	if challenge == nil || challenge.UsedAt != nil || !challenge.ExpiresAt.After(now) {
+		return nil, 0, domain.ErrMFAChallengeInvalid
+	}
 
-	if flow == mfaChallengeFlowNative {
+	u, err := s.users.FindByID(ctx, challenge.UserID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, 0, domain.ErrMFAChallengeInvalid
+		}
+		return nil, 0, err
+	}
+	if !u.IsActive() {
+		return nil, 0, domain.ErrAccountDisabled
+	}
+
+	method, err := s.repo.GetMFAMethod(ctx, u.ID, mfaMethodTOTP)
+	if err != nil {
+		return nil, 0, err
+	}
+	if method == nil || !method.Enabled {
+		return nil, 0, domain.ErrMFAChallengeInvalid
+	}
+
+	if verifyErr := s.verifySecondFactor(ctx, method, req.Code); verifyErr != nil {
+		return nil, 0, verifyErr
+	}
+
+	consumed, err := s.repo.ConsumeMFAChallenge(ctx, challenge.ID, now)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !consumed {
+		return nil, 0, domain.ErrMFAChallengeInvalid
+	}
+
+	if recordErr := s.users.RecordLogin(ctx, u.ID, now); recordErr != nil {
+		// Non-fatal: login timestamp update failure must not invalidate a verified session.
+		_ = recordErr
+	}
+
+	if challenge.Flow == mfaChallengeFlowNative {
 		if s.nativeSessions == nil {
 			return nil, 0, domain.ErrServiceUnavailable
 		}
@@ -373,85 +411,6 @@ func (s *mfaService) VerifyChallenge(ctx context.Context, req *MFAChallengeVerif
 		ExpiresIn:   issued.ExpiresIn,
 		User:        u,
 	}, u.ID, nil
-}
-
-func (s *mfaService) CompleteChallenge(
-	ctx context.Context,
-	req *MFAChallengeVerifyRequest,
-	flow string,
-	authorize func(context.Context, *domain.User) error,
-) (*domain.User, error) {
-	u, _, err := s.completeChallenge(ctx, req, func(candidate string) bool { return candidate == flow }, authorize)
-	return u, err
-}
-
-// completeChallenge checks and consumes a login challenge whose flow the caller accepts. A challenge
-// of another flow fails like an unknown one, before any code is checked, so it stays usable on the
-// surface that issued it.
-func (s *mfaService) completeChallenge(
-	ctx context.Context,
-	req *MFAChallengeVerifyRequest,
-	acceptFlow func(string) bool,
-	authorize func(context.Context, *domain.User) error,
-) (*domain.User, string, error) {
-	if s == nil || s.repo == nil || s.users == nil || strings.TrimSpace(s.encryptionKey) == "" {
-		return nil, "", domain.ErrServiceUnavailable
-	}
-	if req == nil || strings.TrimSpace(req.ChallengeToken) == "" {
-		return nil, "", domain.ErrMFAChallengeInvalid
-	}
-
-	tokenHash := crypto.SHA256Hex(strings.TrimSpace(req.ChallengeToken))
-	challenge, err := s.repo.GetMFAChallengeByHash(ctx, tokenHash)
-	if err != nil {
-		return nil, "", err
-	}
-	now := s.currentTime()
-	if challenge == nil || challenge.UsedAt != nil || !challenge.ExpiresAt.After(now) || !acceptFlow(challenge.Flow) {
-		return nil, "", domain.ErrMFAChallengeInvalid
-	}
-
-	u, err := s.users.FindByID(ctx, challenge.UserID)
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, "", domain.ErrMFAChallengeInvalid
-		}
-		return nil, "", err
-	}
-	if !u.IsActive() {
-		return nil, "", domain.ErrAccountDisabled
-	}
-	if authorize != nil {
-		if authErr := authorize(ctx, u); authErr != nil {
-			return nil, "", authErr
-		}
-	}
-
-	method, err := s.repo.GetMFAMethod(ctx, u.ID, mfaMethodTOTP)
-	if err != nil {
-		return nil, "", err
-	}
-	if method == nil || !method.Enabled {
-		return nil, "", domain.ErrMFAChallengeInvalid
-	}
-
-	if verifyErr := s.verifySecondFactor(ctx, method, req.Code); verifyErr != nil {
-		return nil, "", verifyErr
-	}
-
-	consumed, err := s.repo.ConsumeMFAChallenge(ctx, challenge.ID, now)
-	if err != nil {
-		return nil, "", err
-	}
-	if !consumed {
-		return nil, "", domain.ErrMFAChallengeInvalid
-	}
-
-	if recordErr := s.users.RecordLogin(ctx, u.ID, now); recordErr != nil {
-		// Non-fatal: login timestamp update failure must not invalidate a verified session.
-		_ = recordErr
-	}
-	return u, challenge.Flow, nil
 }
 
 func (s *mfaService) verifySecondFactor(ctx context.Context, method *UserMFAMethodPO, code string) error {

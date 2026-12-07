@@ -63,10 +63,10 @@ A client that calls `POST /v1/login` directly must handle a `200` response with
 `POST /v1/auth/mfa/challenge/verify`. Nothing changes until a user enrolls, and enrollment needs
 `AUTH_MFA_ENCRYPTION_KEY`.
 
-Operator sign-in follows the same rule with its own endpoint: for an operator with TOTP enabled,
-`POST /v1/operator/session` returns the challenge and sets no cookie, and a client completes it at
-`POST /v1/operator/session/mfa` with `{ challenge_token, code }` and the `Origin` header. The
-Admin Console already does this. See `packages/contracts/OPERATORS.md`.
+Operator sign-in keeps its response shape. For an operator with TOTP enabled,
+`POST /v1/operator/session` answers `401 AUTH.MFA_REQUIRED` until the request also carries `code`
+(a TOTP or recovery code); a client must ask for the code and repeat the request with the same
+credentials. The Admin Console already does this. See `packages/contracts/OPERATORS.md`.
 
 ### Medium — Three new migrations
 
@@ -97,9 +97,9 @@ An invalid value fails configuration validation at startup. See `api/.env.exampl
 `MFAService, SSOService`, and `user.ProviderSet` has new providers. `app.Application` has a new
 `Workflows` field (`*durable.Engine`, nil without a database). Run `cd api && make wire`;
 hand-written wiring or test fakes of the authentication service must add `NativeLogin`,
-`NativeRefresh`, and `NativeLogout`. `domain.CredentialSignIn.SignIn` now returns a
-`*domain.SignInResult` holding either the session or a second-factor challenge, and the interface
-has a new `CompleteSignIn`; a fork that calls or fakes it must handle both.
+`NativeRefresh`, and `NativeLogout`. `domain.CredentialSignIn.SignIn` takes a
+`secondFactor` argument after the password and can return `domain.ErrMFARequired` or
+`domain.ErrMFAInvalidCode`; a fork that calls or fakes it must pass the code through.
 
 ### Medium — Startup stops on an invalid assembly
 

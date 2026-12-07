@@ -21,14 +21,13 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 - **Native-client token pairs (API).** `POST /v1/auth/native/login`, `/refresh`, and `/logout`
   issue a short access token (`AUTH_NATIVE_ACCESS_TTL`, default `15m`) and a rotating refresh token
   stored only as a hash.
-- **Operator sign-in second factor (API, Admin Console).** For an operator with TOTP enabled,
-  `POST /v1/operator/session` returns the MFA challenge and sets no cookie;
-  `POST /v1/operator/session/mfa` exchanges the challenge and a TOTP or recovery code for the
-  operator session, after checking the operator grant again. An operator challenge is rejected by
-  the public `POST /v1/auth/mfa/challenge/verify`, and a public challenge is rejected here. See
+- **Operator sign-in second factor (API, Admin Console).** `POST /v1/operator/session` accepts an
+  optional `code`. For an operator with TOTP enabled it answers `401 AUTH.MFA_REQUIRED` without the
+  code and `401 AUTH.MFA_INVALID_CODE` with a wrong one, and issues the session only with a valid
+  TOTP or recovery code. The Admin Console asks for the code and repeats sign-in. See
   `packages/contracts/OPERATORS.md`.
-- Error codes `AUTH.MFA_INVALID_CODE`, `AUTH.MFA_CHALLENGE_INVALID`, `AUTH.MFA_ALREADY_ENABLED`,
-  `AUTH.MFA_NOT_ENABLED`, `AUTH.SSO_PROVIDER_NOT_FOUND`, `AUTH.SSO_STATE_INVALID`, and
+- Error codes `AUTH.MFA_REQUIRED`, `AUTH.MFA_INVALID_CODE`, `AUTH.MFA_CHALLENGE_INVALID`,
+  `AUTH.MFA_ALREADY_ENABLED`, `AUTH.MFA_NOT_ENABLED`, `AUTH.SSO_PROVIDER_NOT_FOUND`, `AUTH.SSO_STATE_INVALID`, and
   `AUTH.SSO_EXCHANGE_FAILED`.
 - Web: an MFA step and SSO provider buttons on sign-in and a TOTP panel in console settings. Admin
   Console: an MFA step on sign-in and an MFA card in preferences. See Known limitations below.

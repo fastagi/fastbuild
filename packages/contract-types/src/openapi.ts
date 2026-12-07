@@ -808,7 +808,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in a platform operator and set the operator session cookie
-         * @description Credentials are verified before the operator grant is checked, so a non-operator never receives a session. Shares the public login per-IP and per-account quotas. Only sessions issued here are accepted by the operator routes. An operator with MFA enabled receives a challenge and no cookie, and completes sign-in at `POST /v1/operator/session/mfa`.
+         * @description Credentials are verified before the operator grant is checked, so a non-operator never receives a session. Shares the public login per-IP and per-account quotas. Only sessions issued here are accepted by the operator routes. An operator with MFA enabled must also send `code`; without it the response is `401 AUTH.MFA_REQUIRED`, and the client repeats the request with the code.
          */
         post: operations["signInOperator"];
         /**
@@ -816,26 +816,6 @@ export interface paths {
          * @description Without a session cookie the call succeeds and only expires the cookie; `Origin` and `X-CSRF-Token` are checked only when a cookie is presented. An already expired or revoked session still signs out.
          */
         delete: operations["signOutOperator"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/operator/session/mfa": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Complete operator sign-in with a TOTP or one-time recovery code
-         * @description Accepts only a challenge issued by `POST /v1/operator/session`; the public `POST /v1/auth/mfa/challenge/verify` rejects such a challenge. The operator grant is checked again before the code is used. Shares the public login per-IP quota, and attempts against one challenge share the per-account login quota.
-         */
-        post: operations["completeOperatorSignIn"];
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2047,7 +2027,7 @@ export interface components {
          * @description Stable dotted code used for client behavior.
          * @enum {string}
          */
-        ErrorCode: "COMMON.INTERNAL" | "COMMON.NOT_FOUND" | "COMMON.CONFLICT" | "COMMON.INVALID_INPUT" | "COMMON.VALIDATION_FAILED" | "COMMON.RATE_LIMITED" | "COMMON.REQUEST_TOO_LARGE" | "COMMON.TIMEOUT" | "COMMON.SERVICE_UNAVAILABLE" | "AUTH.UNAUTHORIZED" | "AUTH.FORBIDDEN" | "AUTH.INVALID_CREDENTIALS" | "AUTH.ACCOUNT_DISABLED" | "AUTH.PASSWORD_RESET_TOKEN_INVALID" | "AUTH.PASSWORD_RESET_TOKEN_EXPIRED" | "AUTH.MFA_INVALID_CODE" | "AUTH.MFA_CHALLENGE_INVALID" | "AUTH.MFA_ALREADY_ENABLED" | "AUTH.MFA_NOT_ENABLED" | "AUTH.SSO_PROVIDER_NOT_FOUND" | "AUTH.SSO_STATE_INVALID" | "AUTH.SSO_EXCHANGE_FAILED" | "USER.NOT_FOUND" | "USER.EMAIL_ALREADY_EXISTS" | "USER.USERNAME_ALREADY_EXISTS" | "API_KEY.NOT_FOUND" | "API_KEY.INVALID" | "API_KEY.EXPIRED" | "API_KEY.REVOKED" | "ORGANIZATION.NOT_FOUND" | "ORGANIZATION.CONTEXT_REQUIRED" | "ORGANIZATION.CONTEXT_INVALID" | "ORGANIZATION.SLUG_ALREADY_EXISTS" | "ORGANIZATION.OWNERSHIP_TRANSFER_REQUIRED" | "ORGANIZATION.OWNERSHIP_TRANSFER_TARGET_INVALID" | "ORGANIZATION.MEMBERSHIP_EXIT_REQUIRED" | "ORGANIZATION.MEMBER_NOT_FOUND" | "ORGANIZATION.INVITATION.NOT_FOUND" | "ORGANIZATION.INVITATION.INVALID" | "ORGANIZATION.INVITATION.EXPIRED" | "ORGANIZATION.INVITATION.EMAIL_MISMATCH" | "ORGANIZATION.INVITATION.ALREADY_PENDING" | "ORGANIZATION.MEMBER_ALREADY_EXISTS" | "PERMISSION.DENIED" | "PERMISSION.UNKNOWN" | "PERMISSION.ROLE_NOT_FOUND" | "PERMISSION.ROLE_SLUG_ALREADY_EXISTS" | "NOTIFICATION.NOT_FOUND" | "NOTIFICATION.IDEMPOTENCY_CONFLICT" | "NOTIFICATION.INVALID_CHANNEL" | "ASSET.NOT_FOUND" | "ASSET.NOT_READY" | "ASSET.IDEMPOTENCY_CONFLICT" | "ASSET.CLEANUP_REQUIRED" | "ASSET.UPLOAD_EXPIRED" | "ASSET.SIZE_EXCEEDED" | "ASSET.INVALID_MEDIA_TYPE" | "SETTING.NOT_FOUND" | "SETTING.INVALID_VALUE" | "SETTING.VERSION_CONFLICT" | "SETTING.PRECONDITION_REQUIRED" | "USAGE.METRIC_NOT_FOUND" | "USAGE.INVALID_EVENT" | "USAGE.EVENT_OUTSIDE_WINDOW" | "USAGE.IDEMPOTENCY_CONFLICT" | "USAGE.QUOTA_EXCEEDED" | "USAGE.QUOTA_VERSION_CONFLICT" | "USAGE.PRECONDITION_REQUIRED" | "WEBHOOK.ENDPOINT_NOT_FOUND" | "WEBHOOK.DELIVERY_NOT_FOUND" | "WEBHOOK.INVALID_EVENT_TYPE" | "WEBHOOK.INVALID_TARGET" | "WEBHOOK.IDEMPOTENCY_CONFLICT" | "WEBHOOK.ENDPOINT_VERSION_CONFLICT" | "WEBHOOK.PRECONDITION_REQUIRED" | "WEBHOOK.REPLAY_NOT_ALLOWED" | "OPERATOR.FORBIDDEN" | "OPERATOR.ORIGIN_REJECTED" | "OPERATOR.CSRF_REJECTED" | "OPERATOR.TARGET_PROTECTED";
+        ErrorCode: "COMMON.INTERNAL" | "COMMON.NOT_FOUND" | "COMMON.CONFLICT" | "COMMON.INVALID_INPUT" | "COMMON.VALIDATION_FAILED" | "COMMON.RATE_LIMITED" | "COMMON.REQUEST_TOO_LARGE" | "COMMON.TIMEOUT" | "COMMON.SERVICE_UNAVAILABLE" | "AUTH.UNAUTHORIZED" | "AUTH.FORBIDDEN" | "AUTH.INVALID_CREDENTIALS" | "AUTH.ACCOUNT_DISABLED" | "AUTH.PASSWORD_RESET_TOKEN_INVALID" | "AUTH.PASSWORD_RESET_TOKEN_EXPIRED" | "AUTH.MFA_REQUIRED" | "AUTH.MFA_INVALID_CODE" | "AUTH.MFA_CHALLENGE_INVALID" | "AUTH.MFA_ALREADY_ENABLED" | "AUTH.MFA_NOT_ENABLED" | "AUTH.SSO_PROVIDER_NOT_FOUND" | "AUTH.SSO_STATE_INVALID" | "AUTH.SSO_EXCHANGE_FAILED" | "USER.NOT_FOUND" | "USER.EMAIL_ALREADY_EXISTS" | "USER.USERNAME_ALREADY_EXISTS" | "API_KEY.NOT_FOUND" | "API_KEY.INVALID" | "API_KEY.EXPIRED" | "API_KEY.REVOKED" | "ORGANIZATION.NOT_FOUND" | "ORGANIZATION.CONTEXT_REQUIRED" | "ORGANIZATION.CONTEXT_INVALID" | "ORGANIZATION.SLUG_ALREADY_EXISTS" | "ORGANIZATION.OWNERSHIP_TRANSFER_REQUIRED" | "ORGANIZATION.OWNERSHIP_TRANSFER_TARGET_INVALID" | "ORGANIZATION.MEMBERSHIP_EXIT_REQUIRED" | "ORGANIZATION.MEMBER_NOT_FOUND" | "ORGANIZATION.INVITATION.NOT_FOUND" | "ORGANIZATION.INVITATION.INVALID" | "ORGANIZATION.INVITATION.EXPIRED" | "ORGANIZATION.INVITATION.EMAIL_MISMATCH" | "ORGANIZATION.INVITATION.ALREADY_PENDING" | "ORGANIZATION.MEMBER_ALREADY_EXISTS" | "PERMISSION.DENIED" | "PERMISSION.UNKNOWN" | "PERMISSION.ROLE_NOT_FOUND" | "PERMISSION.ROLE_SLUG_ALREADY_EXISTS" | "NOTIFICATION.NOT_FOUND" | "NOTIFICATION.IDEMPOTENCY_CONFLICT" | "NOTIFICATION.INVALID_CHANNEL" | "ASSET.NOT_FOUND" | "ASSET.NOT_READY" | "ASSET.IDEMPOTENCY_CONFLICT" | "ASSET.CLEANUP_REQUIRED" | "ASSET.UPLOAD_EXPIRED" | "ASSET.SIZE_EXCEEDED" | "ASSET.INVALID_MEDIA_TYPE" | "SETTING.NOT_FOUND" | "SETTING.INVALID_VALUE" | "SETTING.VERSION_CONFLICT" | "SETTING.PRECONDITION_REQUIRED" | "USAGE.METRIC_NOT_FOUND" | "USAGE.INVALID_EVENT" | "USAGE.EVENT_OUTSIDE_WINDOW" | "USAGE.IDEMPOTENCY_CONFLICT" | "USAGE.QUOTA_EXCEEDED" | "USAGE.QUOTA_VERSION_CONFLICT" | "USAGE.PRECONDITION_REQUIRED" | "WEBHOOK.ENDPOINT_NOT_FOUND" | "WEBHOOK.DELIVERY_NOT_FOUND" | "WEBHOOK.INVALID_EVENT_TYPE" | "WEBHOOK.INVALID_TARGET" | "WEBHOOK.IDEMPOTENCY_CONFLICT" | "WEBHOOK.ENDPOINT_VERSION_CONFLICT" | "WEBHOOK.PRECONDITION_REQUIRED" | "WEBHOOK.REPLAY_NOT_ALLOWED" | "OPERATOR.FORBIDDEN" | "OPERATOR.ORIGIN_REJECTED" | "OPERATOR.CSRF_REJECTED" | "OPERATOR.TARGET_PROTECTED";
         ErrorResponse: {
             code: number;
             error?: string;
@@ -2275,15 +2255,11 @@ export interface components {
             message: string;
         };
         OperatorSignInRequest: {
+            /** @description 6-digit TOTP code or one-time recovery code; required only for an operator with MFA enabled, ignored otherwise. */
+            code?: string;
             /** @description Username or email. */
             identifier: string;
             password: string;
-        };
-        OperatorSignInResponse: {
-            /** @constant */
-            code: 0;
-            data: components["schemas"]["OperatorSession"] | components["schemas"]["AuthenticationMFAChallenge"];
-            message: string;
         };
         OperatorSystemResponse: {
             /** @constant */
@@ -2917,7 +2893,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
-        /** @description `AUTH.INVALID_CREDENTIALS` for unknown, wrong, or disabled accounts. */
+        /** @description `AUTH.INVALID_CREDENTIALS` for unknown, wrong, or disabled accounts; `AUTH.MFA_REQUIRED` when the operator has MFA enabled and `code` is absent; or `AUTH.MFA_INVALID_CODE` when `code` is wrong or already used. */
         OperatorInvalidCredentials: {
             headers: {
                 [name: string]: unknown;
@@ -2928,24 +2904,6 @@ export interface components {
         };
         /** @description `ORGANIZATION.NOT_FOUND` for an unknown organization, `WEBHOOK.DELIVERY_NOT_FOUND` for a delivery outside the organization, or `COMMON.NOT_FOUND` when a constrained path ID is not all digits. */
         OperatorOrganizationNotFound: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["ErrorResponse"];
-            };
-        };
-        /** @description `OPERATOR.ORIGIN_REJECTED` when `Origin` is missing or not allowed, `OPERATOR.FORBIDDEN` when the account no longer holds an operator grant, or `AUTH.ACCOUNT_DISABLED` when it was disabled after the password step. */
-        OperatorSecondFactorForbidden: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["ErrorResponse"];
-            };
-        };
-        /** @description `AUTH.MFA_INVALID_CODE` for a wrong or already used code, or `AUTH.MFA_CHALLENGE_INVALID` for an unknown, expired, or used challenge, or one not issued by operator sign-in. */
-        OperatorSecondFactorRejected: {
             headers: {
                 [name: string]: unknown;
             };
@@ -4797,17 +4755,17 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The operator and the session-bound CSRF token, with the session credential only in the cookie; or, for an operator with MFA enabled, a challenge and no cookie. */
+            /** @description The operator and the session-bound CSRF token; the session credential is only in the cookie. */
             200: {
                 headers: {
                     /** @description Operator responses are never cached. */
                     "Cache-Control"?: "private, no-store";
-                    /** @description HttpOnly, SameSite=Strict, Path=/ operator session cookie with Max-Age set to the session lifetime; Secure in production or when every allowed origin is https. Absent when the response is an MFA challenge. */
+                    /** @description HttpOnly, SameSite=Strict, Path=/ operator session cookie with Max-Age set to the session lifetime; Secure in production or when every allowed origin is https. */
                     "Set-Cookie"?: string;
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OperatorSignInResponse"];
+                    "application/json": components["schemas"]["OperatorSessionResponse"];
                 };
             };
             400: components["responses"]["InvalidInput"];
@@ -4845,44 +4803,6 @@ export interface operations {
                 content?: never;
             };
             403: components["responses"]["OperatorSignOutRejected"];
-            503: components["responses"]["ServiceUnavailable"];
-        };
-    };
-    completeOperatorSignIn: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Must exactly equal one of `OPERATOR_ALLOWED_ORIGINS`; otherwise 403 OPERATOR.ORIGIN_REJECTED. */
-                Origin: components["parameters"]["OperatorOrigin"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AuthenticationMFAChallengeVerifyRequest"];
-            };
-        };
-        responses: {
-            /** @description The operator and the session-bound CSRF token; the session credential is only in the cookie. */
-            200: {
-                headers: {
-                    /** @description Operator responses are never cached. */
-                    "Cache-Control"?: "private, no-store";
-                    /** @description HttpOnly, SameSite=Strict, Path=/ operator session cookie with Max-Age set to the session lifetime; Secure in production or when every allowed origin is https. */
-                    "Set-Cookie"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OperatorSessionResponse"];
-                };
-            };
-            400: components["responses"]["InvalidInput"];
-            401: components["responses"]["OperatorSecondFactorRejected"];
-            403: components["responses"]["OperatorSecondFactorForbidden"];
-            413: components["responses"]["RequestTooLarge"];
-            422: components["responses"]["ValidationFailed"];
-            429: components["responses"]["RateLimited"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };

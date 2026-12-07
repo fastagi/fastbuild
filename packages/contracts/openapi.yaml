@@ -3264,8 +3264,9 @@ paths:
       summary: Sign in a platform operator and set the operator session cookie
       description: Credentials are verified before the operator grant is checked, so a non-operator never
         receives a session. Shares the public login per-IP and per-account quotas. Only sessions
-        issued here are accepted by the operator routes. An operator with MFA enabled receives a
-        challenge and no cookie, and completes sign-in at `POST /v1/operator/session/mfa`.
+        issued here are accepted by the operator routes. An operator with MFA enabled must also send
+        `code`; without it the response is `401 AUTH.MFA_REQUIRED`, and the client repeats the
+        request with the code.
       tags:
         - Operator
       security: []
@@ -3279,8 +3280,8 @@ paths:
               $ref: '#/components/schemas/OperatorSignInRequest'
       responses:
         '200':
-          description: The operator and the session-bound CSRF token, with the session credential only
-            in the cookie; or, for an operator with MFA enabled, a challenge and no cookie.
+          description: The operator and the session-bound CSRF token; the session credential is only in
+            the cookie.
           headers:
             Cache-Control:
               description: Operator responses are never cached.
@@ -3290,13 +3291,12 @@ paths:
             Set-Cookie:
               description: HttpOnly, SameSite=Strict, Path=/ operator session cookie with Max-Age set
                 to the session lifetime; Secure in production or when every allowed origin is https.
-                Absent when the response is an MFA challenge.
               schema:
                 type: string
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/OperatorSignInResponse'
+                $ref: '#/components/schemas/OperatorSessionResponse'
         '400':
           $ref: '#/components/responses/InvalidInput'
         '401':
@@ -3380,58 +3380,6 @@ paths:
                 type: string
         '403':
           $ref: '#/components/responses/OperatorSignOutRejected'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable'
-  /v1/operator/session/mfa:
-    post:
-      operationId: completeOperatorSignIn
-      summary: Complete operator sign-in with a TOTP or one-time recovery code
-      description: Accepts only a challenge issued by `POST /v1/operator/session`; the public
-        `POST /v1/auth/mfa/challenge/verify` rejects such a challenge. The operator grant is checked
-        again before the code is used. Shares the public login per-IP quota, and attempts against one
-        challenge share the per-account login quota.
-      tags:
-        - Operator
-      security: []
-      parameters:
-        - $ref: '#/components/parameters/OperatorOrigin'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AuthenticationMFAChallengeVerifyRequest'
-      responses:
-        '200':
-          description: The operator and the session-bound CSRF token; the session credential is only in
-            the cookie.
-          headers:
-            Cache-Control:
-              description: Operator responses are never cached.
-              schema:
-                type: string
-                const: private, no-store
-            Set-Cookie:
-              description: HttpOnly, SameSite=Strict, Path=/ operator session cookie with Max-Age set
-                to the session lifetime; Secure in production or when every allowed origin is https.
-              schema:
-                type: string
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/OperatorSessionResponse'
-        '400':
-          $ref: '#/components/responses/InvalidInput'
-        '401':
-          $ref: '#/components/responses/OperatorSecondFactorRejected'
-        '403':
-          $ref: '#/components/responses/OperatorSecondFactorForbidden'
-        '413':
-          $ref: '#/components/responses/RequestTooLarge'
-        '422':
-          $ref: '#/components/responses/ValidationFailed'
-        '429':
-          $ref: '#/components/responses/RateLimited'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
   /v1/operator/settings:
@@ -4248,21 +4196,6 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
-    OperatorSecondFactorRejected:
-      description: '`AUTH.MFA_INVALID_CODE` for a wrong or already used code, or `AUTH.MFA_CHALLENGE_INVALID`
-        for an unknown, expired, or used challenge, or one not issued by operator sign-in.'
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-    OperatorSecondFactorForbidden:
-      description: '`OPERATOR.ORIGIN_REJECTED` when `Origin` is missing or not allowed, `OPERATOR.FORBIDDEN`
-        when the account no longer holds an operator grant, or `AUTH.ACCOUNT_DISABLED` when it was
-        disabled after the password step.'
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
     OperatorSignOutRejected:
       description: '`OPERATOR.ORIGIN_REJECTED` or `OPERATOR.CSRF_REJECTED` when a session cookie is presented.'
       content:
@@ -4270,7 +4203,9 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
     OperatorInvalidCredentials:
-      description: '`AUTH.INVALID_CREDENTIALS` for unknown, wrong, or disabled accounts.'
+      description: '`AUTH.INVALID_CREDENTIALS` for unknown, wrong, or disabled accounts;
+        `AUTH.MFA_REQUIRED` when the operator has MFA enabled and `code` is absent; or
+        `AUTH.MFA_INVALID_CODE` when `code` is wrong or already used.'
       content:
         application/json:
           schema:
@@ -4341,6 +4276,7 @@ components:
         - AUTH.ACCOUNT_DISABLED
         - AUTH.PASSWORD_RESET_TOKEN_INVALID
         - AUTH.PASSWORD_RESET_TOKEN_EXPIRED
+        - AUTH.MFA_REQUIRED
         - AUTH.MFA_INVALID_CODE
         - AUTH.MFA_CHALLENGE_INVALID
         - AUTH.MFA_ALREADY_ENABLED
@@ -6925,6 +6861,12 @@ components:
           type: string
           minLength: 1
           maxLength: 128
+        code:
+          type: string
+          minLength: 6
+          maxLength: 32
+          description: 6-digit TOTP code or one-time recovery code; required only for an operator
+            with MFA enabled, ignored otherwise.
     OperatorAccount:
       type: object
       additionalProperties: false
@@ -6969,22 +6911,6 @@ components:
           type: string
         data:
           $ref: '#/components/schemas/OperatorSession'
-    OperatorSignInResponse:
-      type: object
-      additionalProperties: false
-      required:
-        - code
-        - message
-        - data
-      properties:
-        code:
-          const: 0
-        message:
-          type: string
-        data:
-          oneOf:
-            - $ref: '#/components/schemas/OperatorSession'
-            - $ref: '#/components/schemas/AuthenticationMFAChallenge'
     OperatorManagedUser:
       type: object
       additionalProperties: false

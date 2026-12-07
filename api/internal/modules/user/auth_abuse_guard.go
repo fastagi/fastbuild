@@ -138,12 +138,6 @@ func (g *AuthAbuseGuard) LoginIPMiddleware() gin.HandlerFunc {
 	return g.perIPMiddleware(authEndpointLogin)
 }
 
-// AllowLoginSubject takes one attempt from the per-subject login quota, so another sign-in surface
-// can bound guesses against one challenge. It writes the 429 response and returns false when denied.
-func (g *AuthAbuseGuard) AllowLoginSubject(c *gin.Context, subject string) bool {
-	return g.allowSubject(c, authEndpointLogin, subject)
-}
-
 // signInThrottle counts failed sign-ins per account. A sign-in takes one attempt before the
 // password check and a success resets the account, so only failures accumulate.
 type signInThrottle interface {

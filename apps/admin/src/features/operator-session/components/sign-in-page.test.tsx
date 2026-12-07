@@ -130,22 +130,17 @@ describe('SignInPage', () => {
     expect(screen.queryByText(/caps lock is on/i)).not.toBeInTheDocument();
   });
 
-  it('transitions to the MFA challenge step and completes verification', async () => {
+  it('asks for a verification code and signs in again with the password and the code', async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
-            code: 0,
-            message: 'success',
-            data: {
-              mfa_required: true,
-              challenge_token: 'admin-challenge-123',
-              challenge_expires_in: 300,
-              method: 'totp',
-            },
+            code: 401,
+            error_code: 'AUTH.MFA_REQUIRED',
+            message: 'Verification code required',
           }),
-          { headers: { 'content-type': 'application/json' }, status: 200 },
+          { headers: { 'content-type': 'application/json' }, status: 401 },
         ),
       )
       .mockResolvedValueOnce(
@@ -177,6 +172,15 @@ describe('SignInPage', () => {
     );
     expect(csrf.get()).toBe('csrf-token-mfa-9876543210');
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(String(fetchMock.mock.calls[1]?.[0])).toContain('/v1/operator/session/mfa');
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain('/v1/operator/session');
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+      identifier: 'ops',
+      password: 'secret',
+    });
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({
+      identifier: 'ops',
+      password: 'secret',
+      code: '654321',
+    });
   });
 });

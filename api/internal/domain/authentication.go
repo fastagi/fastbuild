@@ -41,39 +41,19 @@ type IssuedSession struct {
 	User       *User
 }
 
-// SignInChallenge is the pending second-factor step of a sign-in. Token is its only handle.
-type SignInChallenge struct {
-	Token     string
-	ExpiresIn int64
-	Method    string
-}
-
-// SignInResult holds exactly one of Session or Challenge. A Challenge means the credentials were
-// right, the account has a second factor, and no session exists yet.
-type SignInResult struct {
-	Session   *IssuedSession
-	Challenge *SignInChallenge
-}
-
 // CredentialSignIn verifies account credentials and issues a session. The authorize callback runs
 // after verification and before issuance, so a caller that is rejected never receives a session.
 // Unknown, wrong, and disabled accounts all return ErrInvalidCredentials.
 //
-// An account with an enabled second factor receives a challenge bound to the audience instead of a
-// session; CompleteSignIn exchanges that challenge and a valid code for the session. authorize runs
-// again there, before the code is checked.
+// secondFactor is the caller's TOTP or recovery code, or empty. For an authorized account with a
+// second factor enabled, an empty code returns ErrMFARequired and a wrong one ErrMFAInvalidCode;
+// neither issues a session. The code is ignored for an account without a second factor.
 type CredentialSignIn interface {
 	SignIn(
 		ctx context.Context,
 		identifier string,
 		password string,
-		audience SessionAudience,
-		authorize func(context.Context, *User) error,
-	) (*SignInResult, error)
-	CompleteSignIn(
-		ctx context.Context,
-		challengeToken string,
-		code string,
+		secondFactor string,
 		audience SessionAudience,
 		authorize func(context.Context, *User) error,
 	) (*IssuedSession, error)

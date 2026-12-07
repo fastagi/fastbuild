@@ -3,11 +3,8 @@ import { ApiErrorCode } from '@/http/codes';
 import { ApiError, csrf } from '@/http/client';
 import { operatorSessionService } from '@/features/operator-session/services/operator-session-service';
 import {
-  isMfaChallenge,
-  type MfaChallengeVerifyInput,
   type OperatorSession,
   type SignInInput,
-  type SignInResult,
 } from '@/features/operator-session/types';
 
 export const operatorSessionQueryKey = ['operator', 'session'] as const;
@@ -44,26 +41,16 @@ export function useSignIn() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: SignInInput) => operatorSessionService.signIn(input),
-    onSuccess: (result: SignInResult) => {
-      if (isMfaChallenge(result)) {
-        return;
-      }
-      csrf.set(result.csrf_token);
-      queryClient.setQueryData(operatorSessionQueryKey, result);
-    },
-  });
-}
-
-export function useVerifyMfaChallenge() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (input: MfaChallengeVerifyInput) =>
-      operatorSessionService.verifyMfaChallenge(input),
     onSuccess: (session: OperatorSession) => {
       csrf.set(session.csrf_token);
       queryClient.setQueryData(operatorSessionQueryKey, session);
     },
   });
+}
+
+/** True when sign-in stopped because the operator's account needs a verification code. */
+export function isMfaRequired(error: unknown): boolean {
+  return error instanceof ApiError && error.errorCode === ApiErrorCode.AUTH_MFA_REQUIRED;
 }
 
 export function useSignOut() {

@@ -50,7 +50,6 @@ func TestOperatorSignInRequiresTheSecondFactor(t *testing.T) {
 	engine, db := setupAppWithDB(t, func(cfg *config.Config) {
 		cfg.Operator.AllowedOrigins = []string{operatorMFATestOrigin}
 		cfg.Authentication.MFAEncryptionKey = "feature-test-mfa-encryption-key-0123456789"
-		cfg.Authentication.MFAChallengeTTL = 5 * time.Minute
 	}, "operator")
 	// A TestCase keeps its headers and body between calls, so every request starts from a new one.
 	tc := func() *testplatform.TestCase { return testplatform.NewTestCase(t, engine) }
@@ -62,16 +61,16 @@ func TestOperatorSignInRequiresTheSecondFactor(t *testing.T) {
 	userID := registered["data"].(map[string]any)["id"]
 	require.NoError(t, db.Exec("INSERT INTO platform_operators (user_id, granted_at) VALUES (?, now())", userID).Error)
 
-	signIn := func() *testplatform.TestResponse {
-		return tc().Post("/v1/operator/session").
-			WithHeader("Origin", operatorMFATestOrigin).
-			WithJSON(map[string]any{"identifier": "opsmfa", "password": password}).
-			Call()
+	signIn := func(fields map[string]any) *testplatform.TestResponse {
+		body := map[string]any{"identifier": "opsmfa", "password": password}
+		for key, value := range fields {
+			body[key] = value
+		}
+		return tc().Post("/v1/operator/session").WithHeader("Origin", operatorMFATestOrigin).WithJSON(body).Call()
 	}
 
 	// Without a second factor the password is enough, as before.
-	plain := signIn().AssertOk()
-	require.NotNil(t, operatorSessionCookie(t, plain))
+	require.NotNil(t, operatorSessionCookie(t, signIn(nil).AssertOk()))
 
 	// Enable TOTP on the account through the public session.
 	login := tc().Post("/v1/login").
@@ -84,45 +83,24 @@ func TestOperatorSignInRequiresTheSecondFactor(t *testing.T) {
 		WithJSON(map[string]any{"code": operatorMFATestCode(t, secret, time.Now())}).
 		Call().AssertOk()
 
-	// The password alone now yields a challenge and no session cookie.
-	challenged := signIn().AssertOk().AssertJSONPath("data.mfa_required", true)
-	assert.Nil(t, operatorSessionCookie(t, challenged), "a password alone must not create an operator session")
-	challengeToken := challenged.JSON()["data"].(map[string]any)["challenge_token"].(string)
-	require.NotEmpty(t, challengeToken)
+	// The password alone, or with a wrong code, now yields no session cookie.
+	required := signIn(nil).AssertUnauthorized().AssertJSONPath("error_code", "AUTH.MFA_REQUIRED")
+	assert.Nil(t, operatorSessionCookie(t, required), "a password alone must not create an operator session")
+	rejected := signIn(map[string]any{"code": "000000"}).
+		AssertUnauthorized().AssertJSONPath("error_code", "AUTH.MFA_INVALID_CODE")
+	assert.Nil(t, operatorSessionCookie(t, rejected))
 	// One step ahead: still inside the accepted window, and never a replay of the enrollment code.
 	code := operatorMFATestCode(t, secret, time.Now().Add(30*time.Second))
-
-	// The public verify endpoint must not turn the operator challenge into a user session.
-	tc().Post("/v1/auth/mfa/challenge/verify").
-		WithJSON(map[string]any{"challenge_token": challengeToken, "code": code}).
-		Call().AssertUnauthorized().AssertJSONPath("error_code", "AUTH.MFA_CHALLENGE_INVALID")
-
-	complete := func(challenge, value, origin string) *testplatform.TestResponse {
-		return tc().Post("/v1/operator/session/mfa").
-			WithHeader("Origin", origin).
-			WithJSON(map[string]any{"challenge_token": challenge, "code": value}).
-			Call()
-	}
-	complete(challengeToken, "000000", operatorMFATestOrigin).
-		AssertUnauthorized().AssertJSONPath("error_code", "AUTH.MFA_INVALID_CODE")
-	complete(challengeToken, code, "https://evil.example.test").AssertForbidden()
-
-	// A challenge from the public login is not an operator challenge.
-	publicChallenge := tc().Post("/v1/login").
-		WithJSON(map[string]any{"username": "opsmfa", "password": password}).
-		Call().AssertOk().AssertJSONPath("data.mfa_required", true).JSON()
-	complete(publicChallenge["data"].(map[string]any)["challenge_token"].(string), code, operatorMFATestOrigin).
-		AssertUnauthorized().AssertJSONPath("error_code", "AUTH.MFA_CHALLENGE_INVALID")
+	signIn(map[string]any{"code": code, "password": "wrong-password"}).
+		AssertUnauthorized().AssertJSONPath("error_code", "AUTH.INVALID_CREDENTIALS")
 
 	// The right code completes sign-in, and the cookie opens the operator routes.
-	completed := complete(challengeToken, code, operatorMFATestOrigin).AssertOk().
-		AssertJSONPath("data.operator.username", "opsmfa")
+	completed := signIn(map[string]any{"code": code}).AssertOk().AssertJSONPath("data.operator.username", "opsmfa")
 	cookie := operatorSessionCookie(t, completed)
 	require.NotNil(t, cookie)
 	tc().Get("/v1/operator/session").WithCookie(cookie).Call().AssertOk().
 		AssertJSONPath("data.operator.username", "opsmfa")
 
-	// The challenge is single use.
-	complete(challengeToken, operatorMFATestCode(t, secret, time.Now().Add(60*time.Second)), operatorMFATestOrigin).
-		AssertUnauthorized().AssertJSONPath("error_code", "AUTH.MFA_CHALLENGE_INVALID")
+	// A code is single use.
+	signIn(map[string]any{"code": code}).AssertUnauthorized().AssertJSONPath("error_code", "AUTH.MFA_INVALID_CODE")
 }
