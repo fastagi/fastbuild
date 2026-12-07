@@ -8,24 +8,21 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { env } from '@/config/env';
-import {
-  useSignIn,
-  useVerifyMfaChallenge,
-} from '@/features/operator-session/hooks/use-operator-session';
+import { isMfaRequired, useSignIn } from '@/features/operator-session/hooks/use-operator-session';
 import { signInErrorKey } from '@/features/operator-session/sign-in-errors';
-import { isMfaChallenge, type MfaChallenge } from '@/features/operator-session/types';
 
 export function SignInPage({ redirectTo }: { redirectTo: string }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const signIn = useSignIn();
-  const verifyMfa = useVerifyMfaChallenge();
+  // The code step repeats sign-in with the same credentials plus the code.
+  const verifyMfa = useSignIn();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [revealed, setRevealed] = useState(false);
   const [capsLock, setCapsLock] = useState(false);
   const [attempted, setAttempted] = useState(false);
-  const [mfaChallenge, setMfaChallenge] = useState<MfaChallenge | null>(null);
+  const [mfaChallenge, setMfaChallenge] = useState(false);
   const [mfaCode, setMfaCode] = useState('');
   const [mfaAttempted, setMfaAttempted] = useState(false);
   const identifierInput = useRef<HTMLInputElement>(null);
@@ -46,16 +43,20 @@ export function SignInPage({ redirectTo }: { redirectTo: string }) {
     signIn.mutate(
       { identifier: identifier.trim(), password },
       {
-        onSuccess: (result) => {
+        onSuccess: () => {
           setPassword('');
-          if (isMfaChallenge(result)) {
-            setMfaChallenge(result);
-            setMfaCode('');
-            setMfaAttempted(false);
-            verifyMfa.reset();
+          void navigate({ to: redirectTo, replace: true });
+        },
+        onError: (error) => {
+          if (!isMfaRequired(error)) {
             return;
           }
-          void navigate({ to: redirectTo, replace: true });
+          // Keep the password in memory: the code step sends it again with the code.
+          signIn.reset();
+          setMfaChallenge(true);
+          setMfaCode('');
+          setMfaAttempted(false);
+          verifyMfa.reset();
         },
       },
     );
@@ -74,10 +75,11 @@ export function SignInPage({ redirectTo }: { redirectTo: string }) {
       return;
     }
     verifyMfa.mutate(
-      { challenge_token: mfaChallenge.challenge_token, code: trimmed },
+      { identifier: identifier.trim(), password, code: trimmed },
       {
         onSuccess: () => {
           setMfaCode('');
+          setPassword('');
           void navigate({ to: redirectTo, replace: true });
         },
       },
@@ -142,7 +144,8 @@ export function SignInPage({ redirectTo }: { redirectTo: string }) {
               variant="ghost"
               disabled={verifyMfa.isPending}
               onClick={() => {
-                setMfaChallenge(null);
+                setMfaChallenge(false);
+                setPassword('');
                 setMfaCode('');
                 setMfaAttempted(false);
                 verifyMfa.reset();

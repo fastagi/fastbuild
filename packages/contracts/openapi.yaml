@@ -3264,7 +3264,9 @@ paths:
       summary: Sign in a platform operator and set the operator session cookie
       description: Credentials are verified before the operator grant is checked, so a non-operator never
         receives a session. Shares the public login per-IP and per-account quotas. Only sessions
-        issued here are accepted by the operator routes.
+        issued here are accepted by the operator routes. An operator with MFA enabled must also send
+        `code`; without it the response is `401 AUTH.MFA_REQUIRED`, and the client repeats the
+        request with the code.
       tags:
         - Operator
       security: []
@@ -4201,7 +4203,9 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
     OperatorInvalidCredentials:
-      description: '`AUTH.INVALID_CREDENTIALS` for unknown, wrong, or disabled accounts.'
+      description: '`AUTH.INVALID_CREDENTIALS` for unknown, wrong, or disabled accounts;
+        `AUTH.MFA_REQUIRED` when the operator has MFA enabled and `code` is absent; or
+        `AUTH.MFA_INVALID_CODE` when `code` is wrong or already used.'
       content:
         application/json:
           schema:
@@ -4272,6 +4276,7 @@ components:
         - AUTH.ACCOUNT_DISABLED
         - AUTH.PASSWORD_RESET_TOKEN_INVALID
         - AUTH.PASSWORD_RESET_TOKEN_EXPIRED
+        - AUTH.MFA_REQUIRED
         - AUTH.MFA_INVALID_CODE
         - AUTH.MFA_CHALLENGE_INVALID
         - AUTH.MFA_ALREADY_ENABLED
@@ -6856,6 +6861,12 @@ components:
           type: string
           minLength: 1
           maxLength: 128
+        code:
+          type: string
+          minLength: 6
+          maxLength: 32
+          description: 6-digit TOTP code or one-time recovery code; required only for an operator
+            with MFA enabled, ignored otherwise.
     OperatorAccount:
       type: object
       additionalProperties: false

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 
 	"github.com/fastagi/fastbuild/api/internal/bootstrap"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
@@ -28,6 +29,14 @@ func SetupAppWithOptionalStarters(t *testing.T, optionalStarters ...string) *gin
 }
 
 func setupApp(t *testing.T, configure func(*config.Config), optionalStarters ...string) *gin.Engine {
+	t.Helper()
+	engine, _ := setupAppWithDB(t, configure, optionalStarters...)
+	return engine
+}
+
+// setupAppWithDB also returns the application's database, for state that has no HTTP surface, such
+// as an operator grant.
+func setupAppWithDB(t *testing.T, configure func(*config.Config), optionalStarters ...string) (*gin.Engine, *gorm.DB) {
 	t.Helper()
 	cfg := &config.Config{}
 	cfg.App.Name = "FastBuild Test"
@@ -81,7 +90,7 @@ func setupApp(t *testing.T, configure func(*config.Config), optionalStarters ...
 	}
 
 	kernel := bootstrap.NewHttpKernel(application)
-	return kernel.Engine
+	return kernel.Engine, application.DB
 }
 
 // migratedTemplateKey names the schema a configuration produces. Registered

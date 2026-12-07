@@ -55,12 +55,13 @@ func NewService(
 }
 
 // SignIn verifies credentials and issues a session only for a current operator. A verified
-// non-operator is rejected before any session exists.
-func (s *service) SignIn(ctx context.Context, identifier, password string) (*domain.IssuedSession, error) {
+// non-operator is rejected before any session exists. An operator with a second factor enabled must
+// also present a valid TOTP or recovery code.
+func (s *service) SignIn(ctx context.Context, identifier, password, secondFactor string) (*domain.IssuedSession, error) {
 	if s.signIn == nil {
 		return nil, domain.ErrServiceUnavailable
 	}
-	return s.signIn.SignIn(ctx, identifier, password, domain.SessionAudienceOperator, func(ctx context.Context, user *domain.User) error {
+	return s.signIn.SignIn(ctx, identifier, password, secondFactor, domain.SessionAudienceOperator, func(ctx context.Context, user *domain.User) error {
 		return s.requireOperator(ctx, user.ID)
 	})
 }

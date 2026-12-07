@@ -18,6 +18,7 @@ var (
 	ErrPasswordResetTokenInvalid = errors.New("password reset token is invalid")
 	ErrPasswordResetTokenExpired = errors.New("password reset token is expired")
 	ErrSignInThrottled           = errors.New("too many failed sign-in attempts")
+	ErrMFARequired               = errors.New("MFA verification code is required")
 	ErrMFAInvalidCode            = errors.New("invalid MFA verification code")
 	ErrMFAChallengeInvalid       = errors.New("MFA challenge is invalid or expired")
 	ErrMFAAlreadyEnabled         = errors.New("MFA is already enabled")
