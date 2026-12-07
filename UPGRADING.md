@@ -11,10 +11,19 @@ has an impact level:
 Newest changes come first. Merge the upstream branch, run `make check`, then work through the
 entries in order.
 
-## v0.27.1 — Patched dependencies
+## v0.27.2 — Patched `golang.org/x/net`
 
-Use this release instead of v0.27.0, which was tagged but never published. Apply the v0.27.0
-entries below as well.
+Use this release instead of v0.27.0 and v0.27.1, which were tagged but never published. Apply the
+v0.27.1 and v0.27.0 entries below as well.
+
+### Medium — Web and Admin images upgrade Alpine packages at build time
+
+`apps/web/Dockerfile` and `apps/admin/Dockerfile` run `apk upgrade --no-cache` in the runtime stage,
+and the Admin image installs Alpine's `nginx>=1.30.7-r0` over the nginx in its base image. The Node
+base image is 22.23.5. A fork that edited either Dockerfile should take these lines; a fork that
+builds without network access to the Alpine package mirror needs a mirror or its own patched base.
+
+## v0.27.1 — Patched dependencies
 
 ### Medium — Go 1.26.11 is the minimum toolchain
 
