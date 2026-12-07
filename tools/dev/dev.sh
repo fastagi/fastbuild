@@ -61,6 +61,10 @@ require_tools() {
     local major
     major="$(node -p 'process.versions.node.split(".")[0]')"
     [[ "${major}" -ge 22 ]] || fail "Node.js 22.12+ is required; found $(node --version)."
+    case "${major}" in
+      22 | 24) ;;
+      *) log "Node.js $(node --version) is outside the supported 22 and 24 LTS lines; continuing." ;;
+    esac
     # Node.js 25 and later ship without Corepack; a pnpm on PATH does the same job.
     if command -v corepack >/dev/null; then
       PNPM="corepack pnpm"

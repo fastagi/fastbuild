@@ -25,6 +25,10 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   format, `XXXXX-XXXXX`, instead of `XXXX-XXXX`.
 - `fastbuild doctor` no longer prints "Database initialization skipped (DB_ENABLED=false)" while
   the database is enabled; the line came from the offline copy assembled for validation.
+- Admin Console, Web, and desktop unit tests pass on Node.js 25 and later. Those versions define a
+  global `localStorage` that is `undefined` without `--localstorage-file` and hid the test DOM's
+  storage; Vitest now starts workers with `--no-experimental-webstorage`. `make dev` says when Node.js
+  is outside the supported 22 and 24 LTS lines.
 - `make dev` no longer fails with `corepack: command not found` on Node.js 25 and later, which ship
   without Corepack; it uses the `pnpm` on `PATH`.
 
