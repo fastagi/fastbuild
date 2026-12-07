@@ -6,6 +6,20 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 
 ## Unreleased
 
+### Changed
+
+- **`make dev` starts on a busy machine.** An unset port falls forward from its default to the next
+  free one and the chosen URLs are printed; a port set through `FASTBUILD_*_PORT` must still be
+  free. A database container that is already running keeps its port.
+- `make dev` runs `fastbuild work` next to the API with `SCHEDULER_ENABLED=true`, so queue jobs,
+  durable workflow runs, schedules, and webhook and notification deliveries are processed locally.
+  It also sets a local-only `AUTH_MFA_ENCRYPTION_KEY`, so TOTP enrollment works out of the box.
+
+### Fixed
+
+- `make dev` no longer fails with `corepack: command not found` on Node.js 25 and later, which ship
+  without Corepack; it uses the `pnpm` on `PATH`.
+
 ## v0.27.1 — 2026-12-07
 
 The v0.27.0 tag exists, but its release was not published: the dependency scan in the release

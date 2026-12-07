@@ -243,7 +243,8 @@ make dev
 ```
 
 `make dev` starts PostgreSQL, builds the API, applies migrations and seed data, grants the seeded
-admin the platform-operator role, and runs the API, the customer Web application, and the Admin
+admin the platform-operator role, and runs the API, the background worker (`fastbuild work`: queue,
+schedules, webhook and notification deliveries), the customer Web application, and the Admin
 Console with every optional starter enabled. Ctrl-C stops the processes; `make dev-down` stops the
 database and `make dev-reset` also deletes its data.
 
@@ -253,8 +254,11 @@ database and `make dev-reset` also deletes its data.
 | Admin Console | `http://127.0.0.1:4173` | `admin@example.com` / `secret` (operator) |
 | API | `http://127.0.0.1:8025` | `POST /v1/login` |
 
-Ports and the starter selection are environment variables, for example
-`FASTBUILD_API_PORT=18025 make dev`; run `tools/dev/dev.sh help` for the full list. The seeded accounts and
+The URLs above are the defaults. When a default port is taken, `make dev` uses the next free one and
+prints the URLs it chose. Ports and the starter selection are environment variables, for example
+`FASTBUILD_API_PORT=18025 make dev`; a port set this way must be free. Run `tools/dev/dev.sh help`
+for the full list. MFA is enabled with a local-only encryption key. Node.js 25 and later ship
+without Corepack; `make dev` then uses the `pnpm` on `PATH`. The seeded accounts and
 local secrets are for development only.
 
 With the stack running, `cd apps/admin && corepack pnpm e2e` drives the Admin Console against the API in
