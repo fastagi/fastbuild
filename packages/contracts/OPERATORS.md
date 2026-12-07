@@ -48,7 +48,8 @@ Unsafe operator requests are recorded by the audit middleware with the operator 
 
 | Operation | Method and path | Request | Success |
 |---|---|---|---|
-| Sign in | `POST /v1/operator/session` | `Origin`; `{ identifier, password }` | `200 { operator, csrf_token }`, sets the cookie |
+| Sign in | `POST /v1/operator/session` | `Origin`; `{ identifier, password }` | `200 { operator, csrf_token }`, sets the cookie; or `200 { mfa_required: true, challenge_token, challenge_expires_in, method }` and no cookie |
+| Complete sign-in | `POST /v1/operator/session/mfa` | `Origin`; `{ challenge_token, code }` | `200 { operator, csrf_token }`, sets the cookie |
 | Current operator | `GET /v1/operator/session` | Cookie | `200 { operator, csrf_token }` |
 | Sign out | `DELETE /v1/operator/session` | Cookie, `Origin`, `X-CSRF-Token` | `204`, expires the cookie |
 
@@ -62,6 +63,16 @@ sessions: a credential from the public `POST /v1/login` is rejected with `401 AU
 even when its account holds an operator grant.
 Unknown, wrong, and disabled accounts all return `AUTH.INVALID_CREDENTIALS`.
 
+An operator whose account has MFA enabled (see [`AUTHENTICATION.md`](AUTHENTICATION.md)) receives a
+challenge instead of a session, and no cookie is set. `POST /v1/operator/session/mfa` exchanges that
+challenge and a TOTP or one-time recovery code for the operator session. The challenge is single
+use, expires after `AUTH_MFA_CHALLENGE_TTL`, and is bound to operator sign-in: the public
+`POST /v1/auth/mfa/challenge/verify` rejects it, and a challenge from the public login is rejected
+here. The operator grant is checked again before the code is used. The endpoint shares the public
+login per-IP quota, and attempts against one challenge share the per-account login quota. Operators
+enroll and disable MFA on their account through the `/v1/auth/mfa/*` endpoints of the public
+session, not through an operator session.
+
 Sign-out without a cookie, or with an already revoked session, returns `204` and expires the cookie.
 
 ### Errors
@@ -72,7 +83,9 @@ Sign-out without a cookie, or with an already revoked session, returns `204` and
 | Field violation | 422 | `COMMON.VALIDATION_FAILED` |
 | Missing, unknown, expired, or revoked session, or one not issued by operator sign-in | 401 | `AUTH.UNAUTHORIZED` |
 | Wrong credentials, unknown or disabled account at sign-in | 401 | `AUTH.INVALID_CREDENTIALS` |
-| Session whose account was later disabled | 403 | `AUTH.ACCOUNT_DISABLED` |
+| Wrong or already used second-factor code | 401 | `AUTH.MFA_INVALID_CODE` |
+| Unknown, expired, or used challenge, or one not issued by operator sign-in | 401 | `AUTH.MFA_CHALLENGE_INVALID` |
+| Session whose account was later disabled, or account disabled before completing sign-in | 403 | `AUTH.ACCOUNT_DISABLED` |
 | Caller has no operator grant | 403 | `OPERATOR.FORBIDDEN` |
 | `Origin` missing on an unsafe method, or present on any method and not allowed by the operator starter | 403 | `OPERATOR.ORIGIN_REJECTED` |
 | `Origin` outside both `CORS_ALLOW_ORIGINS` and `OPERATOR_ALLOWED_ORIGINS` | 403 | none: the kernel CORS policy rejects it before routing |

@@ -18,11 +18,6 @@ import {
   type SignInResult,
 } from '@/features/operator-session/types';
 
-const mfaChallengeVerifyResultSchema = z.union([
-  operatorSessionSchema,
-  z.object({ user: z.unknown() }).passthrough(),
-]);
-
 export const operatorSessionService = {
   current(signal?: AbortSignal): Promise<OperatorSession> {
     return http.get('/v1/operator/session', {
@@ -33,15 +28,8 @@ export const operatorSessionService = {
   signIn(input: SignInInput): Promise<SignInResult> {
     return http.post('/v1/operator/session', input, { schema: signInResultSchema });
   },
-  async verifyMfaChallenge(input: MfaChallengeVerifyInput): Promise<OperatorSession> {
-    const result = await http.post('/v1/auth/mfa/challenge/verify', input, {
-      schema: mfaChallengeVerifyResultSchema,
-    });
-    const parsedOperator = operatorSessionSchema.safeParse(result);
-    if (parsedOperator.success) {
-      return parsedOperator.data;
-    }
-    return this.current();
+  verifyMfaChallenge(input: MfaChallengeVerifyInput): Promise<OperatorSession> {
+    return http.post('/v1/operator/session/mfa', input, { schema: operatorSessionSchema });
   },
   signOut(): Promise<void> {
     return http.delete('/v1/operator/session', { responseMode: 'json' });
@@ -73,3 +61,5 @@ export const operatorSessionService = {
 assertContract<Accepts<z.input<typeof operatorSessionSchema>, ContractData<'getOperatorSession', 200>>>();
 assertContract<Accepts<z.input<typeof signInResultSchema>, ContractData<'signInOperator', 200>>>();
 assertContract<Sends<SignInInput, ContractRequest<'signInOperator'>>>();
+assertContract<Accepts<z.input<typeof operatorSessionSchema>, ContractData<'completeOperatorSignIn', 200>>>();
+assertContract<Sends<MfaChallengeVerifyInput, ContractRequest<'completeOperatorSignIn'>>>();

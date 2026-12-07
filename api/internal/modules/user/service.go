@@ -319,15 +319,83 @@ func (s *service) NativeLogout(ctx context.Context, req *NativeLogoutRequest) er
 	return s.nativeSessions.RevokeNativeRefresh(ctx, req.RefreshToken, sessionRevocationLogout)
 }
 
-// SignIn verifies credentials, lets the caller authorize the verified user, then issues a session.
+// SignIn is the credential path for sign-in surfaces outside the user starter, such as operator
+// sign-in. Unknown, wrong, and disabled accounts share one failure and comparable hashing work so
+// responses do not reveal account state. authorize runs after verification and before any session
+// or challenge exists. An account with an enabled second factor receives a challenge bound to the
+// audience, never a session.
 func (s *service) SignIn(
 	ctx context.Context,
 	identifier string,
 	password string,
 	audience domain.SessionAudience,
 	authorize func(context.Context, *domain.User) error,
+) (*domain.SignInResult, error) {
+	flow, ok := mfaChallengeFlowForAudience(audience)
+	if !ok {
+		return nil, domain.ErrInvalidInput
+	}
+	user, err := s.verifySignInCredentials(ctx, identifier, password, authorize)
+	if err != nil {
+		return nil, err
+	}
+	if s.mfa != nil {
+		enabled, mfaErr := s.mfa.IsMFAEnabled(ctx, user.ID)
+		if mfaErr != nil {
+			return nil, mfaErr
+		}
+		if enabled {
+			token, expiresIn, challengeErr := s.mfa.CreateChallenge(ctx, user.ID, flow)
+			if challengeErr != nil {
+				return nil, challengeErr
+			}
+			return &domain.SignInResult{Challenge: &domain.SignInChallenge{
+				Token: token, ExpiresIn: expiresIn, Method: mfaMethodTOTP,
+			}}, nil
+		}
+	}
+	session, err := s.issueSession(ctx, user, audience)
+	if err != nil {
+		return nil, err
+	}
+	s.recordSuccessfulLogin(ctx, user)
+	return &domain.SignInResult{Session: session}, nil
+}
+
+// CompleteSignIn exchanges a challenge issued by SignIn for the same audience, plus a valid TOTP or
+// recovery code, for a session. authorize runs before the code is checked.
+func (s *service) CompleteSignIn(
+	ctx context.Context,
+	challengeToken string,
+	code string,
+	audience domain.SessionAudience,
+	authorize func(context.Context, *domain.User) error,
 ) (*domain.IssuedSession, error) {
-	user, issued, err := s.signIn(ctx, identifier, password, audience, authorize)
+	flow, ok := mfaChallengeFlowForAudience(audience)
+	if !ok {
+		return nil, domain.ErrInvalidInput
+	}
+	if s.mfa == nil || s.sessions == nil {
+		return nil, domain.ErrServiceUnavailable
+	}
+	user, err := s.mfa.CompleteChallenge(ctx, &MFAChallengeVerifyRequest{
+		ChallengeToken: challengeToken, Code: code,
+	}, flow, authorize)
+	if err != nil {
+		return nil, err
+	}
+	return s.issueSession(ctx, user, audience)
+}
+
+func (s *service) issueSession(
+	ctx context.Context,
+	user *domain.User,
+	audience domain.SessionAudience,
+) (*domain.IssuedSession, error) {
+	if s.sessions == nil {
+		return nil, domain.ErrServiceUnavailable
+	}
+	issued, err := s.sessions.Issue(ctx, user, audience)
 	if err != nil {
 		return nil, err
 	}
@@ -336,33 +404,6 @@ func (s *service) SignIn(
 		ExpiresAt:  time.Now().Add(time.Duration(issued.ExpiresIn) * time.Second),
 		User:       user,
 	}, nil
-}
-
-// signIn is the single credential path for public login and operator sign-in. Unknown, wrong, and
-// disabled accounts share one failure and comparable hashing work so responses do not reveal
-// account state. authorize runs after verification and before any session exists.
-func (s *service) signIn(
-	ctx context.Context,
-	identifier string,
-	password string,
-	audience domain.SessionAudience,
-	authorize func(context.Context, *domain.User) error,
-) (*domain.User, *IssuedAuthenticationSession, error) {
-	user, err := s.verifySignInCredentials(ctx, identifier, password, authorize)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	if s.sessions == nil {
-		return nil, nil, domain.ErrServiceUnavailable
-	}
-	issued, err := s.sessions.Issue(ctx, user, audience)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	s.recordSuccessfulLogin(ctx, user)
-	return user, issued, nil
 }
 
 func (s *service) verifySignInCredentials(

@@ -256,10 +256,12 @@ func (r *memoryMFARepo) ConsumeMFAChallenge(_ context.Context, id string, usedAt
 type stubMFASessionAuthority struct {
 	standardIssued int
 	nativeIssued   int
+	audiences      []domain.SessionAudience
 }
 
-func (s *stubMFASessionAuthority) Issue(_ context.Context, _ *domain.User, _ domain.SessionAudience) (*IssuedAuthenticationSession, error) {
+func (s *stubMFASessionAuthority) Issue(_ context.Context, _ *domain.User, audience domain.SessionAudience) (*IssuedAuthenticationSession, error) {
 	s.standardIssued++
+	s.audiences = append(s.audiences, audience)
 	return &IssuedAuthenticationSession{
 		AccessToken: "session-access-token",
 		TokenType:   "Bearer",
@@ -504,6 +506,100 @@ func TestMFALifecycleAndRecoveryCodeSingleUse(t *testing.T) {
 	assert.False(t, disabled.Enabled)
 	assert.Nil(t, mfaRepo.methods[u.ID])
 	assert.Empty(t, mfaRepo.recoveryCodes[u.ID])
+}
+
+// TestOperatorSignInRequiresTheSecondFactor covers the sign-in seam other surfaces use: an account
+// with TOTP enabled gets a challenge bound to the operator audience, and only CompleteSignIn with a
+// valid code and a passing authorize callback turns it into an operator session.
+func TestOperatorSignInRequiresTheSecondFactor(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
+
+	userRepo := newMockUserRepo()
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123!"), bcrypt.MinCost)
+	require.NoError(t, err)
+	u := &domain.User{ID: 7, Username: "ops", Email: "ops@example.com", Password: string(passwordHash), Status: 1}
+	userRepo.users[u.ID] = u
+
+	mfaRepo := newMemoryMFARepo()
+	sessions := &stubMFASessionAuthority{}
+	mfaSvc := NewMFAService(mfaRepo, userRepo, sessions, &config.Config{
+		Authentication: config.AuthenticationConfig{MFAEncryptionKey: "test-mfa-encryption-key-0123456789abcdef"},
+	})
+	mfaSvc.now = func() time.Time { return now }
+	enrolled, err := mfaSvc.EnrollTOTP(ctx, u.ID)
+	require.NoError(t, err)
+	enrollmentCode, err := totpCodeAt(enrolled.Secret, now)
+	require.NoError(t, err)
+	_, err = mfaSvc.VerifyTOTPEnrollment(ctx, u.ID, enrollmentCode)
+	require.NoError(t, err)
+
+	authSvc := NewService(userRepo, userRepo, sessions, nil, nil, nil)
+	authSvc.mfa = mfaSvc
+	allow := func(context.Context, *domain.User) error { return nil }
+	nextCode := func() string {
+		now = now.Add(30 * time.Second)
+		code, codeErr := totpCodeAt(enrolled.Secret, now)
+		require.NoError(t, codeErr)
+		return code
+	}
+
+	// The password alone yields a challenge and no session.
+	result, err := authSvc.SignIn(ctx, "ops", "Secret123!", domain.SessionAudienceOperator, allow)
+	require.NoError(t, err)
+	require.NotNil(t, result.Challenge)
+	assert.Nil(t, result.Session)
+	assert.Equal(t, mfaMethodTOTP, result.Challenge.Method)
+	assert.Positive(t, result.Challenge.ExpiresIn)
+	assert.Zero(t, sessions.standardIssued)
+	token := result.Challenge.Token
+
+	// A rejected caller gets no challenge either.
+	_, err = authSvc.SignIn(ctx, "ops", "Secret123!", domain.SessionAudienceOperator, func(context.Context, *domain.User) error {
+		return domain.ErrOperatorForbidden
+	})
+	require.ErrorIs(t, err, domain.ErrOperatorForbidden)
+	assert.Len(t, mfaRepo.challenges, 1)
+
+	// The public verify endpoint cannot turn an operator challenge into a user session, and the
+	// attempt neither consumes the challenge nor a code.
+	_, _, err = mfaSvc.VerifyChallenge(ctx, &MFAChallengeVerifyRequest{ChallengeToken: token, Code: nextCode()})
+	require.ErrorIs(t, err, domain.ErrMFAChallengeInvalid)
+	assert.Zero(t, sessions.standardIssued)
+
+	// A wrong code and a wrong audience both fail without a session.
+	_, err = authSvc.CompleteSignIn(ctx, token, "000000", domain.SessionAudienceOperator, allow)
+	require.ErrorIs(t, err, domain.ErrMFAInvalidCode)
+	_, err = authSvc.CompleteSignIn(ctx, token, nextCode(), domain.SessionAudienceUser, allow)
+	require.ErrorIs(t, err, domain.ErrMFAChallengeInvalid)
+
+	// An operator whose grant was revoked between the two steps is rejected before the code is used.
+	code := nextCode()
+	_, err = authSvc.CompleteSignIn(ctx, token, code, domain.SessionAudienceOperator, func(context.Context, *domain.User) error {
+		return domain.ErrOperatorForbidden
+	})
+	require.ErrorIs(t, err, domain.ErrOperatorForbidden)
+	assert.Zero(t, sessions.standardIssued)
+
+	// The same code still works for the authorized caller and issues an operator-audience session.
+	issued, err := authSvc.CompleteSignIn(ctx, token, code, domain.SessionAudienceOperator, allow)
+	require.NoError(t, err)
+	assert.Equal(t, "session-access-token", issued.Credential)
+	assert.Equal(t, u.ID, issued.User.ID)
+	assert.Equal(t, []domain.SessionAudience{domain.SessionAudienceOperator}, sessions.audiences)
+
+	// The challenge is single use.
+	_, err = authSvc.CompleteSignIn(ctx, token, nextCode(), domain.SessionAudienceOperator, allow)
+	require.ErrorIs(t, err, domain.ErrMFAChallengeInvalid)
+	assert.Equal(t, 1, sessions.standardIssued)
+
+	// A challenge from the public login cannot be completed as an operator.
+	login, err := authSvc.Login(ctx, &UserLoginRequest{Username: "ops", Password: "Secret123!"})
+	require.NoError(t, err)
+	require.True(t, login.MFARequired)
+	_, err = authSvc.CompleteSignIn(ctx, login.ChallengeToken, nextCode(), domain.SessionAudienceOperator, allow)
+	require.ErrorIs(t, err, domain.ErrMFAChallengeInvalid)
+	assert.Equal(t, 1, sessions.standardIssued)
 }
 
 func TestMFAFailClosedWithoutEncryptionKey(t *testing.T) {

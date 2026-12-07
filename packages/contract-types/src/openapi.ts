@@ -808,7 +808,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in a platform operator and set the operator session cookie
-         * @description Credentials are verified before the operator grant is checked, so a non-operator never receives a session. Shares the public login per-IP and per-account quotas. Only sessions issued here are accepted by the operator routes.
+         * @description Credentials are verified before the operator grant is checked, so a non-operator never receives a session. Shares the public login per-IP and per-account quotas. Only sessions issued here are accepted by the operator routes. An operator with MFA enabled receives a challenge and no cookie, and completes sign-in at `POST /v1/operator/session/mfa`.
          */
         post: operations["signInOperator"];
         /**
@@ -816,6 +816,26 @@ export interface paths {
          * @description Without a session cookie the call succeeds and only expires the cookie; `Origin` and `X-CSRF-Token` are checked only when a cookie is presented. An already expired or revoked session still signs out.
          */
         delete: operations["signOutOperator"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/operator/session/mfa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete operator sign-in with a TOTP or one-time recovery code
+         * @description Accepts only a challenge issued by `POST /v1/operator/session`; the public `POST /v1/auth/mfa/challenge/verify` rejects such a challenge. The operator grant is checked again before the code is used. Shares the public login per-IP quota, and attempts against one challenge share the per-account login quota.
+         */
+        post: operations["completeOperatorSignIn"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2259,6 +2279,12 @@ export interface components {
             identifier: string;
             password: string;
         };
+        OperatorSignInResponse: {
+            /** @constant */
+            code: 0;
+            data: components["schemas"]["OperatorSession"] | components["schemas"]["AuthenticationMFAChallenge"];
+            message: string;
+        };
         OperatorSystemResponse: {
             /** @constant */
             code: 0;
@@ -2902,6 +2928,24 @@ export interface components {
         };
         /** @description `ORGANIZATION.NOT_FOUND` for an unknown organization, `WEBHOOK.DELIVERY_NOT_FOUND` for a delivery outside the organization, or `COMMON.NOT_FOUND` when a constrained path ID is not all digits. */
         OperatorOrganizationNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /** @description `OPERATOR.ORIGIN_REJECTED` when `Origin` is missing or not allowed, `OPERATOR.FORBIDDEN` when the account no longer holds an operator grant, or `AUTH.ACCOUNT_DISABLED` when it was disabled after the password step. */
+        OperatorSecondFactorForbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /** @description `AUTH.MFA_INVALID_CODE` for a wrong or already used code, or `AUTH.MFA_CHALLENGE_INVALID` for an unknown, expired, or used challenge, or one not issued by operator sign-in. */
+        OperatorSecondFactorRejected: {
             headers: {
                 [name: string]: unknown;
             };
@@ -4753,17 +4797,17 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The operator and the session-bound CSRF token; the session credential is only in the cookie. */
+            /** @description The operator and the session-bound CSRF token, with the session credential only in the cookie; or, for an operator with MFA enabled, a challenge and no cookie. */
             200: {
                 headers: {
                     /** @description Operator responses are never cached. */
                     "Cache-Control"?: "private, no-store";
-                    /** @description HttpOnly, SameSite=Strict, Path=/ operator session cookie with Max-Age set to the session lifetime; Secure in production or when every allowed origin is https. */
+                    /** @description HttpOnly, SameSite=Strict, Path=/ operator session cookie with Max-Age set to the session lifetime; Secure in production or when every allowed origin is https. Absent when the response is an MFA challenge. */
                     "Set-Cookie"?: string;
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OperatorSessionResponse"];
+                    "application/json": components["schemas"]["OperatorSignInResponse"];
                 };
             };
             400: components["responses"]["InvalidInput"];
@@ -4801,6 +4845,44 @@ export interface operations {
                 content?: never;
             };
             403: components["responses"]["OperatorSignOutRejected"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    completeOperatorSignIn: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Must exactly equal one of `OPERATOR_ALLOWED_ORIGINS`; otherwise 403 OPERATOR.ORIGIN_REJECTED. */
+                Origin: components["parameters"]["OperatorOrigin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthenticationMFAChallengeVerifyRequest"];
+            };
+        };
+        responses: {
+            /** @description The operator and the session-bound CSRF token; the session credential is only in the cookie. */
+            200: {
+                headers: {
+                    /** @description Operator responses are never cached. */
+                    "Cache-Control"?: "private, no-store";
+                    /** @description HttpOnly, SameSite=Strict, Path=/ operator session cookie with Max-Age set to the session lifetime; Secure in production or when every allowed origin is https. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorSessionResponse"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["OperatorSecondFactorRejected"];
+            403: components["responses"]["OperatorSecondFactorForbidden"];
+            413: components["responses"]["RequestTooLarge"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };

@@ -82,6 +82,19 @@ type signInRequest struct {
 	Password   string `json:"password" binding:"required,max=128"`
 }
 
+type completeSignInRequest struct {
+	ChallengeToken string `json:"challenge_token" binding:"required,max=128"`
+	Code           string `json:"code" binding:"required,min=6,max=32"`
+}
+
+// challengeResponse matches the public login challenge so clients share one second-factor step.
+type challengeResponse struct {
+	MFARequired        bool   `json:"mfa_required"`
+	ChallengeToken     string `json:"challenge_token"`
+	ChallengeExpiresIn int64  `json:"challenge_expires_in"`
+	Method             string `json:"method"`
+}
+
 type operatorResponse struct {
 	ID       uint   `json:"id"`
 	Username string `json:"username"`
@@ -107,6 +120,7 @@ func newSessionResponse(account *domain.User, credential string) sessionResponse
 }
 
 // SignIn verifies credentials for a current operator and stores the session in an HttpOnly cookie.
+// An operator with an enabled second factor receives a challenge and no cookie.
 func (h *Handler) SignIn(c *gin.Context) {
 	c.Header("Cache-Control", "private, no-store")
 	if !h.session.originAllowed(c) {
@@ -117,11 +131,47 @@ func (h *Handler) SignIn(c *gin.Context) {
 	if !handler.BindJSON(c, &req) {
 		return
 	}
-	issued, err := h.service.SignIn(c.Request.Context(), req.Identifier, req.Password)
+	result, err := h.service.SignIn(c.Request.Context(), req.Identifier, req.Password)
 	if err != nil {
 		writeError(c, "Operator sign-in failed", err)
 		return
 	}
+	if challenge := result.Challenge; challenge != nil {
+		response.Success(c, challengeResponse{
+			MFARequired:        true,
+			ChallengeToken:     challenge.Token,
+			ChallengeExpiresIn: challenge.ExpiresIn,
+			Method:             challenge.Method,
+		})
+		return
+	}
+	h.storeSession(c, result.Session)
+}
+
+// CompleteSignIn exchanges an operator sign-in challenge and a TOTP or recovery code for the session
+// cookie. Only a challenge issued by operator sign-in is accepted.
+func (h *Handler) CompleteSignIn(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	if !h.session.originAllowed(c) {
+		response.AbortWithCode(c, http.StatusForbidden, domain.CodeOperatorOriginRejected, "Origin is not allowed")
+		return
+	}
+	var req completeSignInRequest
+	if !handler.BindJSON(c, &req) {
+		return
+	}
+	if !h.guard.AllowLoginSubject(c, req.ChallengeToken) {
+		return
+	}
+	issued, err := h.service.CompleteSignIn(c.Request.Context(), req.ChallengeToken, req.Code)
+	if err != nil {
+		writeError(c, "Operator second-factor sign-in failed", err)
+		return
+	}
+	h.storeSession(c, issued)
+}
+
+func (h *Handler) storeSession(c *gin.Context, issued *domain.IssuedSession) {
 	h.session.store(c, issued.Credential, issued.ExpiresAt)
 	c.Set("userID", issued.User.ID)
 	response.Success(c, newSessionResponse(issued.User, issued.Credential))
@@ -211,6 +261,10 @@ func writeError(c *gin.Context, message string, err error) {
 	switch {
 	case errors.Is(err, domain.ErrInvalidCredentials):
 		response.AbortWithCode(c, http.StatusUnauthorized, domain.CodeInvalidCredentials, "Invalid credentials")
+	case errors.Is(err, domain.ErrMFAInvalidCode):
+		response.AbortWithCode(c, http.StatusUnauthorized, domain.CodeMFAInvalidCode, "Invalid verification code")
+	case errors.Is(err, domain.ErrMFAChallengeInvalid):
+		response.AbortWithCode(c, http.StatusUnauthorized, domain.CodeMFAChallengeInvalid, "Challenge is invalid or expired")
 	case errors.Is(err, domain.ErrSignInThrottled):
 		response.AbortWithCode(c, http.StatusTooManyRequests, response.ErrorCodeRateLimited, "Too many requests")
 	case errors.Is(err, domain.ErrAuthenticationRequired):

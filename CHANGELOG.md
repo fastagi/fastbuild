@@ -21,6 +21,12 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 - **Native-client token pairs (API).** `POST /v1/auth/native/login`, `/refresh`, and `/logout`
   issue a short access token (`AUTH_NATIVE_ACCESS_TTL`, default `15m`) and a rotating refresh token
   stored only as a hash.
+- **Operator sign-in second factor (API, Admin Console).** For an operator with TOTP enabled,
+  `POST /v1/operator/session` returns the MFA challenge and sets no cookie;
+  `POST /v1/operator/session/mfa` exchanges the challenge and a TOTP or recovery code for the
+  operator session, after checking the operator grant again. An operator challenge is rejected by
+  the public `POST /v1/auth/mfa/challenge/verify`, and a public challenge is rejected here. See
+  `packages/contracts/OPERATORS.md`.
 - Error codes `AUTH.MFA_INVALID_CODE`, `AUTH.MFA_CHALLENGE_INVALID`, `AUTH.MFA_ALREADY_ENABLED`,
   `AUTH.MFA_NOT_ENABLED`, `AUTH.SSO_PROVIDER_NOT_FOUND`, `AUTH.SSO_STATE_INVALID`, and
   `AUTH.SSO_EXCHANGE_FAILED`.
@@ -168,9 +174,9 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 
 ### Known limitations
 
-- Operator sign-in (`POST /v1/operator/session`) does not ask for a second factor: an operator with
-  TOTP enabled reaches the Admin Console with a password alone. The Admin Console MFA step and
-  card call user-session endpoints and are not reachable through the operator cookie session.
+- The Admin Console MFA card in preferences calls the user-session `/v1/auth/mfa/*` endpoints,
+  which the operator cookie session cannot reach, so it shows its fallback. Operators enable or
+  disable TOTP on their account from the Web app.
 - Web has no page that receives the identity provider's redirect, so OIDC sign-in cannot complete
   from the Web UI. The API endpoints and the Web route handlers are in place.
 - Expired `mfa_challenges` and `sso_oidc_states` rows are not pruned.

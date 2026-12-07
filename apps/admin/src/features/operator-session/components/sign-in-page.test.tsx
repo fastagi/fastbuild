@@ -177,6 +177,6 @@ describe('SignInPage', () => {
     );
     expect(csrf.get()).toBe('csrf-token-mfa-9876543210');
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(String(fetchMock.mock.calls[1]?.[0])).toContain('/v1/auth/mfa/challenge/verify');
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain('/v1/operator/session/mfa');
   });
 });

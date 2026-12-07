@@ -643,9 +643,11 @@ func TestServiceSignInAuthorizesBeforeIssuingSession(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, 1, sessions.issued)
-	assert.Equal(t, "issued-credential", issued.Credential)
+	require.NotNil(t, issued.Session)
+	assert.Nil(t, issued.Challenge)
+	assert.Equal(t, "issued-credential", issued.Session.Credential)
 	assert.Equal(t, uint(7), authorized.ID)
-	assert.True(t, issued.ExpiresAt.After(time.Now()))
+	assert.True(t, issued.Session.ExpiresAt.After(time.Now()))
 
 	_, err = svc.SignIn(context.Background(), "ops", "wrong-password", domain.SessionAudienceOperator, func(context.Context, *domain.User) error {
 		t.Fatal("authorize must not run for invalid credentials")

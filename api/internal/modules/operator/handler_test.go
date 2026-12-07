@@ -76,6 +76,39 @@ func (f *fakeUsers) FindByEmail(context.Context, string) (*domain.User, error) {
 type fakeSignIn struct {
 	users  map[string]*domain.User
 	issued int
+	// secondFactor lists the identifiers whose account has a second factor enabled.
+	secondFactor map[string]bool
+	challenges   map[string]*domain.User
+}
+
+const (
+	testChallengeToken = "operator-challenge-token"
+	testSecondFactor   = "123456"
+)
+
+func (f *fakeSignIn) CompleteSignIn(
+	ctx context.Context,
+	challengeToken string,
+	code string,
+	audience domain.SessionAudience,
+	authorize func(context.Context, *domain.User) error,
+) (*domain.IssuedSession, error) {
+	if audience != domain.SessionAudienceOperator {
+		return nil, domain.ErrInvalidInput
+	}
+	user, ok := f.challenges[challengeToken]
+	if !ok {
+		return nil, domain.ErrMFAChallengeInvalid
+	}
+	if err := authorize(ctx, user); err != nil {
+		return nil, err
+	}
+	if code != testSecondFactor {
+		return nil, domain.ErrMFAInvalidCode
+	}
+	delete(f.challenges, challengeToken)
+	f.issued++
+	return &domain.IssuedSession{Credential: testCredential, ExpiresAt: time.Now().Add(time.Hour), User: user}, nil
 }
 
 func (f *fakeSignIn) SignIn(
@@ -84,7 +117,7 @@ func (f *fakeSignIn) SignIn(
 	password string,
 	audience domain.SessionAudience,
 	authorize func(context.Context, *domain.User) error,
-) (*domain.IssuedSession, error) {
+) (*domain.SignInResult, error) {
 	if audience != domain.SessionAudienceOperator {
 		return nil, domain.ErrInvalidInput
 	}
@@ -95,8 +128,19 @@ func (f *fakeSignIn) SignIn(
 	if err := authorize(ctx, user); err != nil {
 		return nil, err
 	}
+	if f.secondFactor[identifier] {
+		if f.challenges == nil {
+			f.challenges = map[string]*domain.User{}
+		}
+		f.challenges[testChallengeToken] = user
+		return &domain.SignInResult{Challenge: &domain.SignInChallenge{
+			Token: testChallengeToken, ExpiresIn: 300, Method: "totp",
+		}}, nil
+	}
 	f.issued++
-	return &domain.IssuedSession{Credential: testCredential, ExpiresAt: time.Now().Add(time.Hour), User: user}, nil
+	return &domain.SignInResult{Session: &domain.IssuedSession{
+		Credential: testCredential, ExpiresAt: time.Now().Add(time.Hour), User: user,
+	}}, nil
 }
 
 type fakeAuthenticator struct {
@@ -155,6 +199,7 @@ func newFixture(t *testing.T) *fixture {
 	f.engine = gin.New()
 	api := f.engine.Group("/v1")
 	api.POST("/operator/session", f.handler.SignIn)
+	api.POST("/operator/session/mfa", f.handler.CompleteSignIn)
 	api.DELETE("/operator/session", f.handler.SignOut)
 	protected := api.Group("/operator", f.handler.requireOperator)
 	protected.GET("/session", f.handler.Current)
@@ -238,6 +283,84 @@ func TestSignInRejectsNonOperatorBeforeIssuingSession(t *testing.T) {
 	assert.Equal(t, domain.CodeOperatorForbidden, errorCode(t, recorder))
 	assert.Zero(t, f.signIn.issued, "no session may exist for a non-operator")
 	assert.Empty(t, recorder.Result().Cookies())
+}
+
+func TestSignInWithSecondFactorIssuesNoSessionUntilTheCodeIsVerified(t *testing.T) {
+	f := newFixture(t)
+	f.signIn.secondFactor = map[string]bool{"ops": true}
+
+	recorder := f.do(t, call{method: http.MethodPost, path: "/v1/operator/session", origin: testOrigin,
+		body: `{"identifier":"ops","password":"secret"}`})
+
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	assert.Empty(t, recorder.Result().Cookies(), "a password alone must not create an operator session")
+	assert.Zero(t, f.signIn.issued)
+	assert.Equal(t, "private, no-store", recorder.Header().Get("Cache-Control"))
+	var challenge struct {
+		Data struct {
+			MFARequired        bool   `json:"mfa_required"`
+			ChallengeToken     string `json:"challenge_token"`
+			ChallengeExpiresIn int64  `json:"challenge_expires_in"`
+			Method             string `json:"method"`
+			CSRFToken          string `json:"csrf_token"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &challenge))
+	assert.True(t, challenge.Data.MFARequired)
+	assert.Equal(t, testChallengeToken, challenge.Data.ChallengeToken)
+	assert.EqualValues(t, 300, challenge.Data.ChallengeExpiresIn)
+	assert.Equal(t, "totp", challenge.Data.Method)
+	assert.Empty(t, challenge.Data.CSRFToken)
+
+	failures := []struct {
+		name     string
+		origin   string
+		body     string
+		wantCode int
+		wantErr  string
+	}{
+		{name: "foreign origin", origin: "https://evil.example.test",
+			body:     `{"challenge_token":"operator-challenge-token","code":"123456"}`,
+			wantCode: http.StatusForbidden, wantErr: domain.CodeOperatorOriginRejected},
+		{name: "wrong code", origin: testOrigin, body: `{"challenge_token":"operator-challenge-token","code":"654321"}`,
+			wantCode: http.StatusUnauthorized, wantErr: domain.CodeMFAInvalidCode},
+		{name: "unknown challenge", origin: testOrigin, body: `{"challenge_token":"another-token","code":"123456"}`,
+			wantCode: http.StatusUnauthorized, wantErr: domain.CodeMFAChallengeInvalid},
+	}
+	for _, failure := range failures {
+		rejected := f.do(t, call{method: http.MethodPost, path: "/v1/operator/session/mfa", origin: failure.origin, body: failure.body})
+		assert.Equal(t, failure.wantCode, rejected.Code, failure.name)
+		assert.Equal(t, failure.wantErr, errorCode(t, rejected), failure.name)
+		assert.Empty(t, rejected.Result().Cookies(), failure.name)
+	}
+	assert.Zero(t, f.signIn.issued)
+
+	completed := f.do(t, call{method: http.MethodPost, path: "/v1/operator/session/mfa", origin: testOrigin,
+		body: `{"challenge_token":"operator-challenge-token","code":"123456"}`})
+	require.Equal(t, http.StatusOK, completed.Code, completed.Body.String())
+	cookies := completed.Result().Cookies()
+	require.Len(t, cookies, 1)
+	assert.Equal(t, testCredential, cookies[0].Value)
+	assert.True(t, cookies[0].HttpOnly)
+	assert.Contains(t, completed.Body.String(), csrfToken(testCredential))
+	assert.NotContains(t, completed.Body.String(), testCredential)
+	assert.Equal(t, 1, f.signIn.issued)
+}
+
+func TestCompleteSignInRejectsAnOperatorRevokedAfterThePasswordStep(t *testing.T) {
+	f := newFixture(t)
+	f.signIn.secondFactor = map[string]bool{"ops": true}
+	require.Equal(t, http.StatusOK, f.do(t, call{method: http.MethodPost, path: "/v1/operator/session", origin: testOrigin,
+		body: `{"identifier":"ops","password":"secret"}`}).Code)
+	delete(f.grants.operators, 1)
+
+	recorder := f.do(t, call{method: http.MethodPost, path: "/v1/operator/session/mfa", origin: testOrigin,
+		body: `{"challenge_token":"operator-challenge-token","code":"123456"}`})
+
+	assert.Equal(t, http.StatusForbidden, recorder.Code)
+	assert.Equal(t, domain.CodeOperatorForbidden, errorCode(t, recorder))
+	assert.Empty(t, recorder.Result().Cookies())
+	assert.Zero(t, f.signIn.issued)
 }
 
 func TestSignInFailureCases(t *testing.T) {

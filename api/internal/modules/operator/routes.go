@@ -10,6 +10,12 @@ func (h *Handler) RegisterRoutes(r *router.Router) {
 			signIn.Middleware(limit)
 		}
 	}
+	completeSignIn := r.POST("/operator/session/mfa", h.CompleteSignIn).Name("operator.session.mfa")
+	if h.guard != nil {
+		if limit := h.guard.LoginIPMiddleware(); limit != nil {
+			completeSignIn.Middleware(limit)
+		}
+	}
 	r.DELETE("/operator/session", h.SignOut).Name("operator.session.destroy")
 
 	r.Group("/operator", func(operator *router.Router) {

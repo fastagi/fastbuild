@@ -55,14 +55,33 @@ func NewService(
 }
 
 // SignIn verifies credentials and issues a session only for a current operator. A verified
-// non-operator is rejected before any session exists.
-func (s *service) SignIn(ctx context.Context, identifier, password string) (*domain.IssuedSession, error) {
+// non-operator is rejected before any session exists. An operator with an enabled second factor
+// receives a challenge instead of a session and finishes with CompleteSignIn.
+func (s *service) SignIn(ctx context.Context, identifier, password string) (*domain.SignInResult, error) {
 	if s.signIn == nil {
 		return nil, domain.ErrServiceUnavailable
 	}
-	return s.signIn.SignIn(ctx, identifier, password, domain.SessionAudienceOperator, func(ctx context.Context, user *domain.User) error {
-		return s.requireOperator(ctx, user.ID)
-	})
+	result, err := s.signIn.SignIn(ctx, identifier, password, domain.SessionAudienceOperator, s.authorizeOperator)
+	if err != nil {
+		return nil, err
+	}
+	if result == nil || (result.Session == nil) == (result.Challenge == nil) {
+		return nil, domain.ErrServiceUnavailable
+	}
+	return result, nil
+}
+
+// CompleteSignIn exchanges an operator sign-in challenge and a valid code for an operator session.
+// The grant is checked again, so an operator revoked between the two steps receives no session.
+func (s *service) CompleteSignIn(ctx context.Context, challengeToken, code string) (*domain.IssuedSession, error) {
+	if s.signIn == nil {
+		return nil, domain.ErrServiceUnavailable
+	}
+	return s.signIn.CompleteSignIn(ctx, challengeToken, code, domain.SessionAudienceOperator, s.authorizeOperator)
+}
+
+func (s *service) authorizeOperator(ctx context.Context, user *domain.User) error {
+	return s.requireOperator(ctx, user.ID)
 }
 
 // Authenticate resolves a session credential to a current operator account.
