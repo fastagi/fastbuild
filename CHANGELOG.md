@@ -6,6 +6,13 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 
 ## Unreleased
 
+### Changed
+
+- The Web home page describes what the scaffold ships: the five apps and the shared contract, the
+  starters by group, the PostgreSQL-backed runtime, and the agent tooling. The technology list that
+  still named Radix UI is gone. A fork that kept the default home page copy gets the new `site`
+  messages; a fork that replaced the page is unaffected.
+
 ## v0.27.0 — 2026-12-06
 
 ### Added

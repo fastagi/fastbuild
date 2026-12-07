@@ -1,211 +1,407 @@
 import Link from 'next/link';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { getT } from '@/i18n/server';
-import { 
-  ArrowRight, 
-  Shield, 
-  Globe, 
-  Terminal, 
-  Sparkles, 
-  Palette,
-  Atom,
-  Database,
-  ShieldCheck
+import type { LucideIcon } from 'lucide-react';
+import {
+  ArrowRight,
+  Bell,
+  Building2,
+  FileCode2,
+  FolderTree,
+  HardDrive,
+  KeyRound,
+  ListChecks,
+  MonitorCog,
+  Route,
+  ShieldCheck,
+  UserRound,
+  Wand2,
 } from 'lucide-react';
 
-/**
- * FastBuild Homepage
- * Unified design language with Auth and Console sections
- */
+import { Button } from '@/components/ui/button';
+import { getT } from '@/i18n/server';
+import { cn } from '@/utils';
+
+const REPOSITORY_URL = 'https://github.com/fastagi/fastbuild';
+const CONTRACT_PATH = 'packages/contracts/openapi.yaml';
+
+/** Identifiers, commands, and paths are code, so they stay out of the translated messages. */
+const terminalSteps = [
+  { key: 'init', command: 'make init-project NAME="Acme" SLUG=acme' },
+  { key: 'module', command: 'fastbuild make:module invoices --scope=organization' },
+  { key: 'sync', command: 'make sync' },
+  { key: 'verify', command: 'make verify-changed' },
+  { key: 'dev', command: 'make dev' },
+] as const;
+
+const surfaces = [
+  { key: 'api', path: 'api/', stack: 'Go · Gin · Wire · GORM' },
+  { key: 'web', path: 'apps/web/', stack: 'Next.js 16 · React 19' },
+  { key: 'admin', path: 'apps/admin/', stack: 'Vite 8 · TanStack Router' },
+  { key: 'desktop', path: 'apps/desktop/', stack: 'Electron · React 19' },
+  { key: 'mobile', path: 'apps/mobile/', stack: 'Expo · React Native' },
+] as const;
+
+const starterGroups: ReadonlyArray<{
+  key: 'accounts' | 'access' | 'tenancy' | 'operator' | 'delivery' | 'platform';
+  icon: LucideIcon;
+  starters: readonly string[];
+  optional: boolean;
+}> = [
+  { key: 'accounts', icon: UserRound, starters: ['user'], optional: false },
+  { key: 'access', icon: KeyRound, starters: ['apikey', 'audit'], optional: false },
+  { key: 'tenancy', icon: Building2, starters: ['organization', 'permission'], optional: true },
+  { key: 'operator', icon: MonitorCog, starters: ['operator'], optional: true },
+  { key: 'delivery', icon: Bell, starters: ['notification', 'webhook'], optional: true },
+  { key: 'platform', icon: HardDrive, starters: ['asset', 'setting', 'usage'], optional: true },
+];
+
+const runtimeItems = [
+  { key: 'workflows', command: 'workflow_runs' },
+  { key: 'afterCommit', command: 'database.RunInTransaction' },
+  { key: 'worker', command: 'fastbuild work' },
+  { key: 'startup', command: 'fastbuild doctor' },
+] as const;
+
+const agentItems = [
+  { key: 'routing', icon: Route },
+  { key: 'generators', icon: Wand2 },
+  { key: 'context', icon: FileCode2 },
+  { key: 'guards', icon: ListChecks },
+] as const;
+
+const agentTree = [
+  { depth: 0, name: 'AGENTS.md' },
+  { depth: 0, name: 'CONTEXT.md' },
+  { depth: 0, name: '.agents/skills/' },
+  { depth: 1, name: 'core/' },
+  { depth: 1, name: 'org/' },
+  { depth: 1, name: 'domain/' },
+  { depth: 0, name: 'api/AGENTS.md' },
+  { depth: 0, name: 'apps/web/AGENTS.md' },
+  { depth: 0, name: 'apps/admin/AGENTS.md' },
+  { depth: 0, name: CONTRACT_PATH },
+  { depth: 0, name: 'tools/guards/' },
+] as const;
+
+function SectionHeading({
+  eyebrow,
+  title,
+  description,
+  id,
+}: {
+  eyebrow: string;
+  title: string;
+  description: string;
+  id: string;
+}) {
+  return (
+    <div className="max-w-2xl">
+      <p className="font-mono text-xs uppercase tracking-[0.18em] text-text-subtle">{eyebrow}</p>
+      <h2 id={id} className="mt-3 text-3xl font-semibold tracking-tight text-balance md:text-4xl">
+        {title}
+      </h2>
+      <p className="mt-4 text-base leading-relaxed text-text-muted text-pretty md:text-lg">
+        {description}
+      </p>
+    </div>
+  );
+}
+
+/** Public home page: what the scaffold contains, grounded in what the repository ships. */
 export default async function HomePage() {
   const t = await getT('site');
-  const featuresData = [
-    {
-      title: t('features.authentication.title'),
-      description: t('features.authentication.description'),
-      icon: Shield,
-    },
-    {
-      title: t('features.console.title'),
-      description: t('features.console.description'),
-      icon: Terminal,
-    },
-    {
-      title: t('features.i18n.title'),
-      description: t('features.i18n.description'),
-      icon: Globe,
-    },
-    {
-      title: t('features.ui.title'),
-      description: t('features.ui.description'),
-      icon: Palette,
-    },
+
+  const facts = [
+    { value: '5', label: t('hero.facts.surfaces') },
+    { value: '11', label: t('hero.facts.starters') },
+    { value: '4', label: t('hero.facts.database') },
   ];
 
   return (
     <div className="flex flex-col">
-      {/* Hero Section - with glow effects like Auth */}
-      <section className="relative overflow-hidden bg-bg-canvas">
-        {/* Animated Background Elements */}
-        <div className="absolute inset-0 pointer-events-none">
-          {/* Large gradient orbs */}
-          <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] rounded-full bg-primary/15 blur-3xl" />
-          <div className="absolute bottom-[-30%] right-[-15%] w-[60%] h-[60%] rounded-full bg-primary-deeper/10 blur-3xl" />
-          <div className="absolute top-[30%] right-[20%] w-[30%] h-[30%] rounded-full bg-primary/5 blur-2xl" />
-          
-          {/* Decorative circles */}
-          <div className="absolute top-[15%] right-[25%] w-32 h-32 rounded-full border border-primary/10" />
-          <div className="absolute top-[18%] right-[27%] w-24 h-24 rounded-full border border-primary/5" />
-          <div className="absolute bottom-[20%] left-[8%] w-40 h-40 rounded-full border border-primary/10" />
-          
-          {/* Grid Pattern */}
-          <div 
-            className="absolute inset-0 opacity-[0.02]"
-            style={{
-              backgroundImage: `linear-gradient(var(--primary) 1px, transparent 1px), linear-gradient(90deg, var(--primary) 1px, transparent 1px)`,
-              backgroundSize: '60px 60px',
-            }}
-          />
-        </div>
-
-        <div className="container relative py-20 md:py-28 lg:py-36">
-          <div className="mx-auto max-w-4xl text-center">
-            {/* Badge */}
-            <Badge variant="secondary" className="mb-6 px-4 py-1.5 text-sm font-medium">
-              <Sparkles className="mr-1.5 h-3.5 w-3.5" />
+      {/* Hero */}
+      <section aria-labelledby="hero-title" className="relative overflow-hidden border-b border-border">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-[0.05] [mask-image:radial-gradient(ellipse_at_top,black,transparent_70%)]"
+          style={{
+            backgroundImage:
+              'linear-gradient(var(--foreground) 1px, transparent 1px), linear-gradient(90deg, var(--foreground) 1px, transparent 1px)',
+            backgroundSize: '48px 48px',
+          }}
+        />
+        <div className="container relative grid gap-12 py-16 md:py-24 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:items-center lg:gap-16 lg:py-28">
+          <div>
+            <p className="font-mono text-xs uppercase tracking-[0.18em] text-text-subtle">
               {t('hero.eyebrow')}
-            </Badge>
-
-            {/* Title */}
-            <h1 className="text-4xl font-bold tracking-tight md:text-5xl lg:text-6xl">
-              {t('hero.titlePrefix')}{' '}
-              <span className="bg-linear-to-r from-primary to-primary-deeper bg-clip-text text-transparent">
-                {t('hero.titleAccent')}
-              </span>
+            </p>
+            <h1
+              id="hero-title"
+              className="mt-5 text-4xl font-semibold leading-[1.08] tracking-tight text-balance md:text-5xl lg:text-6xl"
+            >
+              {t('hero.titlePrefix')}
+              <span className="block text-text-muted">{t('hero.titleAccent')}</span>
             </h1>
-
-            {/* Description */}
-            <p className="mt-6 text-lg text-text-muted md:text-xl max-w-2xl mx-auto">
+            <p className="mt-6 max-w-xl text-base leading-relaxed text-text-muted text-pretty md:text-lg">
               {t('hero.description')}
             </p>
-
-            {/* CTA Buttons */}
-            <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
-              <Button asChild size="lg" className="h-12 px-8 gap-2 shadow-button-primary">
+            <div className="mt-9 flex flex-wrap items-center gap-3">
+              <Button asChild size="lg" className="h-12 gap-2 px-7">
                 <Link href="/register">
                   {t('hero.primaryAction')}
-                  <ArrowRight className="h-4 w-4" />
+                  <ArrowRight aria-hidden="true" className="h-4 w-4" />
                 </Link>
               </Button>
-              <Button asChild variant="outline" size="lg" className="h-12 px-8">
-                <Link href="/console">{t('hero.secondaryAction')}</Link>
+              <Button asChild variant="outline" size="lg" className="h-12 px-7">
+                <a href={REPOSITORY_URL} target="_blank" rel="noopener noreferrer">
+                  {t('cta.githubAction')}
+                </a>
               </Button>
+            </div>
+            <dl className="mt-12 grid max-w-xl grid-cols-3 gap-6 border-t border-border pt-6">
+              {facts.map((fact) => (
+                <div key={fact.label} className="flex flex-col-reverse gap-1">
+                  <dt className="text-xs leading-snug text-text-muted md:text-sm">{fact.label}</dt>
+                  <dd className="font-mono text-3xl font-semibold tabular-nums tracking-tight">
+                    {fact.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+
+          <figure className="min-w-0 overflow-hidden rounded-xl border border-border bg-brand-panel text-brand-panel-foreground shadow-premium">
+            <figcaption className="flex items-center gap-2 border-b border-brand-panel-foreground/15 px-4 py-3">
+              <span aria-hidden="true" className="flex gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-brand-panel-foreground/25" />
+                <span className="h-2.5 w-2.5 rounded-full bg-brand-panel-foreground/25" />
+                <span className="h-2.5 w-2.5 rounded-full bg-brand-panel-foreground/25" />
+              </span>
+              <span className="ml-2 truncate text-xs text-brand-panel-foreground/70">
+                {t('terminal.label')}
+              </span>
+            </figcaption>
+            <ol className="space-y-4 overflow-x-auto p-5 font-mono text-[0.8125rem] leading-relaxed">
+              {terminalSteps.map((step) => (
+                <li key={step.key}>
+                  <p className="whitespace-nowrap">
+                    <span aria-hidden="true" className="mr-2 select-none text-brand-panel-foreground/50">
+                      $
+                    </span>
+                    {step.command}
+                  </p>
+                  <p className="mt-0.5 whitespace-nowrap text-brand-panel-foreground/60">
+                    <span aria-hidden="true" className="mr-2 select-none">
+                      #
+                    </span>
+                    {t(`terminal.${step.key}`)}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          </figure>
+        </div>
+      </section>
+
+      {/* Architecture */}
+      <section aria-labelledby="surfaces-title" className="border-b border-border py-20 md:py-28">
+        <div className="container">
+          <SectionHeading
+            id="surfaces-title"
+            eyebrow={t('surfaces.eyebrow')}
+            title={t('surfaces.title')}
+            description={t('surfaces.description')}
+          />
+
+          <div className="mt-12 overflow-hidden rounded-xl border border-border bg-bg-surface">
+            <ul className="grid sm:grid-cols-2 lg:grid-cols-5">
+              {surfaces.map((surface) => (
+                <li
+                  key={surface.key}
+                  className={cn(
+                    'flex flex-col gap-3 border-b border-border p-6 last:border-b-0',
+                    'sm:max-lg:odd:border-r sm:max-lg:last:col-span-2 sm:max-lg:last:border-r-0',
+                    'lg:border-b-0 lg:border-r lg:last:border-r-0',
+                  )}
+                >
+                  <p className="font-mono text-xs text-text-subtle">{surface.path}</p>
+                  <h3 className="text-lg font-semibold tracking-tight">
+                    {t(`surfaces.${surface.key}.name`)}
+                  </h3>
+                  <p className="text-sm leading-relaxed text-text-muted">
+                    {t(`surfaces.${surface.key}.role`)}
+                  </p>
+                  <p className="mt-auto pt-2 font-mono text-xs text-text-subtle">{surface.stack}</p>
+                </li>
+              ))}
+            </ul>
+            <div className="flex flex-col gap-1 border-t border-border bg-bg-subtle px-6 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+              <p className="flex items-center gap-2 text-sm text-text-muted">
+                <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0" />
+                {t('surfaces.contract')}
+              </p>
+              <code className="font-mono text-xs text-text-main sm:text-sm">{CONTRACT_PATH}</code>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Features Section */}
-      <section className="py-20 md:py-28 bg-bg-subtle/30">
+      {/* Starters */}
+      <section aria-labelledby="features-title" className="border-b border-border bg-bg-subtle/40 py-20 md:py-28">
         <div className="container">
-          <div className="text-center mb-12">
-            <h2 className="text-3xl font-bold tracking-tight md:text-4xl">
-              {t('features.title')}
-            </h2>
-            <p className="mt-4 text-text-muted max-w-2xl mx-auto">
-              {t('features.description')}
-            </p>
-          </div>
+          <SectionHeading
+            id="features-title"
+            eyebrow={t('features.eyebrow')}
+            title={t('features.title')}
+            description={t('features.description')}
+          />
 
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-            {featuresData.map((feature) => (
-              <Card 
-                key={feature.title}
-                className="group bg-bg-surface border-border/50 hover:shadow-premium hover:-translate-y-1 transition-all duration-300"
-              >
-                <CardContent className="p-6">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary group-hover:bg-primary group-hover:text-primary-foreground transition-all duration-300">
-                    <feature.icon className="h-6 w-6" />
-                  </div>
-                  <h3 className="mt-4 text-lg font-semibold">{feature.title}</h3>
-                  <p className="mt-2 text-sm text-text-muted leading-relaxed">
-                    {feature.description}
-                  </p>
-                </CardContent>
-              </Card>
+          <ul className="mt-12 grid gap-px overflow-hidden rounded-xl border border-border bg-border md:grid-cols-2 lg:grid-cols-3">
+            {starterGroups.map((group) => (
+              <li key={group.key} className="flex flex-col gap-4 bg-bg-surface p-6 md:p-7">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-bg-canvas">
+                    <group.icon aria-hidden="true" className="h-5 w-5" />
+                  </span>
+                  <span
+                    className={cn(
+                      'rounded-full border px-2.5 py-0.5 text-xs',
+                      group.optional
+                        ? 'border-border text-text-muted'
+                        : 'border-transparent bg-primary text-primary-foreground',
+                    )}
+                  >
+                    {group.optional ? t('features.optionalTag') : t('features.defaultTag')}
+                  </span>
+                </div>
+                <h3 className="text-lg font-semibold tracking-tight">
+                  {t(`features.${group.key}.title`)}
+                </h3>
+                <p className="text-sm leading-relaxed text-text-muted">
+                  {t(`features.${group.key}.description`)}
+                </p>
+                <ul className="mt-auto flex flex-wrap gap-1.5 pt-2">
+                  {group.starters.map((starter) => (
+                    <li
+                      key={starter}
+                      className="rounded-md bg-bg-subtle px-2 py-0.5 font-mono text-xs text-text-subtle"
+                    >
+                      {starter}
+                    </li>
+                  ))}
+                </ul>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       </section>
 
-      {/* Tech Stack Section */}
-      <section className="py-20 md:py-28">
-        <div className="container">
-          <div className="text-center mb-12">
-            <h2 className="text-3xl font-bold tracking-tight md:text-4xl">
-              {t('techStack.title')}
-            </h2>
-            <p className="mt-4 text-text-muted">
-              {t('techStack.description')}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-center gap-6 md:gap-10">
-            {techStackData.map((tech) => (
-              <div 
-                key={tech.name}
-                className="flex items-center gap-3 px-5 py-3 rounded-xl bg-bg-surface border border-border/50 hover:border-primary/30 hover:shadow-md transition-all duration-300"
+      {/* Runtime */}
+      <section aria-labelledby="runtime-title" className="border-b border-border py-20 md:py-28">
+        <div className="container grid gap-12 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:gap-20">
+          <SectionHeading
+            id="runtime-title"
+            eyebrow={t('runtime.eyebrow')}
+            title={t('runtime.title')}
+            description={t('runtime.description')}
+          />
+          <dl className="divide-y divide-border border-y border-border">
+            {runtimeItems.map((item) => (
+              <div
+                key={item.key}
+                className="grid gap-2 py-6 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-baseline sm:gap-x-8"
               >
-                {tech.icon}
-                <span className="font-medium">{tech.name}</span>
+                <dt className="text-lg font-semibold tracking-tight">
+                  {t(`runtime.${item.key}.title`)}
+                </dt>
+                <code className="font-mono text-xs text-text-subtle sm:row-span-2 sm:text-right">
+                  {item.command}
+                </code>
+                <dd className="text-sm leading-relaxed text-text-muted">
+                  {t(`runtime.${item.key}.description`)}
+                </dd>
               </div>
             ))}
-          </div>
+          </dl>
         </div>
       </section>
 
-      {/* CTA Section - Using primary gradient like Auth */}
-      <section className="relative overflow-hidden bg-linear-to-br from-brand-panel to-brand-panel-deep py-20 md:py-28">
-        {/* Background decorations */}
-        <div className="absolute inset-0 pointer-events-none">
-          <div className="absolute top-[-20%] right-[-10%] w-[40%] h-[40%] rounded-full bg-brand-panel-foreground/10 blur-3xl" />
-          <div className="absolute bottom-[-20%] left-[-10%] w-[30%] h-[30%] rounded-full bg-brand-panel-deep/30 blur-2xl" />
-        </div>
+      {/* Coding agents */}
+      <section aria-labelledby="agents-title" className="border-b border-border bg-bg-subtle/40 py-20 md:py-28">
+        <div className="container grid gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:gap-16">
+          <div>
+            <SectionHeading
+              id="agents-title"
+              eyebrow={t('agents.eyebrow')}
+              title={t('agents.title')}
+              description={t('agents.description')}
+            />
+            <ul className="mt-10 grid gap-x-10 gap-y-8 sm:grid-cols-2">
+              {agentItems.map((item) => (
+                <li key={item.key} className="flex gap-4">
+                  <item.icon aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-text-subtle" />
+                  <div>
+                    <h3 className="font-semibold tracking-tight">{t(`agents.${item.key}.title`)}</h3>
+                    <p className="mt-1.5 text-sm leading-relaxed text-text-muted">
+                      {t(`agents.${item.key}.description`)}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
 
-        <div className="container relative text-center text-brand-panel-foreground">
-          <h2 className="text-3xl font-bold tracking-tight md:text-4xl lg:text-5xl">
-            {t('cta.title')}
-          </h2>
-          <p className="mt-4 text-brand-panel-foreground/85 max-w-xl mx-auto md:text-lg">
-            {t('cta.description')}
-          </p>
-          <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
+          <figure className="self-start overflow-hidden rounded-xl border border-border bg-bg-surface">
+            <figcaption className="flex items-center gap-2 border-b border-border px-4 py-3 text-xs text-text-muted">
+              <FolderTree aria-hidden="true" className="h-4 w-4" />
+              {t('agents.treeLabel')}
+            </figcaption>
+            <ul className="space-y-1.5 overflow-x-auto p-5 font-mono text-[0.8125rem]">
+              {agentTree.map((entry) => (
+                <li
+                  key={`${entry.depth}:${entry.name}`}
+                  className={cn(
+                    'whitespace-nowrap',
+                    entry.depth === 0 ? 'text-text-main' : 'ml-4 border-l border-border pl-4 text-text-muted',
+                  )}
+                >
+                  {entry.name}
+                </li>
+              ))}
+            </ul>
+          </figure>
+        </div>
+      </section>
+
+      {/* Call to action */}
+      <section aria-labelledby="cta-title" className="bg-brand-panel py-20 text-brand-panel-foreground md:py-24">
+        <div className="container flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
+          <div className="max-w-2xl">
+            <h2 id="cta-title" className="text-3xl font-semibold tracking-tight text-balance md:text-4xl">
+              {t('cta.title')}
+            </h2>
+            <p className="mt-4 text-brand-panel-foreground/80 text-pretty md:text-lg">
+              {t('cta.description')}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
             <Button
               asChild
               size="lg"
               variant="secondary"
-              className="h-12 px-8 gap-2 bg-brand-panel-action text-brand-panel-action-foreground hover:bg-brand-panel-action/90 focus-visible:ring-brand-panel-foreground! focus-visible:ring-offset-2! focus-visible:ring-offset-brand-panel!"
+              className="h-12 gap-2 bg-brand-panel-action px-7 text-brand-panel-action-foreground hover:bg-brand-panel-action/90 focus-visible:ring-brand-panel-foreground! focus-visible:ring-offset-2! focus-visible:ring-offset-brand-panel!"
             >
               <Link href="/register">
                 {t('hero.primaryAction')}
-                <ArrowRight className="h-4 w-4" />
+                <ArrowRight aria-hidden="true" className="h-4 w-4" />
               </Link>
             </Button>
             <Button
               asChild
               size="lg"
               variant="outline"
-              className="h-12 px-8 bg-transparent border-brand-panel-foreground/40 text-brand-panel-foreground hover:bg-brand-panel-foreground/10 hover:text-brand-panel-foreground dark:bg-transparent dark:border-brand-panel-foreground/40 dark:hover:bg-brand-panel-foreground/10 focus-visible:ring-brand-panel-foreground!"
+              className="h-12 border-brand-panel-foreground/40 bg-transparent px-7 text-brand-panel-foreground hover:bg-brand-panel-foreground/10 hover:text-brand-panel-foreground focus-visible:ring-brand-panel-foreground! dark:border-brand-panel-foreground/40 dark:bg-transparent dark:hover:bg-brand-panel-foreground/10"
             >
-              <a
-                href="https://github.com/fastagi/fastbuild"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {t('cta.githubAction')}
-              </a>
+              <Link href="/console">{t('hero.secondaryAction')}</Link>
             </Button>
           </div>
         </div>
@@ -213,61 +409,3 @@ export default async function HomePage() {
     </div>
   );
 }
-
-// Tech stack data
-const techStackData = [
-  {
-    name: 'Next.js 16',
-    icon: (
-      <svg viewBox="0 0 24 24" className="h-6 w-6" fill="currentColor">
-        <path d="M11.572 0c-.176 0-.31.001-.358.007a19.76 19.76 0 01-.364.033C7.443.346 4.25 2.185 2.228 5.012a11.875 11.875 0 00-2.119 5.243c-.096.659-.108.854-.108 1.747s.012 1.089.108 1.748c.652 4.506 3.86 8.292 8.209 9.695.779.25 1.6.422 2.534.525.363.04 1.935.04 2.299 0 1.611-.178 2.977-.577 4.323-1.264.207-.106.247-.134.219-.158-.02-.013-.9-1.193-1.955-2.62l-1.919-2.592-2.404-3.558a338.739 338.739 0 00-2.422-3.556c-.009-.002-.018 1.579-.023 3.51-.007 3.38-.01 3.515-.052 3.595a.426.426 0 01-.206.214c-.075.037-.14.044-.495.044H7.81l-.108-.068a.438.438 0 01-.157-.171l-.05-.106.006-4.703.007-4.705.072-.092a.645.645 0 01.174-.143c.096-.047.134-.051.54-.051.478 0 .558.018.682.154.035.038 1.337 1.999 2.895 4.361a10760.433 10760.433 0 004.735 7.17l1.9 2.879.096-.063a12.317 12.317 0 002.466-2.163 11.944 11.944 0 002.824-6.134c.096-.66.108-.854.108-1.748 0-.893-.012-1.088-.108-1.747-.652-4.506-3.859-8.292-8.208-9.695a12.597 12.597 0 00-2.499-.523A33.119 33.119 0 0011.573 0z"/>
-      </svg>
-    ),
-  },
-  {
-    name: 'React 19',
-    icon: <Atom className="h-6 w-6" />,
-  },
-  {
-    name: 'TypeScript',
-    icon: (
-      <svg viewBox="0 0 24 24" className="h-6 w-6" fill="currentColor">
-        <path d="M1.125 0C.502 0 0 .502 0 1.125v21.75C0 23.498.502 24 1.125 24h21.75c.623 0 1.125-.502 1.125-1.125V1.125C24 .502 23.498 0 22.875 0zm17.363 9.75c.612 0 1.154.037 1.627.111a6.38 6.38 0 0 1 1.306.34v2.458a3.95 3.95 0 0 0-.643-.361 5.093 5.093 0 0 0-.717-.26 5.453 5.453 0 0 0-1.426-.2c-.3 0-.573.028-.819.086a2.1 2.1 0 0 0-.623.242c-.17.104-.3.229-.393.374a.888.888 0 0 0-.14.49c0 .196.053.373.156.529.104.156.252.304.443.444s.423.276.696.41c.273.135.582.274.926.416.47.197.892.407 1.266.628.374.222.695.473.963.753.268.279.472.598.614.957.142.359.214.776.214 1.253 0 .657-.125 1.21-.373 1.656a3.033 3.033 0 0 1-1.012 1.085 4.38 4.38 0 0 1-1.487.596c-.566.12-1.163.18-1.79.18a9.916 9.916 0 0 1-1.84-.164 5.544 5.544 0 0 1-1.512-.493v-2.63a5.033 5.033 0 0 0 3.237 1.2c.333 0 .624-.03.872-.09.249-.06.456-.144.623-.25.166-.108.29-.234.373-.38a1.023 1.023 0 0 0-.074-1.089 2.12 2.12 0 0 0-.537-.5 5.597 5.597 0 0 0-.807-.444 27.72 27.72 0 0 0-1.007-.436c-.918-.383-1.602-.852-2.053-1.405-.45-.553-.676-1.222-.676-2.005 0-.614.123-1.141.369-1.582.246-.441.58-.804 1.004-1.089a4.494 4.494 0 0 1 1.47-.629 7.536 7.536 0 0 1 1.77-.201zm-15.113.188h9.563v2.166H9.506v9.646H6.789v-9.646H3.375z"/>
-      </svg>
-    ),
-  },
-  {
-    name: 'Tailwind CSS 4',
-    icon: (
-      <svg viewBox="0 0 24 24" className="h-6 w-6" fill="currentColor">
-        <path d="M12.001,4.8c-3.2,0-5.2,1.6-6,4.8c1.2-1.6,2.6-2.2,4.2-1.8c0.913,0.228,1.565,0.89,2.288,1.624 C13.666,10.618,15.027,12,18.001,12c3.2,0,5.2-1.6,6-4.8c-1.2,1.6-2.6,2.2-4.2,1.8c-0.913-0.228-1.565-0.89-2.288-1.624 C16.337,6.182,14.976,4.8,12.001,4.8z M6.001,12c-3.2,0-5.2,1.6-6,4.8c1.2-1.6,2.6-2.2,4.2-1.8c0.913,0.228,1.565,0.89,2.288,1.624 c1.177,1.194,2.538,2.576,5.512,2.576c3.2,0,5.2-1.6,6-4.8c-1.2,1.6-2.6,2.2-4.2,1.8c-0.913-0.228-1.565-0.89-2.288-1.624 C10.337,13.382,8.976,12,6.001,12z"/>
-      </svg>
-    ),
-  },
-  {
-    name: 'Zustand',
-    icon: <Database className="h-6 w-6" />,
-  },
-  {
-    name: 'React Query',
-    icon: (
-      <svg viewBox="0 0 24 24" className="h-6 w-6" fill="currentColor">
-        <path d="M6.306 14.691c-.834.96 -.76 2.296-.088 3.011 1.232 1.313 4.268 1.106 6.949-.674.27-.179.533-.37.79-.573a13.18 13.18 0 0 1-1.61-.903c-.28.13-.556.247-.835.346-1.725.614-3.422.607-4.528-.177-.477-.339-.804-.844-.678-1.03zm6.234-6.022c-.18-.072-.365-.142-.553-.206a14.007 14.007 0 0 1 .938-1.594c-2.036-3.016-4.758-4.623-6.466-3.657-.912.515-1.311 1.65-1.255 3.054.013.318.046.649.097.987.188-.02.379-.034.572-.043a13.13 13.13 0 0 1 .168-1.238c.12-.577.396-1.129.896-1.412 1.176-.664 3.221.277 4.915 2.347.156.19.307.388.454.595-.242.174-.475.36-.699.556-.197-.232-.4-.454-.61-.662-.77-.766-1.58-1.37-2.373-1.78-.232-.12-.458-.218-.676-.293zm5.612 1.082c-1.145-.212-2.47-.262-3.86-.15a13.2 13.2 0 0 1-.853 1.65 14.007 14.007 0 0 1 2.68.27c1.074.23 2.012.59 2.75 1.082.307.204.577.449.795.73.252.324.354.641.252.858-.3.635-1.826.87-3.795.529-.273-.047-.547-.104-.82-.169-.058.19-.12.38-.188.567.32.07.648.13.98.177 2.355.334 4.348-.01 4.94-.997.327-.546.226-1.252-.227-1.905-.5-.722-1.304-1.286-2.33-1.701a11.1 11.1 0 0 0-.324-.04z"/>
-      </svg>
-    ),
-  },
-  {
-    name: 'Zod Validation',
-    icon: <ShieldCheck className="h-6 w-6" />,
-  },
-  {
-    name: 'Radix UI',
-    icon: (
-      <svg viewBox="0 0 25 25" className="h-6 w-6" fill="currentColor">
-        <path d="M12 25C7.58173 25 4 21.4183 4 17C4 12.5817 7.58173 9 12 9V25Z"/>
-        <path d="M12 0H4V8H12V0Z"/>
-        <path d="M17 8C19.2091 8 21 6.20914 21 4C21 1.79086 19.2091 0 17 0C14.7909 0 13 1.79086 13 4C13 6.20914 14.7909 8 17 8Z"/>
-      </svg>
-    ),
-  },
-];
