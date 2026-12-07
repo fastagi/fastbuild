@@ -1,0 +1,79 @@
+# FastBuild as one Shipland compose stack: PostgreSQL, the API (migrates on start), and the Web
+# shell, which is the only service that receives edge traffic and reaches the API on the stack
+# network. Paths are relative to the repository root, the compose project directory.
+#
+# Shipland service settings: kind `stack`, build method `compose`, `compose_path`
+# `deploy/shipland/compose.yaml`, `edge_service` `web`, `edge_port` `3000`, `env_targets`
+# `postgres` and `api`. Set the secrets POSTGRES_PASSWORD and DB_PASSWORD (the same value) for
+# each environment; they reach only the database and the API.
+#
+# APP_ENV is staging because the bundled database has no TLS, and production requires
+# DB_SSLMODE=require. A production deployment uses a managed PostgreSQL with TLS instead.
+services:
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile.repo-root
+    environment:
+      NEXT_PUBLIC_API_URL: /api
+      NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
+      API_ADAPTER_ENABLED: "true"
+      API_UPSTREAM_URL: http://api:8025
+      API_CLIENT_IP_HEADER: X-Real-IP
+      MOCK_BFF_ENABLED: "false"
+      TZ: UTC
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+  api:
+    build:
+      context: api
+      dockerfile: Dockerfile
+    entrypoint: ["/app/fastbuild", "serve", "--migrate"]
+    environment:
+      APP_NAME: FastBuild
+      APP_ENV: staging
+      APP_DEBUG: "false"
+      SERVER_MODE: release
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: "8025"
+      DB_ENABLED: "true"
+      DB_DRIVER: postgres
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: fastbuild
+      DB_USERNAME: fastbuild
+      DB_SSLMODE: disable
+      QUEUE_DRIVER: postgres
+      AI_ENABLED: "false"
+      LOG_LEVEL: info
+      LOG_JSON: "true"
+      LOG_FILE_ENABLED: "false"
+      TZ: UTC
+    healthcheck:
+      test: ["CMD", "/app/fastbuild", "health:check", "--timeout=2s"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+  postgres:
+    image: postgres:16.14-alpine3.24@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777
+    environment:
+      POSTGRES_DB: fastbuild
+      POSTGRES_USER: fastbuild
+      TZ: UTC
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fastbuild -d fastbuild"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+volumes:
+  postgres-data: {}

@@ -1,0 +1,16 @@
+# Ignore file for Dockerfile.repo-root, whose context is the repository root.
+**/node_modules
+**/.next
+**/out
+**/.env.local
+**/.env.*.local
+**/.DS_Store
+.git
+api
+apps/admin
+apps/desktop
+apps/mobile
+docs
+registry
+tools
+deploy
