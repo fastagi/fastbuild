@@ -1,79 +1,153 @@
 # FastBuild
 
-**The enterprise application framework for the AI era.** Build complete business applications as
-fast as FastAPI builds APIs: a Go API, a Next.js application, and an Admin Console, with
-authentication, permissions, audit, deployment, and CI already working.
+[![CI](https://github.com/fastagi/fastbuild/actions/workflows/ci.yml/badge.svg)](https://github.com/fastagi/fastbuild/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/fastagi/fastbuild)](https://github.com/fastagi/fastbuild/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-FastBuild is an open-source full-stack starter kit for building secure web applications with Go and
-React. It combines a modular PostgreSQL API, production-ready business starters,
-a customer-facing Next.js application, and a lightweight Admin Console in one
-coherent architecture.
+**Write the product. The platform is already here.**
 
-Start with authentication, API keys, audit history, typed configuration, migrations, testing,
-containers, and CI already working. Enable organizations, permissions, notifications, private
-assets, settings, usage limits, and webhooks when the product needs them.
+FastBuild is an open-source full-stack scaffold: a Go API, a Next.js application, an Admin Console,
+and desktop and mobile clients that share one HTTP contract. Accounts, tenants, permissions, audit
+history, background work, containers, and CI work on the first day, and the repository is laid out
+so that a coding agent can change it safely.
 
-## What You Can Build
+```bash
+make init-project NAME="Acme" SLUG=acme MODULE=github.com/acme/platform/api   # name the project once
+make dev                                                                       # PostgreSQL, API, Web, and Admin
+cd api && go run ./cmd/fastbuild make:module invoices --scope=organization     # scaffold a tenant-scoped module
+make sync && make verify-changed                                               # regenerate, then run only the checks the change needs
+```
 
-FastBuild works well for SaaS products, internal platforms, developer tools, AI applications, operations
-consoles, and API-first services. The included foundations remove common setup work without forcing
-product-specific business rules.
+## Contents
 
-| Capability | What is ready to use |
-|---|---|
-| Accounts and sessions | Registration, login, profile, password change and reset, account deletion, revocable opaque sessions, idle and absolute expiry, and abuse controls |
-| API access | User-owned API keys, one-time plaintext display, hash-only storage, exact scopes, listing, usage tracking, and revocation |
-| Audit history | Write-request auditing, user-facing history, structured change metadata, privacy controls, and bounded retention |
-| Organizations | Tenant creation, membership, invitations, active organization context, roles, member management, ownership transfer, and account-integrity guards |
-| Permissions | Organization-scoped access roles, code-owned permission catalogs, exact grants, default-deny checks, and transactional assignment |
-| Notifications | In-app notifications, read state, user preferences, durable email delivery, idempotent publication, leasing, and retries |
-| Private assets | Upload intents, metadata, bounded validation, short-lived transfer grants, R2 support, lifecycle cleanup, and private downloads |
-| Settings | Typed app, organization, and user settings with defaults, optimistic concurrency, ETags, and operator commands |
-| Usage and quotas | Trusted idempotent events, UTC counters, atomic quota decisions, overrides, retention, and private usage summaries |
-| Outbound webhooks | Encrypted rotating secrets, Standard Webhooks signatures, SSRF-resistant destinations, durable delivery, retries, replay, and auto-disable |
+- [What is in the box](#what-is-in-the-box)
+- [Starters](#starters)
+- [Runtime](#runtime)
+- [One contract](#one-contract)
+- [Built for coding agents](#built-for-coding-agents)
+- [Security defaults](#security-defaults)
+- [Quick Start](#quick-start)
+- [Documentation](#documentation)
 
-The `user`, `apikey`, and `audit` starters are enabled by default. Other business starters are
-optional, so a small application does not inherit tenancy, RBAC, storage, or integration complexity
-until it needs those capabilities.
+## What is in the box
 
-## Why FastBuild Is Convenient
+Five apps deploy on their own and never import each other's source. Deploy any subset.
 
-- **One architecture from API to UI.** Contracts, error codes, request IDs, pagination, feature
-  names, and ownership boundaries stay consistent across deployable units.
-- **Schema-backed HTTP contracts.** OpenAPI 3.1 generates independent TypeScript types for both
-  browser shells, verifies Go route coverage, and blocks accidental breaking changes in CI.
-- **PostgreSQL everywhere.** Runtime, migrations, repositories, integration tests, and CI use
-  PostgreSQL semantics. SQLite is not used as a compatibility substitute.
-- **Durable tasks without extra infrastructure.** PostgreSQL-backed jobs include idempotency,
-  delayed execution, fenced leases, retries, cancellation, dead-letter state, trace propagation,
-  queue lag metrics, and multi-replica worker safety without requiring Redis.
-- **Separate customer and management applications.** Use Next.js for customer
-  journeys, SSR, and secure server adapters; deploy the Vite Admin Console
-  through OSS/S3-compatible storage and a CDN. Projects may run either or both.
-- **A working console.** Authentication, account settings, API keys, audit history, and optional
-  starter workflows already have feature-first UI foundations.
-- **Secure defaults.** Typed startup validation, HttpOnly session custody, stable public errors,
-  bounded requests, rate limits, trusted-proxy policy, private assets, and secret-safe telemetry are
-  built into the foundation.
-- **Replaceable providers.** Email, cache, storage, tracing, error reporting, workflows, and AI
-  execution are explicit infrastructure seams rather than business-layer dependencies.
-- **Operational tooling included.** Migrations, seeders, workers, pruning commands, route discovery,
-  health checks, readiness, metrics, graceful shutdown, and production containers are available
-  from the start.
-- **Fast collaboration.** Local architecture instructions, focused verification commands, and
-  maintained agent context help human and AI contributors make changes with the same vocabulary.
+| App | Path | Stack | Role |
+|---|---|---|---|
+| API | `api/` | Go 1.26, Gin, Wire, GORM, PostgreSQL | Modular monolith with starters you switch on, versioned migrations, a worker, and the `fastbuild` CLI |
+| Web | `apps/web/` | Next.js 16, React 19, Tailwind CSS 4, TanStack Query, next-intl | Customer-facing application with server rendering and a same-origin HttpOnly session adapter |
+| Admin Console | `apps/admin/` | Vite 8, React 19, TanStack Router, i18next | Operator console that ships as static files to object storage and a CDN |
+| Desktop | `apps/desktop/` | Electron, Vite 8, React 19 | Native client that keeps its tokens in the OS keychain |
+| Mobile | `apps/mobile/` | Expo Router, React Native, NativeWind | iOS and Android client that keeps its tokens in `expo-secure-store` |
 
-## Technology
+Shared code lives in `packages/`: the OpenAPI contract and its generated TypeScript types, design
+tokens, error and validation helpers, an API client with rotating refresh, and web UI primitives.
+A guard keeps apps from importing each other and packages from importing apps.
 
-| Deployable unit | Stack |
-|---|---|
-| `api/` | Go 1.25, Gin, Wire, GORM, PostgreSQL, typed configuration, versioned migrations, structured logging, OpenTelemetry, and operator CLI |
-| `apps/web/` | Customer-facing Next.js 16 application with React 19, TypeScript, Tailwind CSS 4, shadcn/ui, TanStack Query, Zustand, next-intl, and a secure same-origin API adapter |
-| `apps/admin/` | Project management console built with Vite 8, React 19, TanStack Router, TanStack Query, Zustand, Zod, Tailwind CSS 4, shadcn/ui, and i18next |
-| Delivery | Docker Compose, non-root production images, GitHub Actions, SBOM generation, dependency scanning, container scanning, and bundle budgets |
+## Starters
 
-Each deployable unit is independent. Browser applications communicate with the API through
-documented HTTP contracts and never import backend source code.
+A starter is a complete capability: routes, persistence, migrations, tests, and UI. `user`,
+`apikey`, and `audit` are on by default. The other eight are optional, so a small application does
+not carry tenancy or integration code it does not use.
+
+| Starter | Default | What is ready to use |
+|---|:---:|---|
+| `user` | Yes | Registration, login, profile, password change and reset, account deletion; revocable opaque sessions with idle and absolute expiry; TOTP with one-time recovery codes; OIDC single sign-on with PKCE; rotating token pairs for native clients; sign-in abuse limits |
+| `apikey` | Yes | User-owned keys shown once and stored only as hashes, exact scopes, usage tracking, revocation |
+| `audit` | Yes | An audit record for every write request, structured change details, user-facing history, privacy controls, bounded retention |
+| `organization` | | Tenants, membership, invitations, active-organization context, roles, ownership transfer |
+| `permission` | | Organization-scoped access roles and a code-owned permission catalog; a route declares the permission it needs, and startup fails if it names a key outside the catalog |
+| `operator` | | A separate sign-in for platform staff with an HttpOnly session, CSRF protection, and a second factor; user management, the global audit log, app settings, system status |
+| `notification` | | In-app notifications, read state, preferences, durable email delivery with leasing and retries |
+| `webhook` | | Outbound webhooks with encrypted rotating secrets, Standard Webhooks signatures, SSRF-resistant destinations, retries, replay, auto-disable |
+| `asset` | | Private uploads with upload intents, short-lived transfer grants, R2 support, lifecycle cleanup |
+| `setting` | | Typed app, organization, and user settings with defaults, optimistic concurrency, and ETags |
+| `usage` | | Idempotent usage events, UTC counters, atomic quota decisions, overrides, retention |
+
+Switch one on with `fastbuild starter:enable <name>`; see
+[Enable Business Starters](#enable-business-starters). More capabilities install as source from the
+[plugin registry](#add-capabilities-from-the-plugin-registry).
+
+## Runtime
+
+Background work runs on the PostgreSQL you already have. Redis is optional.
+
+- **Durable workflows.** Multi-step workflows record each step and resume after a restart. Tasks
+  have idempotency keys, delayed execution, fenced leases, retries, cancellation, and a dead-letter
+  state, so two replicas never run the same task. See
+  [api/docs/DURABLE_WORKFLOWS.md](api/docs/DURABLE_WORKFLOWS.md).
+- **Side effects wait for the commit.** Events and jobs raised inside `database.RunInTransaction`
+  run only after the outermost commit, and a rollback discards them. See
+  [api/docs/DATABASE.md](api/docs/DATABASE.md).
+- **One worker process.** `fastbuild work` runs the queue worker, webhook and notification
+  delivery, and the scheduled maintenance commands. Each loop can still run on its own. See
+  [api/docs/DEPLOYMENT.md](api/docs/DEPLOYMENT.md).
+- **Startup stops on a bad assembly.** Duplicate routes, unknown middleware names, conflicting
+  error mappings, and permission keys outside the catalog are listed together before the server
+  listens. `fastbuild doctor` prints the same list. See
+  [api/docs/CONFIGURATION.md](api/docs/CONFIGURATION.md#assembly-validation).
+- **Handlers that return.** A handler may be `func(*gin.Context) (any, error)` registered with
+  `handler.Wrap`; the shared envelope and error mapping are written for it.
+- **Operations included.** Migrations, seeders, pruning commands, health and readiness probes,
+  metrics, OpenTelemetry tracing, graceful shutdown, and non-root production images.
+
+## One contract
+
+Every client talks to the API through `packages/contracts/openapi.yaml` (OpenAPI 3.1).
+
+- TypeScript types for every client are generated from it, and `make sync-check` fails when they
+  are stale.
+- CI compares the contract with the routes the Go API registers, so neither can drift from the
+  other.
+- CI compares each pull request with its target branch and rejects breaking changes.
+- Responses share one envelope, stable dotted error codes such as `AUTH.INVALID_CREDENTIALS`, and a
+  request ID on success and failure.
+
+See [HTTP Contracts](#http-contracts) and
+[packages/contracts/README.md](packages/contracts/README.md).
+
+## Built for coding agents
+
+The repository tells an agent where to look, what to generate, and which checks prove a change.
+
+- **Task routing.** A root `AGENTS.md` and one per deployable unit name the authoritative file for
+  each concern. Skills under `.agents/skills/` load only for the task that needs them.
+- **Generators.** `make:module` scaffolds an API module and `make:feature --web` scaffolds a
+  feature across the API and the Web application in the house style.
+- **Change-scoped context.** `fastbuild context --changed --format=agent` returns what a diff
+  touches, and `fastbuild mcp` gives an agent read-only tools for documents, routes, and commands.
+- **One sync, narrow checks.** `make sync` regenerates every derived artifact, and
+  `make verify-changed` runs only the checks the changed files need.
+- **Guards.** Import direction, architecture layers, route coverage, vocabulary, and contract
+  drift fail in CI.
+
+See [Work With A Coding Agent](#work-with-a-coding-agent).
+
+## Security defaults
+
+- Sessions and API keys are stored only as hashes; sessions are opaque and revocable.
+- Browser credentials stay in HttpOnly cookies: same-origin in the Next.js adapter, and with
+  Origin and CSRF checks in the Admin Console.
+- TOTP secrets are encrypted at rest, and operator sign-in requires the second factor when one is
+  enabled.
+- Requests are bounded: body, header, timeout, pagination, and separate sign-in abuse budgets.
+- Configuration is typed and validated at startup; production requires TLS to PostgreSQL.
+- Webhook destinations are checked against internal address ranges.
+- Images run as non-root, with SBOM generation and dependency and container scanning in CI.
+
+Details are in [Security And Production](#security-and-production).
+
+## Design choices
+
+- **PostgreSQL only.** Runtime, migrations, repositories, tests, and CI use PostgreSQL semantics.
+  CI runs the compatibility suite on PostgreSQL 15 through 18. SQLite is not a substitute.
+- **Replaceable providers.** Email, cache, storage, tracing, error reporting, and AI execution sit
+  behind explicit seams.
+- **Product-neutral.** The scaffold ships foundations and no product rules. Yours go in your
+  project.
+- **Upgradable.** `project:upgrade` and [UPGRADING.md](UPGRADING.md) move an initialized project
+  to a newer release.
 
 ## Frontend Roles
 
@@ -88,11 +162,10 @@ documented HTTP contracts and never import backend source code.
 | Frontend Node.js runtime in production | Yes | No |
 | TanStack type-safe file routing | No | Yes |
 
-The applications are independent and can run together. `apps/web/` serves customers;
-`apps/admin/` serves platform operators. With the optional `operator` starter it has
-operator sign-in, user management, the global audit log, app settings, system
-status, and read-mostly organization, webhook, and notification-delivery views.
-Tenant self-service stays in `apps/web/`.
+`apps/web/` serves customers and `apps/admin/` serves platform operators. With the optional
+`operator` starter the Admin Console has operator sign-in, user management, the global audit log,
+app settings, system status, and read-mostly organization, webhook, and notification-delivery
+views. Tenant self-service stays in `apps/web/`.
 
 ## Quick Start
 
@@ -245,16 +318,17 @@ dependencies, security properties, and intentional limits.
 ## Architecture
 
 ```text
-Customer Web                    Admin Console
-Next.js + server adapters        Vite SPA + browser gateway
-         \                       /
-          documented HTTP contracts
-                     |
-            Go API and workers
-                     |
-                 PostgreSQL
-                     |
-       email, R2, Redis, AI, telemetry
+Customer Web        Admin Console       Desktop        Mobile
+Next.js + server    Vite SPA +          Electron +     Expo +
+adapters            browser gateway     OS keychain    secure store
+        \                 |                 |             /
+                  documented HTTP contracts
+                             |
+                    Go API and workers
+                             |
+                         PostgreSQL
+                             |
+               email, R2, Redis, AI, telemetry
 ```
 
 - `api/` owns domain rules, persistence, migrations, routes, workers, and provider integrations.
@@ -262,6 +336,7 @@ Next.js + server adapters        Vite SPA + browser gateway
   state, server adapters, and development mocks.
 - `apps/admin/` owns project management routes, operator-facing state, validated
   HTTP clients, and static CDN output.
+- `apps/desktop/` and `apps/mobile/` own the native clients and their token storage.
 - `packages/contracts/` owns stable request, response, `error_code`, `request_id`, pagination, and
   compatibility semantics.
 - `docs/` owns architecture, security, deployment, CI, and extension guidance.
@@ -343,27 +418,34 @@ credentials, scaling, monitoring, and release approvals. Start with
 
 ## Development Workflow
 
-Run focused checks while editing and the complete gate before a release:
+Regenerate derived artifacts after an edit, run the narrow checks while iterating, and run the
+complete gate before a release:
 
 ```bash
-make agent-check
-make check
+make sync             # Wire graph, OpenAPI fragments, contract types, starter catalog
+make verify-changed   # only the checks the changed files need
+make check            # the full gate
 ```
 
-`make check` validates governance, the Go API, both browser shells, production builds, HTTP
-boundaries, and bundle budgets. Each deployable unit also provides narrower test, lint, type-check,
-benchmark, container, and security commands.
+`make check` validates governance, the HTTP contract, the Go API, the Web application, and the
+Admin Console, including production builds and bundle budgets. `make desktop-check` and
+`make mobile-check` cover the native clients. Each deployable unit also provides narrower test,
+lint, type-check, benchmark, container, and security commands.
 
 ## Project Layout
 
 ```text
 fastbuild/
-|-- api/          # Go API, starters, workers, migrations, and CLI
-|-- apps/web/          # Customer-facing Next.js application
-|-- apps/admin/        # Vite and TanStack project management console
-|-- packages/contracts/    # Shared HTTP and starter contracts
-|-- docs/         # Architecture, security, delivery, and extension guides
-`-- Makefile      # Workspace verification commands
+|-- api/                 # Go API, starters, workers, migrations, and CLI
+|-- apps/web/            # Customer-facing Next.js application
+|-- apps/admin/          # Vite and TanStack operator console
+|-- apps/desktop/        # Electron desktop client
+|-- apps/mobile/         # Expo mobile client
+|-- packages/contracts/  # OpenAPI contract and starter contracts
+|-- packages/            # Generated contract types, tokens, core, API client, UI
+|-- tools/               # Guards, sync, and development scripts
+|-- docs/                # Architecture, security, delivery, and extension guides
+`-- Makefile             # Workspace commands
 ```
 
 ## Documentation
