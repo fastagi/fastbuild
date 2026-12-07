@@ -11,6 +11,24 @@ has an impact level:
 Newest changes come first. Merge the upstream branch, run `make check`, then work through the
 entries in order.
 
+## v0.27.1 — Patched dependencies
+
+Use this release instead of v0.27.0, which was tagged but never published. Apply the v0.27.0
+entries below as well.
+
+### Medium — Go 1.26.11 is the minimum toolchain
+
+`api/go.mod` declares `go 1.26.11`, and `api/Dockerfile` pins the matching builder image by digest.
+Install Go 1.26.11 or newer, or let the Go toolchain download it. A fork that pins its own builder
+image should move it to 1.26.11 and update the digest in
+`tools/guards/check-container-supply-chain.py` and `api/scripts/verify-container.sh`.
+
+### Low — New pnpm overrides
+
+Each `pnpm-workspace.yaml` overrides `cross-spawn`, `minimatch`, `glob`, and `ws` to patched
+versions. A fork that edited an overrides block should take these entries and regenerate its
+lockfile with `pnpm install --lockfile-only`; `make dependency-scan` confirms the result.
+
 ## v0.27.0 — Layout, shared packages, MFA and SSO, durable workflows, and startup validation
 
 ### High — Web, Admin Console, and contracts moved under `apps/` and `packages/`

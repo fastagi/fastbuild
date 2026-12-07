@@ -6,6 +6,25 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 
 ## Unreleased
 
+## v0.27.1 — 2026-12-07
+
+The v0.27.0 tag exists, but its release was not published: the dependency scan in the release
+workflow found the advisories below. This release carries the same code with patched dependencies.
+
+### Security
+
+- **Go 1.26.11.** `api/go.mod`, the API builder image, and its pinned digest move from 1.26.10 to
+  1.26.11, which fixes a standard-library advisory (GO-2026-6859).
+- **OpenTelemetry 1.47.0.** `go.opentelemetry.io/otel`, `otel/sdk`, `otel/trace`, and the OTLP and
+  stdout trace exporters move from 1.46.0 (GO-2026-6974).
+- **npm overrides.** Every app and `packages/contracts` now resolve `cross-spawn` 7.1.1,
+  `minimatch` 11.0.10, `glob` 14.0.6, and `ws` 8.23.0 through `pnpm-workspace.yaml` overrides.
+
+### Changed
+
+- README: describes the five apps, the eleven starters, the runtime, the shared contract, the
+  coding-agent tooling, and the security defaults.
+
 ## v0.27.0 — 2026-12-06
 
 ### Added
