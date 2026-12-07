@@ -96,7 +96,7 @@ const messages = {
     disableDescription:
       'Enter a current 6-digit authenticator code or a one-time recovery code to turn off two-factor authentication.',
     disableCodeLabel: 'Authenticator or recovery code',
-    disableCodePlaceholder: '000000 or XXXX-XXXX',
+    disableCodePlaceholder: '000000 or XXXXX-XXXXX',
     disableCodeRequired: 'Enter an authenticator or recovery code.',
     disableSubmit: 'Disable two-factor authentication',
     disabledSuccess: 'Two-factor authentication disabled',

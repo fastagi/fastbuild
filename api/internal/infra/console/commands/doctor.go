@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"regexp"
 	"strings"
@@ -171,7 +172,12 @@ func inspectDoctorAssembly(cfg *config.Config) []preflight.Problem {
 
 	offline := *cfg
 	offline.Database.Enabled = false
+	// Providers log that the database is disabled, which is true only of this offline copy; keep
+	// that line out of the report so it does not contradict the configuration doctor just checked.
+	previousLogOutput := log.Writer()
+	log.SetOutput(io.Discard)
 	application, err := wiring.InitApplicationWithConfig(&offline)
+	log.SetOutput(previousLogOutput)
 	if err != nil {
 		return []preflight.Problem{{
 			Code:    preflight.CodeAssemblyUnavailable,

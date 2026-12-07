@@ -17,6 +17,14 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 
 ### Fixed
 
+- **Expired sign-in state is pruned.** `auth-session:prune`, the command and the hourly schedule,
+  also deletes expired `mfa_challenges` and `sso_oidc_states` rows, up to one batch of each. They
+  are single-use and cannot be redeemed once expired. `AuthenticationSessionMaintainer` gains
+  `PruneExpiredSignInState`; a downstream implementation of that interface must add it.
+- The recovery-code placeholder in Web, the Admin Console, and the desktop client shows the issued
+  format, `XXXXX-XXXXX`, instead of `XXXX-XXXX`.
+- `fastbuild doctor` no longer prints "Database initialization skipped (DB_ENABLED=false)" while
+  the database is enabled; the line came from the offline copy assembled for validation.
 - `make dev` no longer fails with `corepack: command not found` on Node.js 25 and later, which ship
   without Corepack; it uses the `pnpm` on `PATH`.
 

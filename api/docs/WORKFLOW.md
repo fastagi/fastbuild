@@ -147,7 +147,7 @@ retention. Times are UTC.
 | Schedule | Cadence | One run | Owner | Enabled when |
 |---|---|---|---|---|
 | `ratelimit:prune` | Hourly at :05 | Deletes expired shared buckets, up to 100 batches of 1,000 | Rate-limit store | `RATE_LIMIT_STORE=postgres` |
-| `auth-session:prune` | Hourly at :17 | Deletes up to 500 terminal sessions older than `AUTH_SESSION_RETENTION` | `user` starter | `DB_ENABLED=true` |
+| `auth-session:prune` | Hourly at :17 | Deletes up to 500 terminal sessions older than `AUTH_SESSION_RETENTION`, and up to 500 expired MFA challenges and 500 expired OIDC states | `user` starter | `DB_ENABLED=true` |
 | `workflow:prune` | Hourly at :27 | Deletes up to 1,000 finished tasks older than 720h | Workflow queue | `QUEUE_DRIVER=postgres` |
 | `workflow:runs:recover` | Every minute | Re-enqueues up to 500 [durable workflow](DURABLE_WORKFLOWS.md) runs whose wake-up was lost | Durable workflows | `DB_ENABLED=true` |
 | `workflow:runs:prune` | Hourly at :37 | Deletes up to 1,000 finished workflow runs older than 720h | Durable workflows | `DB_ENABLED=true` |
