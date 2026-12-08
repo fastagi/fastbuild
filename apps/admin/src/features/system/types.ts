@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 export const readinessSchema = z.object({
   status: z.enum(['degraded', 'up']),

@@ -1,24 +1,24 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 export const managedUserSchema = z.object({
-  id: z.number().int().positive(),
+  id: z.int().check(z.positive()),
   username: z.string(),
   email: z.string(),
   nickname: z.string(),
   status: z.enum(['active', 'disabled']),
   is_operator: z.boolean(),
   created_at: z.string(),
-  last_login: z.string().nullable(),
+  last_login: z.nullable(z.string()),
 });
 
 export const managedUserPageSchema = z.object({
   code: z.literal(0),
   data: z.array(managedUserSchema),
   meta: z.object({
-    current_page: z.number().int().min(1),
-    last_page: z.number().int().min(1),
-    per_page: z.number().int().min(1),
-    total: z.number().int().min(0),
+    current_page: z.int().check(z.minimum(1)),
+    last_page: z.int().check(z.minimum(1)),
+    per_page: z.int().check(z.minimum(1)),
+    total: z.int().check(z.minimum(0)),
   }),
 });
 

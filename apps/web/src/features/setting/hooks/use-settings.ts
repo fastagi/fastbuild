@@ -11,13 +11,9 @@ import type {
   UserSetting,
   UserSettingKey,
 } from '@/features/setting/types';
+import { settingKeys } from '@/features/setting/query-keys';
 
-export const settingKeys = {
-  all: ['settings'] as const,
-  user: () => [...settingKeys.all, 'user'] as const,
-  organization: (organizationId: number) =>
-    [...settingKeys.all, 'organization', organizationId] as const,
-};
+export { settingKeys };
 
 export function useUserSettings() {
   return useQuery({

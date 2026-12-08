@@ -6,6 +6,14 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 
 ## Unreleased
 
+### Added
+
+- **Inner-loop MCP tools.** `fastbuild mcp` adds `context`, `route_list`, `sync_check`, `sync`,
+  `verify_changed`, `make_module`, and `make_feature`, so a coding agent can orient, generate,
+  regenerate derived artifacts, and verify without leaving MCP. `sync`, `make_module`, and
+  `make_feature` write to the project and are not marked read-only. Runs are time- and
+  output-bounded and fail with a structured error. See `api/docs/MCP.md`.
+
 ## v0.27.2 — 2026-12-07
 
 The v0.27.0 and v0.27.1 tags exist, but neither release was published: the release workflow

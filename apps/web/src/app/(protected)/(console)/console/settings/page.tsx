@@ -1,11 +1,14 @@
 import { lazy, Suspense } from 'react';
+import { HydrationBoundary } from '@tanstack/react-query';
 import { KeyRound, ShieldCheck, SlidersHorizontal } from 'lucide-react';
 
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { isWebFeatureEnabled } from '@/config/features';
 import { ApiKeyPanel } from '@/features/api-key';
+import { userSettingsQuery } from '@/features/setting/server/setting-prefetch';
 import { getT } from '@/i18n/server';
+import { prefetchRouteQueries } from '@/server/query/prefetch';
 
 const UserSettingPanel = lazy(async () => {
   const feature = await import('@/features/setting/components/user-setting-panel');
@@ -21,8 +24,12 @@ const MfaSecurityPanel = lazy(async () => {
  * Replaceable settings surface for the starter console.
  */
 export default async function SettingsPage() {
-  const t = await getT('settings');
   const settingEnabled = isWebFeatureEnabled('setting');
+  // Only the tab that opens first is resolved on the server; the other tabs fetch when selected.
+  const [t, state] = await Promise.all([
+    getT('settings'),
+    prefetchRouteQueries([settingEnabled && userSettingsQuery()]),
+  ]);
 
   return (
     <div className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6 lg:py-8">
@@ -48,9 +55,11 @@ export default async function SettingsPage() {
 
         {settingEnabled ? (
           <TabsContent value="preferences" className="pt-5">
-            <Suspense fallback={<UserSettingPanelFallback />}>
-              <UserSettingPanel />
-            </Suspense>
+            <HydrationBoundary state={state}>
+              <Suspense fallback={<UserSettingPanelFallback />}>
+                <UserSettingPanel />
+              </Suspense>
+            </HydrationBoundary>
           </TabsContent>
         ) : null}
 
