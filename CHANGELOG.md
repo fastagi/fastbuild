@@ -14,10 +14,31 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   `make_feature` write to the project and are not marked read-only. Runs are time- and
   output-bounded and fail with a structured error. See `api/docs/MCP.md`.
 
+## v0.27.2 — 2026-12-07
+
+The v0.27.0 and v0.27.1 tags exist, but neither release was published: the release workflow
+stopped at a vulnerability scan each time. This is the first published release of the v0.27 line.
+
+### Security
+
+- **`golang.org/x/net` 0.62.0.** Moves from 0.60.0, which the API image scan flagged for a
+  denial of service in `golang.org/x/net/html` (CVE-2026-78661).
+- **Web and Admin images take current Alpine packages.** Both runtime stages run
+  `apk upgrade --no-cache` before apk is removed, which picks up patched `busybox`, OpenSSL,
+  `musl`, and `zlib`. The Node base image moves from 22.23.3 to 22.23.5.
+- **Admin image runs Alpine's nginx 1.30.8.** The pinned `nginx-unprivileged` 1.30.6 base has open
+  nginx advisories (four critical) and no patched upstream image, so the Dockerfile installs
+  `nginx>=1.30.7-r0` from Alpine over it.
+
+### Changed
+
+- Web and Admin images are no longer determined by the base digest alone: the same commit built on
+  a later day can contain newer Alpine packages. The release scan and SBOM record what shipped.
+
 ## v0.27.1 — 2026-12-07
 
-The v0.27.0 tag exists, but its release was not published: the dependency scan in the release
-workflow found the advisories below. This release carries the same code with patched dependencies.
+The v0.27.0 release was not published: the dependency scan in the release workflow found the
+advisories below. This version patches them; it was tagged but not published either, see v0.27.2.
 
 ### Security
 
