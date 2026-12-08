@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -11,18 +10,19 @@ import (
 	"syscall"
 
 	"github.com/fastagi/fastbuild/api/internal/bootstrap"
+	"github.com/fastagi/fastbuild/api/internal/bootstrap/schedules"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
 	"github.com/fastagi/fastbuild/api/internal/infra/console"
 	"github.com/fastagi/fastbuild/api/internal/wiring"
 )
 
-const defaultAssetPruneBatch = 100
+const defaultAssetPruneBatch = schedules.DefaultAssetPruneBatch
 
 type assetMaintainer interface {
 	Prune(context.Context, int) (int, error)
 }
 
-var errAssetMaintainerUnavailable = errors.New("asset maintainer is unavailable")
+var errAssetMaintainerUnavailable = schedules.ErrAssetMaintainerUnavailable
 
 // AssetPruneCommand removes expired private staging objects in one bounded batch.
 type AssetPruneCommand struct {
@@ -73,7 +73,8 @@ func runAssetPrune(ctx context.Context, maintainer assetMaintainer, batch int) (
 	if maintainer == nil {
 		return 0, errAssetMaintainerUnavailable
 	}
-	return maintainer.Prune(ctx, batch)
+	// The asset:prune schedule runs the same operation.
+	return schedules.PruneAssets(ctx, maintainer, batch)
 }
 
 func parseAssetPruneArgs(args []string) (int, error) {

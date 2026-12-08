@@ -28,9 +28,10 @@ reviewed them; official releases and local directories do not. Checksums are ver
 Agents read the `plugin-integration` skill and call the commands with `--format=json`. Agents that
 speak the Model Context Protocol can use the read-only tools of `fastbuild mcp` instead
 (`project_info`, `plugin_search`, `plugin_info`, `plugin_preview`, `plugin_status`, `plugin_doctor`,
-`plugin_slots`); installing stays an explicit CLI step the builder sees. The same server
-also carries the inner-loop tools (`context`, `sync`, `verify_changed`, `make_module`, and others);
-see [`api/docs/MCP.md`](../api/docs/MCP.md).
+`plugin_slots`); installing stays an explicit CLI step the builder sees. The same server answers
+questions about documents, routes, and commands; see [docs/README.md](../docs/README.md). It also
+carries the inner-loop tools (`context`, `sync`, `verify_changed`, `make_module`, and others); see
+[`api/docs/MCP.md`](../api/docs/MCP.md).
 
 ```bash
 claude mcp add fastbuild -- sh -c 'cd api && go run ./cmd/fastbuild mcp'   # Claude Code

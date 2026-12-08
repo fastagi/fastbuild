@@ -171,7 +171,35 @@ func TestPostgresDriverEnqueuesInsideTheCallersTransaction(t *testing.T) {
 	assert.EqualValues(t, 2, countTasks())
 }
 
+func TestPostgresDriverRoundTripsPayloadUnderSimpleProtocol(t *testing.T) {
+	// simple_protocol is the runtime default (DB_QUERY_EXEC_MODE); bytea-encoded payloads fail there.
+	db := openWorkflowPostgresWith(t, true)
+	driver, err := NewPostgresDriver(db)
+	require.NoError(t, err)
+	ctx := context.Background()
+	payload := workflowTestPayload(t, uuid.NewString(), "")
+
+	id, err := driver.PushTask(ctx, "default", payload)
+	require.NoError(t, err)
+	claim, err := driver.Claim(ctx, "default", time.Minute)
+	require.NoError(t, err)
+	require.NotNil(t, claim)
+	assert.Equal(t, id, claim.ID)
+	assert.JSONEq(t, string(payload), string(claim.Payload))
+
+	require.NoError(t, driver.Retry(ctx, claim, payload, time.Now().UTC(), errors.New("retry")))
+	retried, err := driver.Claim(ctx, "default", time.Minute)
+	require.NoError(t, err)
+	require.NotNil(t, retried)
+	assert.JSONEq(t, string(payload), string(retried.Payload))
+}
+
 func openWorkflowPostgres(t *testing.T) *gorm.DB {
+	t.Helper()
+	return openWorkflowPostgresWith(t, false)
+}
+
+func openWorkflowPostgresWith(t *testing.T, simpleProtocol bool) *gorm.DB {
 	t.Helper()
 	dsn := os.Getenv("FASTBUILD_TEST_POSTGRES_DSN")
 	if dsn == "" {
@@ -187,7 +215,7 @@ func openWorkflowPostgres(t *testing.T) *gorm.DB {
 	if !strings.Contains(dsn, "?") {
 		schemaDSN = dsn + "?search_path=" + schema
 	}
-	db, err := gorm.Open(postgres.Open(schemaDSN), &gorm.Config{})
+	db, err := gorm.Open(postgres.New(postgres.Config{DSN: schemaDSN, PreferSimpleProtocol: simpleProtocol}), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&TaskPO{}))
 	require.NoError(t, db.Exec(`CREATE UNIQUE INDEX idx_workflow_tasks_queue_idempotency ON workflow_tasks (queue, idempotency_key) WHERE idempotency_key IS NOT NULL`).Error)
@@ -199,4 +227,21 @@ func workflowTestPayload(t *testing.T, id, key string) []byte {
 	payload, err := json.Marshal(JobPayload{ID: id, Type: "testJob", Data: json.RawMessage(`{"value":1}`), MaxRetries: 3, IdempotencyKey: key, CreatedAt: time.Now().UTC()})
 	require.NoError(t, err)
 	return payload
+}
+
+func TestPostgresDriverClockControlsDelayedAvailability(t *testing.T) {
+	db := openWorkflowPostgres(t)
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	driver, err := NewPostgresDriver(db, WithClock(func() time.Time { return now }))
+	require.NoError(t, err)
+	ctx := context.Background()
+
+	require.NoError(t, driver.PushDelayed(ctx, "default", workflowTestPayload(t, uuid.NewString(), ""), time.Hour))
+	_, err = driver.Claim(ctx, "default", time.Minute)
+	require.ErrorIs(t, err, ErrQueueEmpty, "a delayed task is not claimable before its time")
+
+	now = now.Add(time.Hour)
+	claim, err := driver.Claim(ctx, "default", time.Minute)
+	require.NoError(t, err)
+	require.NoError(t, driver.Complete(ctx, claim))
 }

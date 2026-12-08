@@ -11,33 +11,213 @@ has an impact level:
 Newest changes come first. Merge the upstream branch, run `make check`, then work through the
 entries in order.
 
-## Unreleased — `apps/` and `packages/` layout
+## v0.27.1 — Patched dependencies
 
-### High — Deployable units moved under `apps/` and `packages/`
+Use this release instead of v0.27.0, which was tagged but never published. Apply the v0.27.0
+entries below as well.
 
-The repository root now holds `api`, `apps/web`, `apps/admin`, and `packages/contracts`
-instead of `api/`, `web/`, `admin/`, and `contracts/`. Behavior is unchanged: the Go module path
-stays `github.com/fastagi/fastbuild/api`, each unit keeps its own lockfile and pnpm policies, and
-Docker build contexts are still the unit directory. A fork adopts the layout before merging:
+### Medium — Go 1.26.11 is the minimum toolchain
+
+`api/go.mod` declares `go 1.26.11`, and `api/Dockerfile` pins the matching builder image by digest.
+Install Go 1.26.11 or newer, or let the Go toolchain download it. A fork that pins its own builder
+image should move it to 1.26.11 and update the digest in
+`tools/guards/check-container-supply-chain.py` and `api/scripts/verify-container.sh`.
+
+### Low — New pnpm overrides
+
+Each `pnpm-workspace.yaml` overrides `cross-spawn`, `minimatch`, `glob`, and `ws` to patched
+versions. A fork that edited an overrides block should take these entries and regenerate its
+lockfile with `pnpm install --lockfile-only`; `make dependency-scan` confirms the result.
+
+## v0.27.0 — Layout, shared packages, MFA and SSO, durable workflows, and startup validation
+
+### High — Web, Admin Console, and contracts moved under `apps/` and `packages/`
+
+`web/`, `admin/`, and `contracts/` are now `apps/web/`, `apps/admin/`, and `packages/contracts/`.
+`api/` stays at the repository root. Behavior is unchanged: the Go module path stays
+`github.com/fastagi/fastbuild/api`, and each unit keeps its own lockfile and pnpm policies. A fork
+adopts the layout before merging:
 
 ```bash
 mkdir -p apps packages
-git mv api api
 git mv web apps/web
 git mv admin apps/admin
 git mv contracts packages/contracts
-git commit -m "chore: move deployable units under apps/ and packages/"
+git commit -m "chore: move web, admin, and contracts under apps/ and packages/"
 ```
 
 Then merge upstream so Git matches the renames, and update fork-only references the merge did not
-touch: CI `working-directory`, path filters and cache paths, deploy scripts, Dockerfile build
-contexts called from outside the unit, editor settings, and docs links (sibling apps stay `../web/` from a unit root, while
-the contracts move from `../contracts/` to `../../packages/contracts/`).
+touch: CI `working-directory`, path filters and cache paths, deploy scripts, editor settings, and
+docs links. From `api/`, the contracts are `../packages/contracts/` and the apps are
+`../apps/web/` and `../apps/admin/`; from an app, the contracts are `../../packages/contracts/` and
+the API is `../../api/`.
 
 `fastbuild project:upgrade` and `fastbuild plugin:add` look for `api/go.mod` and
-`packages/contracts/openapi.yaml`, so run them only after the move. Registry plugin payloads now
-ship under `files/apps/...` and `files/packages/contracts/...`; a project on an older release keeps
-reading the registry from its own release tag and is unaffected until it upgrades.
+`packages/contracts/openapi.yaml`, so run them only after the move. Registry plugin payloads keep
+`files/api/...` and ship the rest under `files/apps/web/...`, `files/apps/admin/...`, and
+`files/packages/contracts/...`; a project on an older release keeps reading the registry from its
+own release tag and is unaffected until it upgrades.
+
+### High — Web and Admin Console images need the `packages` build context
+
+The build context is still the unit directory, but both Dockerfiles copy the shared packages from
+a named context. Add `--build-context packages=../../packages` to every `docker buildx build`
+(Compose: `additional_contexts`, as in `apps/web/docker-compose.yml`). The Web image runs from
+`/app/apps/web`: move a Next.js cache mount to `/app/apps/web/.next/cache` and update any
+hard-coded `server.js` path. A fork that adds a shared package to an app lists it in both
+`pnpm-workspace.yaml` and the Dockerfile.
+
+### High — Generated contract types moved to `@fastbuild/contract-types`
+
+Replace imports of `@/http/generated/openapi` with `@fastbuild/contract-types/openapi`, in fork
+features too. Each app needs `"@fastbuild/contract-types": "workspace:*"` and
+`../../packages/contract-types` in its `pnpm-workspace.yaml`; run `pnpm install` in each app, then
+`make sync`.
+
+### High — Login can return an MFA challenge
+
+A client that calls `POST /v1/login` directly must handle a `200` response with
+`mfa_required: true` and no `access_token`, then post `{ challenge_token, code }` to
+`POST /v1/auth/mfa/challenge/verify`. Nothing changes until a user enrolls, and enrollment needs
+`AUTH_MFA_ENCRYPTION_KEY`.
+
+Operator sign-in keeps its response shape. For an operator with TOTP enabled,
+`POST /v1/operator/session` answers `401 AUTH.MFA_REQUIRED` until the request also carries `code`
+(a TOTP or recovery code); a client must ask for the code and repeat the request with the same
+credentials. The Admin Console already does this. See `packages/contracts/OPERATORS.md`.
+
+### Medium — Three new migrations
+
+Run migrations. `2026_11_24_000000_add_native_refresh_to_authentication_sessions` adds refresh
+token columns, and `2026_11_24_010000_add_mfa_and_sso_tables` creates `user_mfa_methods`,
+`user_mfa_recovery_codes`, `mfa_challenges`, `sso_oidc_states`, and `user_identities`; both belong
+to the `user` starter. `2026_12_06_000000_create_workflow_runs_tables` creates the empty
+`workflow_runs` and `workflow_run_steps` tables for every starter selection.
+
+### Medium — New authentication configuration, all off or defaulted
+
+| Variable | Default | Rule |
+|---|---|---|
+| `AUTH_NATIVE_ACCESS_TTL` | `15m` | 1m to 24h, at most `AUTH_SESSION_TTL` |
+| `AUTH_MFA_ENCRYPTION_KEY` | empty (MFA unavailable) | at least 32 characters when set |
+| `AUTH_MFA_ISSUER` | `APP_NAME`, else `FastBuild` | |
+| `AUTH_MFA_CHALLENGE_TTL` | `5m` | 1m to 15m |
+| `AUTH_SSO_OIDC_PROVIDERS` | empty (SSO off) | JSON array; `issuer` and `redirect_uri` are https in production |
+| `AUTH_SSO_OIDC_STATE_TTL` | `10m` | 1m to 30m |
+| `AUTH_SSO_OIDC_TIMEOUT` | `10s` | 1s to 30s |
+
+An invalid value fails configuration validation at startup. See `api/.env.example` and
+`packages/contracts/AUTHENTICATION.md`.
+
+### Medium — `user` and application wiring changed
+
+`user.ProvideService` takes a trailing `MFAService`, `user.NewHandler` takes trailing
+`MFAService, SSOService`, and `user.ProviderSet` has new providers. `app.Application` has a new
+`Workflows` field (`*durable.Engine`, nil without a database). Run `cd api && make wire`;
+hand-written wiring or test fakes of the authentication service must add `NativeLogin`,
+`NativeRefresh`, and `NativeLogout`. `domain.CredentialSignIn.SignIn` takes a
+`secondFactor` argument after the password and can return `domain.ErrMFARequired` or
+`domain.ErrMFAInvalidCode`; a fork that calls or fakes it must pass the code through.
+
+### Medium — Startup stops on an invalid assembly
+
+`fastbuild serve` and `cmd/server` now validate routes, named middleware, error mappings, permission
+keys, and starter-owned migrations and seeders before listening, and exit non-zero with every
+problem listed. A fork that started with a duplicate route, an unknown middleware name, a
+conflicting error mapping, or a route guard on a key outside the permission catalog must fix it;
+run `fastbuild doctor` to see the list. `bootstrap.NewHttpKernel` is now
+`bootstrap.BuildHttpKernel`, which returns the problems, and `bootstrap.RegisterHTTPRoutes` is
+`bootstrap.AssembleHTTPRoutes` (or `AssembleHTTPRouter` when the caller needs the router). See
+`api/docs/CONFIGURATION.md#assembly-validation`.
+
+### Medium — Async events and in-process jobs wait for the commit
+
+Inside `database.RunInTransaction` or `RunInSavepoint`, the event bus starts async handlers and
+`PublishAsync` deliveries, and the `sync` and `memory` queue drivers run a dispatched job, only
+after the outermost commit; a rollback discards them. Code that relied on a handler or job running
+before the transaction ended must do that work inline. Code that opens its own transaction with
+`db.Transaction` and `database.ContextWithTransaction` is unchanged: its side effects still run
+immediately. Move it to `database.RunInTransaction` to get the new behavior. See
+`api/docs/DATABASE.md`.
+
+### Medium — The scheduler now runs maintenance commands
+
+With `SCHEDULER_ENABLED=true` (default `false`), `workflow:schedule:work` and `fastbuild work` run
+`ratelimit:prune`, `auth-session:prune`, `workflow:prune`, `asset:prune`, `webhook:prune`, and
+`usage:prune` for the starters and drivers in use; before this release the scheduler registered
+nothing. A deployment that enables the scheduler and also keeps the maintenance CronJobs runs each
+prune twice, which is harmless but redundant: drop one of the two. `audit:prune` is still manual.
+`fastbuild work` is optional; `workflow:work`, `webhook:work`, and `notification:work` are
+unchanged.
+
+With a database, the scheduler also runs `workflow:runs:recover` every minute and
+`workflow:runs:prune` hourly; both are single cheap statements while no durable workflow is in
+use. See `api/docs/DURABLE_WORKFLOWS.md`.
+
+### Medium — Radix is replaced by `@ui-sdk/react`
+
+Fork components that import `@radix-ui/*` directly fail the guards, and those packages are no
+longer installed. Use the `@/components/ui` wrappers or `@ui-sdk/react`. `Select` is a native
+`<select>`: custom item content, and tests that open a Radix listbox, must change (see
+`apps/admin/src/test/select.ts`).
+
+### Medium — Scripts and guards moved to `tools/`
+
+Root `scripts/` is removed. Update fork CI, hooks, and docs that call the old paths:
+`scripts/dev.sh` is `tools/dev/dev.sh`; `container-security.sh`, `dependency-security.sh`, and
+`validate-container-sbom.py` are under `tools/ci/`; `release-check.sh`, `verify-init-project.sh`,
+and `verify-plugin.sh` are under `tools/scaffold/`. Guards moved from
+`.agents/skills/fastbuild-framework-review/scripts/` to `tools/guards/` and `tools/scaffold/`.
+Make target names are unchanged.
+
+### Medium — Root skills moved into layers
+
+`.agents/skills/<name>/` is now `.agents/skills/core/<name>/` or `.agents/skills/scaffold/<name>/`.
+`run-tiers.sh` is at `.agents/skills/core/verification-before-completion/scripts/run-tiers.sh`;
+update CI steps that call it. Move fork-owned skills to `.agents/skills/org/` or
+`.agents/skills/domain/`, then run `cd api && go run ./cmd/fastbuild agent:sync`.
+
+### Low — Route catalog is schema version 2 and the permission guard takes the catalog
+
+`fastbuild route:list --format=json` reports `"schema_version": 2`, and a route object may carry an
+optional `required_permission`. A consumer that validates the version 1 schema strictly must accept
+the new version and field. `permission.NewGuard` takes the permission catalog as a second argument;
+regenerate Wire output if your wiring constructs the guard. Routes may declare their key with
+`RequirePermission(key)`; existing `guard.Require(key)` middleware keeps working.
+
+### Low — Handlers may return a result or an error
+
+`pkg/handler.Wrap` registers a `func(*gin.Context) (any, error)` handler and writes the shared
+envelope for it. The permission starter's handlers use it with unchanged responses. Existing
+`gin.HandlerFunc` handlers and the `pkg/handler` bind helpers are unchanged; nothing needs to move.
+
+### Low — Feature tests can clone a migrated template
+
+`CreatePostgresDatabase` is unchanged. A fork's own PostgreSQL tests may switch to
+`CreatePostgresDatabaseFromTemplate` and call `RunWithPostgresCleanup` from `TestMain`; see
+`api/docs/DATABASE.md`.
+
+### Low — `make api-check` runs `wire-check` and `archlint`
+
+A fork whose API code fails the `orgscope` or `ownedgo` analyzer now fails `make api-check`. Run
+`cd api && make archlint` to see the findings.
+
+### Low — CI triggers changed
+
+`ci.yml` no longer runs on push to `main`. `e2e.yml` and `plugins.yml` run weekly and on demand;
+`container.yml`, `web-container.yml`, `admin-container.yml`, and `perf.yml` run on demand only. A
+fork whose branch protection requires those checks on pull requests must restore the triggers or
+drop the requirement.
+
+### Low — Desktop and mobile apps are optional
+
+A fork that does not ship them may delete `apps/desktop` or `apps/mobile` together with its job
+in `.github/workflows/ci.yml` and its `*-check` target in `Makefile`.
+
+### Low — Maintainer documents moved to `docs/scaffold/`
+
+Update links to `docs/ROADMAP.md`, `docs/VERSIONING.md`, `docs/BRANCHING_AND_RELEASES.md`, and
+`docs/plans/`.
 
 ## v0.26.0 — Admin deployment, route boundaries, and observability
 

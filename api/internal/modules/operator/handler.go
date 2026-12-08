@@ -80,6 +80,8 @@ func (h *Handler) Name() string {
 type signInRequest struct {
 	Identifier string `json:"identifier" binding:"required,max=100"`
 	Password   string `json:"password" binding:"required,max=128"`
+	// Code is the TOTP or recovery code of an operator with MFA enabled.
+	Code string `json:"code" binding:"omitempty,min=6,max=32"`
 }
 
 type operatorResponse struct {
@@ -117,7 +119,7 @@ func (h *Handler) SignIn(c *gin.Context) {
 	if !handler.BindJSON(c, &req) {
 		return
 	}
-	issued, err := h.service.SignIn(c.Request.Context(), req.Identifier, req.Password)
+	issued, err := h.service.SignIn(c.Request.Context(), req.Identifier, req.Password, req.Code)
 	if err != nil {
 		writeError(c, "Operator sign-in failed", err)
 		return
@@ -211,6 +213,10 @@ func writeError(c *gin.Context, message string, err error) {
 	switch {
 	case errors.Is(err, domain.ErrInvalidCredentials):
 		response.AbortWithCode(c, http.StatusUnauthorized, domain.CodeInvalidCredentials, "Invalid credentials")
+	case errors.Is(err, domain.ErrMFARequired):
+		response.AbortWithCode(c, http.StatusUnauthorized, domain.CodeMFARequired, "Verification code required")
+	case errors.Is(err, domain.ErrMFAInvalidCode):
+		response.AbortWithCode(c, http.StatusUnauthorized, domain.CodeMFAInvalidCode, "Invalid verification code")
 	case errors.Is(err, domain.ErrSignInThrottled):
 		response.AbortWithCode(c, http.StatusTooManyRequests, response.ErrorCodeRateLimited, "Too many requests")
 	case errors.Is(err, domain.ErrAuthenticationRequired):

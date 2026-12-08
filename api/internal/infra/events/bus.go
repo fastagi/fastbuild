@@ -2,10 +2,11 @@ package events
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"runtime/debug"
 	"sort"
 	"sync"
+	"sync/atomic"
 
 	"github.com/google/uuid"
 )
@@ -19,17 +20,45 @@ type EventBus struct {
 	closed     bool
 	// inFlight counts asynchronous deliveries so Shutdown can wait for them.
 	inFlight sync.WaitGroup
+	// afterCommit postpones asynchronous deliveries published inside a transaction. Nil starts
+	// them immediately.
+	afterCommit AfterCommitFunc
+}
+
+// AfterCommitFunc runs fn once the transaction carried by ctx has committed and drops it when that
+// transaction rolls back. Without a transaction in ctx it must call fn(ctx) before returning.
+// database.AfterCommit satisfies it.
+type AfterCommitFunc func(ctx context.Context, fn func(ctx context.Context))
+
+// Option configures an EventBus.
+type Option func(*EventBus)
+
+// WithAfterCommit makes the bus transaction-aware. An event published with a transaction context
+// reaches its async-subscribed handlers, and PublishAsync delivers at all, only after that
+// transaction commits; a rollback drops those deliveries. Handlers subscribed synchronously still
+// run inline, inside the publisher's transaction.
+//
+// Shutdown waits for a deferred delivery only once its transaction has committed. A delivery
+// whose transaction commits after the bus was closed is dropped and logged.
+func WithAfterCommit(afterCommit AfterCommitFunc) Option {
+	return func(b *EventBus) { b.afterCommit = afterCommit }
 }
 
 // EventMiddleware wraps event handling for cross-cutting concerns
 type EventMiddleware func(next EventHandler) EventHandler
 
 // NewEventBus creates a new event bus
-func NewEventBus() *EventBus {
-	return &EventBus{
+func NewEventBus(opts ...Option) *EventBus {
+	bus := &EventBus{
 		handlers:   make([]handlerEntry, 0),
 		middleware: make([]EventMiddleware, 0),
 	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(bus)
+		}
+	}
+	return bus
 }
 
 // Subscribe registers a handler for an event pattern with optional configuration.
@@ -92,7 +121,9 @@ func (b *EventBus) Use(middleware ...EventMiddleware) {
 	b.middleware = append(b.middleware, middleware...)
 }
 
-// Publish sends an event to all matching subscribers synchronously.
+// Publish sends an event to all matching subscribers synchronously. Handlers subscribed with
+// WithAsync start in their own goroutine; with WithAfterCommit configured and a transaction in
+// ctx they start only after it commits.
 // If the event does not satisfy the infra.Event interface, it is automatically wrapped with metadata.
 func (b *EventBus) Publish(ctx context.Context, e BasicEvent) error {
 	b.mu.RLock()
@@ -141,13 +172,15 @@ func (b *EventBus) dispatchLocked(ctx context.Context, e BasicEvent) error {
 
 		if entry.async {
 			// Async handlers don't block; errors are logged but not propagated.
-			go func(h EventHandler, e Event) {
-				defer b.inFlight.Done()
-				defer recoverAsyncHandler(e)
-				if err := h(ctx, e); err != nil {
-					log.Printf("event bus: async handler for %q failed: %v", e.EventName(), err)
+			b.startAsync(ctx, event.EventName(), func(deliveryCtx context.Context) {
+				defer recoverAsyncHandler(deliveryCtx, event)
+				if err := handler(deliveryCtx, event); err != nil {
+					slog.ErrorContext(deliveryCtx, "events.async_handler_failed",
+						"event", event.EventName(),
+						"error", err,
+					)
 				}
-			}(handler, event)
+			})
 			continue
 		}
 
@@ -158,15 +191,68 @@ func (b *EventBus) dispatchLocked(ctx context.Context, e BasicEvent) error {
 	return firstErr
 }
 
+// Asynchronous delivery states, see startAsync.
+const (
+	asyncDeliveryPending int32 = iota
+	asyncDeliveryInline
+	asyncDeliveryDeferred
+)
+
+// startAsync runs deliver in its own goroutine. The caller has already counted the delivery in
+// inFlight. Without a transaction that count is released when deliver returns. Inside one, the
+// delivery waits for the commit: the count is released now, because a rollback would never
+// release it, and taken again when the commit hook runs.
+func (b *EventBus) startAsync(ctx context.Context, eventName string, deliver func(context.Context)) {
+	launch := func(deliveryCtx context.Context) {
+		go func() {
+			defer b.inFlight.Done()
+			deliver(deliveryCtx)
+		}()
+	}
+	if b.afterCommit == nil {
+		launch(ctx)
+		return
+	}
+
+	var state atomic.Int32
+	b.afterCommit(ctx, func(commitCtx context.Context) {
+		if state.CompareAndSwap(asyncDeliveryPending, asyncDeliveryInline) {
+			launch(commitCtx)
+			return
+		}
+		b.mu.RLock()
+		if b.closed {
+			b.mu.RUnlock()
+			slog.WarnContext(commitCtx, "events.deferred_delivery_dropped",
+				"event", eventName,
+				"reason", "event bus closed before the transaction committed",
+			)
+			return
+		}
+		b.inFlight.Add(1)
+		b.mu.RUnlock()
+		launch(commitCtx)
+	})
+	if state.CompareAndSwap(asyncDeliveryPending, asyncDeliveryDeferred) {
+		b.inFlight.Done()
+	}
+}
+
 // recoverAsyncHandler keeps a panicking asynchronous handler from terminating the process.
-func recoverAsyncHandler(e Event) {
+func recoverAsyncHandler(ctx context.Context, e Event) {
 	if recovered := recover(); recovered != nil {
-		log.Printf("event bus: async handler for %q panicked: %v\n%s", e.EventName(), recovered, debug.Stack())
+		slog.ErrorContext(ctx, "events.async_handler_panicked",
+			"event", e.EventName(),
+			"panic", recovered,
+			"stack", string(debug.Stack()),
+		)
 	}
 }
 
 // PublishAsync sends an event to all matching subscribers asynchronously.
 // Does not wait for handlers to complete and does not return errors. Shutdown waits for it.
+// With WithAfterCommit configured and a transaction in ctx, the whole delivery, synchronous
+// handlers included, waits for the commit and runs outside the transaction.
 func (b *EventBus) PublishAsync(ctx context.Context, e BasicEvent) {
 	b.mu.RLock()
 	if b.closed {
@@ -176,17 +262,20 @@ func (b *EventBus) PublishAsync(ctx context.Context, e BasicEvent) {
 	b.inFlight.Add(1)
 	b.mu.RUnlock()
 
-	go func() {
-		defer b.inFlight.Done()
+	b.startAsync(ctx, e.EventName(), func(deliveryCtx context.Context) {
 		defer func() {
 			if recovered := recover(); recovered != nil {
-				log.Printf("event bus: async publish of %q panicked: %v\n%s", e.EventName(), recovered, debug.Stack())
+				slog.ErrorContext(deliveryCtx, "events.async_publish_panicked",
+					"event", e.EventName(),
+					"panic", recovered,
+					"stack", string(debug.Stack()),
+				)
 			}
 		}()
 		// Deliver even if Shutdown began after this publish was accepted.
 		b.mu.RLock()
-		_ = b.dispatchLocked(ctx, e) //nolint:errcheck // fire-and-forget by API contract
-	}()
+		_ = b.dispatchLocked(deliveryCtx, e) //nolint:errcheck // fire-and-forget by API contract
+	})
 }
 
 // findMatchingHandlers returns all handlers that match the event name

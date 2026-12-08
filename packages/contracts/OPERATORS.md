@@ -48,7 +48,7 @@ Unsafe operator requests are recorded by the audit middleware with the operator 
 
 | Operation | Method and path | Request | Success |
 |---|---|---|---|
-| Sign in | `POST /v1/operator/session` | `Origin`; `{ identifier, password }` | `200 { operator, csrf_token }`, sets the cookie |
+| Sign in | `POST /v1/operator/session` | `Origin`; `{ identifier, password, code? }` | `200 { operator, csrf_token }`, sets the cookie |
 | Current operator | `GET /v1/operator/session` | Cookie | `200 { operator, csrf_token }` |
 | Sign out | `DELETE /v1/operator/session` | Cookie, `Origin`, `X-CSRF-Token` | `204`, expires the cookie |
 
@@ -62,6 +62,15 @@ sessions: a credential from the public `POST /v1/login` is rejected with `401 AU
 even when its account holds an operator grant.
 Unknown, wrong, and disabled accounts all return `AUTH.INVALID_CREDENTIALS`.
 
+An operator whose account has MFA enabled (see [`AUTHENTICATION.md`](AUTHENTICATION.md)) must send
+`code`, a TOTP or one-time recovery code of 6 to 32 characters, in the same request. Without it
+sign-in returns `401 AUTH.MFA_REQUIRED` and no session, and the client repeats the request with the
+code; a wrong or already used code returns `401 AUTH.MFA_INVALID_CODE`. The second factor is
+checked only after the password and the operator grant, so neither response is given to a caller
+with a wrong password or without a grant. Both count against the per-account quota. `code` is
+ignored for an account without MFA. Operators enable and disable MFA on their account through the
+`/v1/auth/mfa/*` endpoints of the public session, not through an operator session.
+
 Sign-out without a cookie, or with an already revoked session, returns `204` and expires the cookie.
 
 ### Errors
@@ -72,6 +81,8 @@ Sign-out without a cookie, or with an already revoked session, returns `204` and
 | Field violation | 422 | `COMMON.VALIDATION_FAILED` |
 | Missing, unknown, expired, or revoked session, or one not issued by operator sign-in | 401 | `AUTH.UNAUTHORIZED` |
 | Wrong credentials, unknown or disabled account at sign-in | 401 | `AUTH.INVALID_CREDENTIALS` |
+| Operator with MFA enabled signs in without `code` | 401 | `AUTH.MFA_REQUIRED` |
+| Wrong or already used `code` at sign-in | 401 | `AUTH.MFA_INVALID_CODE` |
 | Session whose account was later disabled | 403 | `AUTH.ACCOUNT_DISABLED` |
 | Caller has no operator grant | 403 | `OPERATOR.FORBIDDEN` |
 | `Origin` missing on an unsafe method, or present on any method and not allowed by the operator starter | 403 | `OPERATOR.ORIGIN_REJECTED` |

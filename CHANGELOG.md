@@ -13,6 +13,96 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   regenerate derived artifacts, and verify without leaving MCP. `sync`, `make_module`, and
   `make_feature` write to the project and are not marked read-only. Runs are time- and
   output-bounded and fail with a structured error. See `api/docs/MCP.md`.
+
+## v0.27.1 — 2026-12-07
+
+The v0.27.0 tag exists, but its release was not published: the dependency scan in the release
+workflow found the advisories below. This release carries the same code with patched dependencies.
+
+### Security
+
+- **Go 1.26.11.** `api/go.mod`, the API builder image, and its pinned digest move from 1.26.10 to
+  1.26.11, which fixes a standard-library advisory (GO-2026-6859).
+- **OpenTelemetry 1.47.0.** `go.opentelemetry.io/otel`, `otel/sdk`, `otel/trace`, and the OTLP and
+  stdout trace exporters move from 1.46.0 (GO-2026-6974).
+- **npm overrides.** Every app and `packages/contracts` now resolve `cross-spawn` 7.1.1,
+  `minimatch` 11.0.10, `glob` 14.0.6, and `ws` 8.23.0 through `pnpm-workspace.yaml` overrides.
+
+### Changed
+
+- README: describes the five apps, the eleven starters, the runtime, the shared contract, the
+  coding-agent tooling, and the security defaults.
+
+## v0.27.0 — 2026-12-06
+
+### Added
+
+- **TOTP multi-factor authentication (API).** The `user` starter adds `GET /v1/auth/mfa/status`,
+  `POST /v1/auth/mfa/totp/enroll`, `/totp/verify`, `/totp/disable`, and the public
+  `POST /v1/auth/mfa/challenge/verify`. Secrets are encrypted with `AUTH_MFA_ENCRYPTION_KEY`; MFA is
+  unavailable until it is set. Activation returns eight single-use recovery codes. See
+  `packages/contracts/AUTHENTICATION.md`.
+- **Enterprise OIDC single sign-on (API).** `GET /v1/auth/sso/providers`,
+  `POST /v1/auth/sso/oidc/start`, and `POST /v1/auth/sso/oidc/callback` sign in through the
+  providers in `AUTH_SSO_OIDC_PROVIDERS` (empty by default), with PKCE and single-use state.
+- **Native-client token pairs (API).** `POST /v1/auth/native/login`, `/refresh`, and `/logout`
+  issue a short access token (`AUTH_NATIVE_ACCESS_TTL`, default `15m`) and a rotating refresh token
+  stored only as a hash.
+- **Operator sign-in second factor (API, Admin Console).** `POST /v1/operator/session` accepts an
+  optional `code`. For an operator with TOTP enabled it answers `401 AUTH.MFA_REQUIRED` without the
+  code and `401 AUTH.MFA_INVALID_CODE` with a wrong one, and issues the session only with a valid
+  TOTP or recovery code. The Admin Console asks for the code and repeats sign-in. See
+  `packages/contracts/OPERATORS.md`.
+- Error codes `AUTH.MFA_REQUIRED`, `AUTH.MFA_INVALID_CODE`, `AUTH.MFA_CHALLENGE_INVALID`,
+  `AUTH.MFA_ALREADY_ENABLED`, `AUTH.MFA_NOT_ENABLED`, `AUTH.SSO_PROVIDER_NOT_FOUND`, `AUTH.SSO_STATE_INVALID`, and
+  `AUTH.SSO_EXCHANGE_FAILED`.
+- Web: an MFA step and SSO provider buttons on sign-in and a TOTP panel in console settings. Admin
+  Console: an MFA step on sign-in and an MFA card in preferences. See Known limitations below.
+- **Shared packages.** `packages/config`, `packages/tokens`, `packages/core`,
+  `packages/api-client`, `packages/ui`, and `packages/contract-types`. Each app lists the packages
+  it uses in its own `pnpm-workspace.yaml`; there is no root workspace.
+  `tools/guards/check-import-direction.py` keeps apps from importing each other and packages from
+  importing apps or forming cycles.
+- **Desktop client.** `apps/desktop` is an Electron + Vite + React 19 app with tokens in the OS
+  keychain and an MFA challenge at sign-in.
+- **Mobile client.** `apps/mobile` is an Expo Router + NativeWind app with tokens in
+  `expo-secure-store`.
+- `make desktop-check` and `make mobile-check`, with `Desktop` and `Mobile` jobs in `ci.yml`.
+  `make check` does not include them.
+- `make sync` regenerates every derived artifact (Wire graph, OpenAPI fragments, contract types,
+  starter catalog, golden schema) and `make sync-check` fails when one is stale.
+  `make verify-changed` runs the narrowest checks for the changed files. See `docs/CI.md`.
+- `fastbuild agent:sync` generates `.claude/CLAUDE.md`, `.cursor/rules/fastbuild.mdc`, and
+  `.codex/instructions.md` from `.agents/config.yaml`, and `fastbuild context --changed` lists
+  changed files, impacted units, contracts, and verification commands.
+- `make:module --scope=organization` generates an organization-confined starter with isolation
+  tests, and `make:feature <name> --web` writes its tested Web feature.
+- `make archlint` (API) runs the `orgscope` and `ownedgo` analyzers; `make api-check` and CI run it.
+- **Error-returning handlers (API).** `pkg/handler.Wrap` registers a
+  `func(*gin.Context) (any, error)` handler and writes the shared envelope for it. The permission
+  starter's handlers use it. See `api/docs/ADDING_MODULE.md`.
+- **Durable workflows (API).** `internal/capabilities/workflow/durable` runs a Go function made of
+  named steps to its end across restarts, deploys, and long waits, on the PostgreSQL queue. A
+  finished step is never run again; a step retries with backoff and gets a stable idempotency key;
+  `Sleep` and typed tokens (`NewToken`, `Wait`, `Resume`) wait without holding a worker; `Start`,
+  `StartOnce`, and `Resume` follow `database.RunInTransaction`. Runs are leased with fencing
+  tokens, recovered by the `workflow:runs:recover` schedule, pruned by `workflow:runs:prune`, and
+  operated with `workflow:runs`, `:show`, `:retry`, `:cancel`, `:prune`, and `:recover`.
+  `durabletest` is an in-memory engine for unit tests. There is no HTTP surface. See
+  `api/docs/DURABLE_WORKFLOWS.md`.
+- `workflow.QueueManager.RegisterJobFactory` lets a queue job carry dependencies without a global,
+  and `workflow.WithClock` gives the PostgreSQL queue driver a controllable clock for tests.
+- **Assembly validation at startup.** `fastbuild serve`, `cmd/server`, `fastbuild doctor`, and
+  `route:list` run one pass over routes, named middleware, error mappings, permission keys, and
+  starter-owned migrations and seeders, and report every problem together with a stable code, the
+  owning starter, and a fix hint. `serve` exits before listening; `doctor --format=json` emits the
+  same list. See `api/docs/CONFIGURATION.md#assembly-validation`.
+- **Agent documentation entry point.** `docs/README.md` maps each scope to its `AGENTS.md`
+  authority map, and `fastbuild mcp` gains read-only `docs_list`, `docs_read`, `route_catalog`, and
+  `command_list` tools. `docs_read` reads documentation only and refuses paths that leave the
+  project.
+- `upgrading-fastbuild` skill for `project:upgrade`, `UPGRADING.md`, and the plugin lock file, and
+  `admin-contract-data` skill for contract-bound Admin Console services.
 - End-to-end coverage for the main Web and Admin Console flows (registration, organizations,
   webhook endpoints, API keys, assets, command palette, audit details, route errors), WCAG AA checks
   with axe in light and dark mode, and screenshot comparison at phone and desktop widths.
@@ -22,15 +112,59 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   the API `request_id`. Unknown console routes in both shells keep the navigation.
 - Web `PageContainer`, `PageHeader`, `EmptyState`, `ResponsiveTable`, and `UserAvatar` primitives;
   Admin Console `Button` `loading` prop and `StatusBadge` `metadata` variant.
+- **One worker process.** `fastbuild work` runs the queue worker, the scheduler, and the webhook
+  and notification delivery loops of the selected starters in one process, with `--only` to narrow
+  the set. A failed or panicking loop stops the process so its supervisor restarts it.
+  `workflow:work`, `webhook:work`, and `notification:work` are unchanged.
+- **Built-in maintenance schedules.** With `SCHEDULER_ENABLED=true`, the scheduler runs
+  `ratelimit:prune`, `auth-session:prune`, `workflow:prune`, `asset:prune`, `webhook:prune`, and
+  `usage:prune` for the starters and drivers in use, one replica at a time through a PostgreSQL
+  advisory lock. `workflow:schedule:list` shows them. `audit:prune` stays manual. See
+  `api/docs/WORKFLOW.md`.
+- `deploy/kubernetes/components/unified-worker` and `overlays/example-single-worker` deploy the
+  single worker as an alternative to the per-worker components and maintenance CronJobs.
+- `workflow:schedule:run` and `workflow:schedule:work` wire the application and register the
+  built-in schedules; before, no schedule was registered and they did nothing.
+- **Transaction-aware side effects (API).** `database.RunInTransaction` and `RunInSavepoint` own a
+  transaction and run `database.AfterCommit` hooks once after the outermost commit; a rollback
+  discards them. The event bus starts async handlers and `PublishAsync` deliveries only after the
+  publisher's transaction commits, and the `sync` and `memory` queue drivers hold a job dispatched
+  inside a transaction until then. See `api/docs/DATABASE.md` and `api/docs/WORKFLOW.md`.
+- **Route-declared permissions.** A route or group states its permission key with
+  `RequirePermission(key)`. The `permission` starter's guard enforces it before the handler, route
+  assembly rejects an unknown key or a route missing `auth` or `organization_context`, and the key
+  appears as `required_permission` in `route:list` and as `x-required-permission` in
+  `openapi.yaml`, which `check:routes` compares. The permission starter's routes declare their keys.
+  A bad declaration is reported by assembly validation as `permission.declaration_invalid`.
 
 ### Changed
 
+- **Faster PostgreSQL tests.** API feature tests clone each test's database from a template that
+  the production migration path fills once per process and starter selection
+  (`CreatePostgresDatabaseFromTemplate`), instead of migrating every database. Isolation is still
+  one database per test. Test helpers share one maintenance pool, and stale `fastbuild_*` test
+  databases, templates, and schemas left by killed runs are reaped after one hour.
+- The route catalog is schema version 2: route objects may carry `required_permission`.
+- `POST /v1/login` returns `mfa_required` with a challenge token instead of a session when the
+  account has TOTP enabled. Native login and the SSO callback do the same.
+- **Web and Admin Console primitives use `@ui-sdk/react`** instead of `@radix-ui/*`. The
+  `components/ui` wrappers keep their API; `Select` renders a native `<select>`.
+- **One copy of the generated contract types.** `packages/contracts` generates `openapi.ts` into
+  `packages/contract-types`; Web and Admin Console import `@fastbuild/contract-types/openapi`.
+- Web and Admin Console images take the shared packages through a named BuildKit context
+  (`--build-context packages=../../packages`).
+- **Tooling layout.** Root `scripts/` and the guard scripts moved to `tools/dev/`, `tools/ci/`,
+  `tools/guards/`, and `tools/scaffold/`.
+- **Skill layers.** Root skills live under `.agents/skills/core/`, `scaffold/`, `org/`, and
+  `domain/`. `project:init` removes `registry/`, `tools/scaffold/`, `.agents/skills/scaffold/`, and
+  `docs/scaffold/`.
+- Maintainer documents moved to `docs/scaffold/`.
 - **Leaner CI by default.** Merges to `main` no longer rerun the suite; end-to-end and plugin
   checks run weekly and on demand instead of on pull requests; container and performance checks run
   on demand, and `release.yml` still builds and scans every image. See `docs/CI.md`.
-- **Repository layout.** `api/`, `web/`, and `admin/` moved to `apps/`, and `contracts/` moved to
-  `packages/contracts/`. Paths in CI, scripts, docs, skills, and registry payloads follow the move;
-  behavior, the Go module path, and per-unit lockfiles are unchanged.
+- **Repository layout.** `web/` and `admin/` moved to `apps/`, and `contracts/` moved to
+  `packages/contracts/`; `api/` stays at the root. Paths in CI, scripts, docs, skills, and registry
+  payloads follow the move; behavior, the Go module path, and per-unit lockfiles are unchanged.
 - Sign-in and registration validate inline and state the password rule. Registration takes optional
   legal links through `RegisterForm`'s `legalLinks` prop; the disabled GitHub button is gone.
 - The Admin Console overview leads with API, Database, and Failed deliveries. Users rows show name
@@ -39,6 +173,9 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 
 ### Fixed
 
+- The PostgreSQL workflow queue could not enqueue or retry a task under `simple_protocol`, the
+  default `DB_QUERY_EXEC_MODE`: the JSON payload was sent as `bytea` and rejected by the `jsonb`
+  column. The payload is now bound as text.
 - Web `max-w-*` utilities and dialog sizes use Tailwind's scale; a theme override had made them far
   too wide.
 - Dark mode: brand panels are readable, Web menu highlights and skeletons are visible, and the
@@ -58,6 +195,17 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   `SecurityFatalError`.
 - `make dev` prints why a migration, seed, or operator grant failed instead of exiting silently.
 - The Web asset upload input has an accessible name.
+- Admin Console: a `401` in the middle of a session redirects to `/login` with a return path.
+- Web registration no longer requires the terms checkbox when no legal links are configured.
+
+### Known limitations
+
+- The Admin Console MFA card in preferences calls the user-session `/v1/auth/mfa/*` endpoints,
+  which the operator cookie session cannot reach, so it shows its fallback. Operators enable or
+  disable TOTP on their account from the Web app.
+- Web has no page that receives the identity provider's redirect, so OIDC sign-in cannot complete
+  from the Web UI. The API endpoints and the Web route handlers are in place.
+- Expired `mfa_challenges` and `sso_oidc_states` rows are not pruned.
 
 ## v0.26.0 — 2026-10-25
 

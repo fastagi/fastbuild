@@ -459,7 +459,6 @@ export const enUS = {
         passwordRequired: 'Enter your password.',
         mfaCodeRequired: 'Enter your verification or recovery code.',
         mfaInvalidCode: 'The verification or recovery code is invalid.',
-        mfaChallengeExpired: 'Your verification session expired. Please sign in again.',
         invalidCredentials: 'The username or password is incorrect.',
         notOperator: 'This account does not have platform-operator access.',
         rateLimited: 'Too many sign-in attempts. Wait a moment and try again.',

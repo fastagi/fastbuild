@@ -436,7 +436,6 @@ const zhHans = {
         passwordRequired: '请输入密码。',
         mfaCodeRequired: '请输入验证码或恢复码。',
         mfaInvalidCode: '验证码或恢复码无效。',
-        mfaChallengeExpired: '验证会话已过期，请重新登录。',
         invalidCredentials: '用户名或密码不正确。',
         notOperator: '该账号没有平台运维权限。',
         rateLimited: '登录尝试过于频繁，请稍后再试。',

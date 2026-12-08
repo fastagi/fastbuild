@@ -8,10 +8,10 @@ package wiring
 
 import (
 	"github.com/fastagi/fastbuild/api/internal/app"
+	"github.com/fastagi/fastbuild/api/internal/infra"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
 	"github.com/fastagi/fastbuild/api/internal/infra/database"
 	"github.com/fastagi/fastbuild/api/internal/infra/email"
-	"github.com/fastagi/fastbuild/api/internal/infra/events"
 	"github.com/fastagi/fastbuild/api/internal/infra/migration"
 	"github.com/fastagi/fastbuild/api/internal/infra/ratelimit"
 	"github.com/fastagi/fastbuild/api/internal/infra/storage"
@@ -43,10 +43,14 @@ func InitApplication() (*app.Application, error) {
 		return nil, err
 	}
 	service := email.NewService(configConfig)
-	eventBus := events.NewEventBus()
+	eventBus := infra.NewEventBus()
 	repository := migration.NewDatabaseRepositoryProvider(db)
 	migrator := migration.NewMigratorProvider(repository, db, eventBus)
 	stores, err := ratelimit.ProvideStores(configConfig, db)
+	if err != nil {
+		return nil, err
+	}
+	engine, err := infra.NewDurableWorkflows(configConfig, db)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +84,7 @@ func InitApplication() (*app.Application, error) {
 		return nil, err
 	}
 	permissionService := permission.NewService(permissionRepository, catalog)
-	guard := permission.NewGuard(permissionService)
+	guard := permission.NewGuard(permissionService, catalog)
 	permissionHandler := permission.NewHandler(permissionService, guard)
 	notificationRepository := notification.NewRepository(db)
 	emailSender := notification.ProvideEmailSender(service)
@@ -162,6 +166,7 @@ func InitApplication() (*app.Application, error) {
 		EventBus:               eventBus,
 		Migrator:               migrator,
 		RateLimitStores:        stores,
+		Workflows:              engine,
 		Starters:               registry,
 		AuditRecorder:          auditService,
 		AuditMaintainer:        auditService,
@@ -195,10 +200,14 @@ func InitApplicationWithConfig(cfg *config.Config) (*app.Application, error) {
 		return nil, err
 	}
 	service := email.NewService(cfg)
-	eventBus := events.NewEventBus()
+	eventBus := infra.NewEventBus()
 	repository := migration.NewDatabaseRepositoryProvider(db)
 	migrator := migration.NewMigratorProvider(repository, db, eventBus)
 	stores, err := ratelimit.ProvideStores(cfg, db)
+	if err != nil {
+		return nil, err
+	}
+	engine, err := infra.NewDurableWorkflows(cfg, db)
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +241,7 @@ func InitApplicationWithConfig(cfg *config.Config) (*app.Application, error) {
 		return nil, err
 	}
 	permissionService := permission.NewService(permissionRepository, catalog)
-	guard := permission.NewGuard(permissionService)
+	guard := permission.NewGuard(permissionService, catalog)
 	permissionHandler := permission.NewHandler(permissionService, guard)
 	notificationRepository := notification.NewRepository(db)
 	emailSender := notification.ProvideEmailSender(service)
@@ -314,6 +323,7 @@ func InitApplicationWithConfig(cfg *config.Config) (*app.Application, error) {
 		EventBus:               eventBus,
 		Migrator:               migrator,
 		RateLimitStores:        stores,
+		Workflows:              engine,
 		Starters:               registry,
 		AuditRecorder:          auditService,
 		AuditMaintainer:        auditService,

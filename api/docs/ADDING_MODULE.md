@@ -71,6 +71,51 @@ service_test.go
 - Ensure account/resource lifecycle hooks activate only with their owning starter.
 - Pass the same `OPTIONAL_STARTERS` value to HTTP, migration, and seeder processes.
 
+## Handler Styles
+
+`pkg/handler` supports two handler shapes. Both produce the same envelope, status and `error_code`
+for the same outcome, and they can be mixed in one module, route by route.
+
+| Style | Shape | Use it when |
+|---|---|---|
+| Writing | `func (h *Handler) Get(c *gin.Context)` with `handler.GetUserID`, `handler.ParseID`, `handler.BindJSON`, then `response.Success` / `response.HandleError` | The module already uses it (every generated starter does), or the handler streams, redirects, sets headers or cookies, or writes a cursor page. |
+| Returning | `func (h *Handler) Get(c *gin.Context) (any, error)` registered with `handler.Wrap(h.Get)` | A JSON endpoint that binds input, calls one service operation and answers with the shared envelope. A forgotten `return` after an error cannot fall through to a second write. |
+
+A returning handler uses the helpers that return errors instead of writing:
+
+```go
+func (h *Handler) UpdateRole(c *gin.Context) (any, error) {
+	id, err := handler.PathID(c, "id")           // 400 COMMON.INVALID_INPUT
+	if err != nil {
+		return nil, err
+	}
+	var request UpdateAccessRoleRequest
+	if err = handler.DecodeJSON(c, &request); err != nil { // 400 / 413 / 422, as BindJSON
+		return nil, err
+	}
+	role, err := h.service.UpdateRole(c.Request.Context(), id, &request)
+	return role, handler.Fail("Failed to update access role", err)
+}
+```
+
+- `handler.UserID`, `handler.PathID`, `handler.DecodeJSON`, `handler.DecodeQuery` and
+  `handler.DecodeURI` mirror `GetUserID`, `ParseID`, `BindJSON`, `BindQuery` and `BindURI`.
+- `handler.Fail(message, err)` keeps the client-facing message and returns `nil` for a `nil` error;
+  status and `error_code` still come from `RegisterErrorMappings`. An error returned without `Fail`
+  is written with the HTTP status text as its message.
+- `handler.Invalid(fields)` is the 422 with per-field messages for validation that tags cannot express.
+- `handler.StatusError(status, message, cause)` is for a transport-level rejection that has no
+  domain sentinel.
+- Return a value for `200` (a paginator becomes the paginated envelope), `handler.Created(value)`
+  for `201`, `handler.Accepted(value)` for `202`, and `handler.NoContent()` for `204`.
+- A handler that has already written the response returns `nil, nil`.
+- Declare `err` once and assign later helpers with `err =`; the `shadow` linter rejects a second
+  `if err := ...` in the same function.
+
+`internal/modules/permission` is the reference module for the returning style; its
+`handler_test.go` compares every route against responses recorded from the writing style. The
+generators still emit the writing style. Do not convert a module only to change its style.
+
 ## Optional Starter Verification
 
 ```bash
@@ -135,7 +180,10 @@ its verified `OrganizationID`, `MembershipID`, `UserID`, and `Role`. Never autho
 parameter, reject any mismatch instead of allowing two competing scopes. Context-protected
 mutations automatically make the verified organization identifiers available to the audit change
 collector. Named middleware must be registered before route assembly; an unknown name stops startup
-instead of silently leaving a route unprotected.
+instead of silently leaving a route unprotected. Startup reports it together with every other
+assembly problem (duplicate routes or route names, undeclared error codes, unknown permission keys,
+unowned migrations); see [Assembly Validation](CONFIGURATION.md#assembly-validation) and run
+`go run ./cmd/fastbuild doctor` after adding a module.
 
 Test at least missing selection, malformed selection, non-member non-disclosure, current role, and
 membership removal. The public behavior is defined in

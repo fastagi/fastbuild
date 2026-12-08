@@ -7,21 +7,13 @@ import {
   mfaTotpEnrollSchema,
   mfaTotpVerifySchema,
   operatorSessionSchema,
-  signInResultSchema,
-  type MfaChallengeVerifyInput,
   type MfaStatus,
   type MfaTotpDisable,
   type MfaTotpEnroll,
   type MfaTotpVerify,
   type OperatorSession,
   type SignInInput,
-  type SignInResult,
 } from '@/features/operator-session/types';
-
-const mfaChallengeVerifyResultSchema = z.union([
-  operatorSessionSchema,
-  z.looseObject({ user: z.unknown() }),
-]);
 
 export const operatorSessionService = {
   current(signal?: AbortSignal): Promise<OperatorSession> {
@@ -30,18 +22,8 @@ export const operatorSessionService = {
       ...(signal ? { signal } : {}),
     });
   },
-  signIn(input: SignInInput): Promise<SignInResult> {
-    return http.post('/v1/operator/session', input, { schema: signInResultSchema });
-  },
-  async verifyMfaChallenge(input: MfaChallengeVerifyInput): Promise<OperatorSession> {
-    const result = await http.post('/v1/auth/mfa/challenge/verify', input, {
-      schema: mfaChallengeVerifyResultSchema,
-    });
-    const parsedOperator = operatorSessionSchema.safeParse(result);
-    if (parsedOperator.success) {
-      return parsedOperator.data;
-    }
-    return this.current();
+  signIn(input: SignInInput): Promise<OperatorSession> {
+    return http.post('/v1/operator/session', input, { schema: operatorSessionSchema });
   },
   signOut(): Promise<void> {
     return http.delete('/v1/operator/session', { responseMode: 'json' });
@@ -71,5 +53,5 @@ export const operatorSessionService = {
 
 // Fails type-check when packages/contracts/openapi.yaml and these schemas disagree.
 assertContract<Accepts<z.input<typeof operatorSessionSchema>, ContractData<'getOperatorSession', 200>>>();
-assertContract<Accepts<z.input<typeof signInResultSchema>, ContractData<'signInOperator', 200>>>();
+assertContract<Accepts<z.input<typeof operatorSessionSchema>, ContractData<'signInOperator', 200>>>();
 assertContract<Sends<SignInInput, ContractRequest<'signInOperator'>>>();

@@ -92,6 +92,11 @@ Capabilities should not gain HTTP files merely to match that template.
 - Name starters with the `config.Starter*` constants and check selection with
   `cfg.Starters.Selected(...)`; never compare starter names as literals.
 - Never introduce reverse imports from domain/core layers into modules.
+- Own a transaction with `database.RunInTransaction` (or `RunInSavepoint`), not a bare
+  `db.Transaction` plus `ContextWithTransaction`. Start anything that leaves the transaction
+  (email, outbound HTTP, cache invalidation, goroutines) with `database.AfterCommit`; events and
+  queue dispatches made with the transaction context already wait for the commit. See
+  [docs/DATABASE.md](docs/DATABASE.md#transactions-and-after-commit-side-effects).
 
 ### Database Dialect
 
@@ -123,7 +128,8 @@ Capabilities should not gain HTTP files merely to match that template.
 - Non-2xx responses expose stable dotted `error_code` values and, when
   available, `request_id`. Clients never branch on message text.
 - Wrap sentinel errors with `%w` so central mapping remains reliable.
-- Use `handler.BindJSON()` and validation tags for request bodies.
+- Use `handler.BindJSON()` (or `handler.DecodeJSON()` in a result-returning
+  handler) and validation tags for request bodies.
 - Paginate unbounded lists. A finite code-owned catalog needs the reviewed
   `// fastbuild:bounded-list max=<n> reason=<reason>` marker.
 - Resource URLs use plural nouns, not action verbs.
@@ -161,6 +167,7 @@ Capabilities should not gain HTTP files merely to match that template.
 | Benchmarks and k6 load baseline | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) |
 | Middleware | [docs/MIDDLEWARE.md](docs/MIDDLEWARE.md) |
 | Workflow lifecycle | [docs/WORKFLOW.md](docs/WORKFLOW.md) |
+| Durable multi-step workflows | [docs/DURABLE_WORKFLOWS.md](docs/DURABLE_WORKFLOWS.md) |
 | Deployment | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) |
 | Route discovery | [docs/ROUTE_DISCOVERY.md](docs/ROUTE_DISCOVERY.md) |
 | MCP server and agent tools | [docs/MCP.md](docs/MCP.md) |

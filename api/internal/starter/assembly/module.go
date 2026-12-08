@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/fastagi/fastbuild/api/internal/infra/events"
+	"github.com/fastagi/fastbuild/api/internal/infra/preflight"
 	"github.com/fastagi/fastbuild/api/internal/infra/router"
 	"github.com/fastagi/fastbuild/api/pkg/response"
 )
@@ -51,4 +52,12 @@ type EventModule interface {
 type ErrorModule interface {
 	Module
 	RegisterErrorMappings(mapper *response.ErrorMapper)
+}
+
+// PreflightModule reports assembly problems only the module can see, such as a permission key a
+// route requires that its catalog does not contain. It runs after routes are registered, must not
+// touch the network or the database, and returns every problem it finds.
+type PreflightModule interface {
+	Module
+	Preflight() []preflight.Problem
 }

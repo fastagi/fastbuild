@@ -27,9 +27,44 @@ type ErrorDescriptor struct {
 	ErrorCode  string
 }
 
+// TransportErrorCodes returns the error codes this package owns: the ones the response helpers
+// emit without a domain mapping. Keep it in step with the constants above; a test enforces that.
+func TransportErrorCodes() []string {
+	return []string{
+		ErrorCodeInternal,
+		ErrorCodeValidationFailed,
+		ErrorCodeRateLimited,
+		ErrorCodeRequestTooLarge,
+		ErrorCodeTimeout,
+		ErrorCodeServiceUnavailable,
+		ErrorCodeUnauthorized,
+		ErrorCodeForbidden,
+		ErrorCodeNotFound,
+		ErrorCodeConflict,
+		ErrorCodeInvalidInput,
+	}
+}
+
+// ErrorRegistration is one Register call, kept so assembly validation can see a mapping that a
+// later registration replaced.
+type ErrorRegistration struct {
+	Err        error
+	Descriptor ErrorDescriptor
+}
+
 // ErrorMapper maps errors to response descriptors.
 type ErrorMapper struct {
-	mappings map[error]ErrorDescriptor
+	mappings      map[error]ErrorDescriptor
+	registrations []ErrorRegistration
+}
+
+// Registrations returns the Register calls in order, including ones a later call replaced with a
+// different descriptor.
+func (m *ErrorMapper) Registrations() []ErrorRegistration {
+	if m == nil {
+		return nil
+	}
+	return append([]ErrorRegistration(nil), m.registrations...)
 }
 
 // Register adds a custom error mapping.
@@ -40,10 +75,15 @@ func (m *ErrorMapper) Register(err error, statusCode int, errorCode string) {
 	if m.mappings == nil {
 		m.mappings = make(map[error]ErrorDescriptor)
 	}
-	m.mappings[err] = ErrorDescriptor{
+	descriptor := ErrorDescriptor{
 		StatusCode: statusCode,
 		ErrorCode:  errorCode,
 	}
+	if previous, registered := m.mappings[err]; registered && previous == descriptor {
+		return // An identical repeat changes nothing and is not worth recording.
+	}
+	m.mappings[err] = descriptor
+	m.registrations = append(m.registrations, ErrorRegistration{Err: err, Descriptor: descriptor})
 }
 
 // Resolve returns the response descriptor for an error.

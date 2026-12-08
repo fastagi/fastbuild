@@ -3,9 +3,12 @@ package commands
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/fastagi/fastbuild/api/internal/infra/router"
 )
 
 func TestParseRouteListOptions(t *testing.T) {
@@ -50,7 +53,11 @@ func TestBuildRegisteredRouteCatalogIsDeterministicAndOwned(t *testing.T) {
 		{Method: "GET", Path: "/", Handler: "welcome"},
 	}
 
-	catalog, err := buildRegisteredRouteCatalog(starters, routes)
+	declarations := []router.RouteDeclaration{
+		{Method: "GET", Path: "/"},
+		{Method: "POST", Path: "/v1/login", RequiredPermission: "sessions.create"},
+	}
+	catalog, err := buildRegisteredRouteCatalog(starters, routes, declarations)
 	if err != nil {
 		t.Fatalf("buildRegisteredRouteCatalog() error = %v", err)
 	}
@@ -66,7 +73,7 @@ func TestBuildRegisteredRouteCatalogIsDeterministicAndOwned(t *testing.T) {
 	wantRoutes := []registeredRoute{
 		{Method: "GET", Path: "/"},
 		{Method: "GET", Path: "/health/ready"},
-		{Method: "POST", Path: "/v1/login"},
+		{Method: "POST", Path: "/v1/login", RequiredPermission: "sessions.create"},
 	}
 	if len(catalog.Routes) != len(wantRoutes) {
 		t.Fatalf("route count = %d, want %d", len(catalog.Routes), len(wantRoutes))
@@ -88,14 +95,36 @@ func TestBuildRegisteredRouteCatalogIsDeterministicAndOwned(t *testing.T) {
 	if decoded.Kind != routeCatalogKind || len(decoded.Routes) != 3 {
 		t.Fatalf("decoded catalog = %+v", decoded)
 	}
+	if got := decoded.Routes[2].RequiredPermission; got != "sessions.create" {
+		t.Fatalf("decoded required_permission = %q, want sessions.create", got)
+	}
+	// A route without a declaration omits the field instead of emitting an empty key.
+	if occurrences := strings.Count(output.String(), "required_permission"); occurrences != 1 {
+		t.Fatalf("required_permission appears %d times, want 1\n%s", occurrences, output.String())
+	}
 }
 
 func TestBuildRegisteredRouteCatalogRejectsAmbiguity(t *testing.T) {
 	tests := []struct {
-		name     string
-		starters []string
-		routes   gin.RoutesInfo
+		name         string
+		starters     []string
+		routes       gin.RoutesInfo
+		declarations []router.RouteDeclaration
 	}{
+		{
+			name:   "permission declared for an unregistered route",
+			routes: gin.RoutesInfo{{Method: "GET", Path: "/"}},
+			declarations: []router.RouteDeclaration{
+				{Method: "GET", Path: "/v1/projects", RequiredPermission: "projects.read"},
+			},
+		},
+		{
+			name:   "noncanonical permission",
+			routes: gin.RoutesInfo{{Method: "GET", Path: "/"}},
+			declarations: []router.RouteDeclaration{
+				{Method: "GET", Path: "/", RequiredPermission: "Projects.*"},
+			},
+		},
 		{
 			name:     "duplicate starter",
 			starters: []string{"user", "user"},
@@ -118,7 +147,7 @@ func TestBuildRegisteredRouteCatalogRejectsAmbiguity(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, err := buildRegisteredRouteCatalog(tt.starters, tt.routes); err == nil {
+			if _, err := buildRegisteredRouteCatalog(tt.starters, tt.routes, tt.declarations); err == nil {
 				t.Fatal("buildRegisteredRouteCatalog() error = nil, want error")
 			}
 		})

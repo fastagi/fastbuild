@@ -62,7 +62,7 @@ func TestMCPToolsSearchPreviewAndCheckAProject(t *testing.T) {
 // invokeTool calls one tool of the whole server and returns its result as decoded JSON.
 func invokeTool(t *testing.T, name string, arguments map[string]any) (map[string]any, error) {
 	t.Helper()
-	for _, tool := range mcpTools() {
+	for _, tool := range mcpTools(nil) {
 		if tool.Name != name {
 			continue
 		}
@@ -97,13 +97,6 @@ func requireToolError(t *testing.T, err error, code string) *mcp.ToolError {
 	return toolErr
 }
 
-func writeProjectFile(t *testing.T, root, relative, content string) {
-	t.Helper()
-	path := filepath.Join(root, filepath.FromSlash(relative))
-	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
-	require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
-}
-
 // stubProcess replaces the process seam and records the processes the tools ask for.
 func stubProcess(t *testing.T, outcome processOutcome) *[]boundedProcess {
 	t.Helper()
@@ -120,7 +113,7 @@ func stubProcess(t *testing.T, outcome processOutcome) *[]boundedProcess {
 func TestMCPServerListsEveryToolAndMarksTheOnesThatWrite(t *testing.T) {
 	writes := map[string]bool{"sync": true, "make_module": true, "make_feature": true}
 	var names []string
-	for _, tool := range mcpTools() {
+	for _, tool := range mcpTools(nil) {
 		names = append(names, tool.Name)
 		assert.Equal(t, !writes[tool.Name], tool.ReadOnly, "%s read-only annotation", tool.Name)
 		assert.NotEmpty(t, tool.Description, tool.Name)
@@ -128,13 +121,14 @@ func TestMCPServerListsEveryToolAndMarksTheOnesThatWrite(t *testing.T) {
 		assert.Equal(t, false, tool.InputSchema["additionalProperties"], tool.Name)
 	}
 	assert.Equal(t, []string{
+		"docs_list", "docs_read", "route_catalog", "command_list",
 		"project_info", "plugin_search", "plugin_info", "plugin_preview", "plugin_status", "plugin_doctor", "plugin_slots",
 		"context", "route_list", "sync_check", "sync", "verify_changed", "make_module", "make_feature",
 	}, names)
 
 	// The annotations reach the client through tools/list.
 	var out strings.Builder
-	server := mcp.NewServer("fastbuild", "test", mcpInstructions, mcpTools()...)
+	server := mcp.NewServer("fastbuild", "test", mcpInstructions, mcpTools(nil)...)
 	require.NoError(t, server.Serve(context.Background(), strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n"), &out))
 	var listed struct {
 		Result struct {

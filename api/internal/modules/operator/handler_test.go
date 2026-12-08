@@ -76,12 +76,15 @@ func (f *fakeUsers) FindByEmail(context.Context, string) (*domain.User, error) {
 type fakeSignIn struct {
 	users  map[string]*domain.User
 	issued int
+	// secondFactor maps an identifier whose account has a second factor to its valid code.
+	secondFactor map[string]string
 }
 
 func (f *fakeSignIn) SignIn(
 	ctx context.Context,
 	identifier string,
 	password string,
+	secondFactor string,
 	audience domain.SessionAudience,
 	authorize func(context.Context, *domain.User) error,
 ) (*domain.IssuedSession, error) {
@@ -94,6 +97,14 @@ func (f *fakeSignIn) SignIn(
 	}
 	if err := authorize(ctx, user); err != nil {
 		return nil, err
+	}
+	if want, enabled := f.secondFactor[identifier]; enabled {
+		if secondFactor == "" {
+			return nil, domain.ErrMFARequired
+		}
+		if secondFactor != want {
+			return nil, domain.ErrMFAInvalidCode
+		}
 	}
 	f.issued++
 	return &domain.IssuedSession{Credential: testCredential, ExpiresAt: time.Now().Add(time.Hour), User: user}, nil
@@ -238,6 +249,47 @@ func TestSignInRejectsNonOperatorBeforeIssuingSession(t *testing.T) {
 	assert.Equal(t, domain.CodeOperatorForbidden, errorCode(t, recorder))
 	assert.Zero(t, f.signIn.issued, "no session may exist for a non-operator")
 	assert.Empty(t, recorder.Result().Cookies())
+}
+
+func TestSignInWithSecondFactorIssuesNoSessionWithoutAValidCode(t *testing.T) {
+	f := newFixture(t)
+	f.signIn.secondFactor = map[string]string{"ops": "123456", "member": "123456"}
+
+	failures := []struct {
+		name     string
+		body     string
+		wantCode int
+		wantErr  string
+	}{
+		{name: "password alone", body: `{"identifier":"ops","password":"secret"}`,
+			wantCode: http.StatusUnauthorized, wantErr: domain.CodeMFARequired},
+		{name: "wrong code", body: `{"identifier":"ops","password":"secret","code":"654321"}`,
+			wantCode: http.StatusUnauthorized, wantErr: domain.CodeMFAInvalidCode},
+		{name: "malformed code", body: `{"identifier":"ops","password":"secret","code":"1"}`,
+			wantCode: http.StatusUnprocessableEntity, wantErr: "COMMON.VALIDATION_FAILED"},
+		{name: "wrong password with the right code", body: `{"identifier":"ops","password":"nope","code":"123456"}`,
+			wantCode: http.StatusUnauthorized, wantErr: domain.CodeInvalidCredentials},
+		{name: "non-operator with the right code", body: `{"identifier":"member","password":"secret","code":"123456"}`,
+			wantCode: http.StatusForbidden, wantErr: domain.CodeOperatorForbidden},
+		{name: "non-operator is not told about the second factor", body: `{"identifier":"member","password":"secret"}`,
+			wantCode: http.StatusForbidden, wantErr: domain.CodeOperatorForbidden},
+	}
+	for _, failure := range failures {
+		recorder := f.do(t, call{method: http.MethodPost, path: "/v1/operator/session", origin: testOrigin, body: failure.body})
+		assert.Equal(t, failure.wantCode, recorder.Code, failure.name)
+		assert.Equal(t, failure.wantErr, errorCode(t, recorder), failure.name)
+		assert.Empty(t, recorder.Result().Cookies(), failure.name)
+	}
+	assert.Zero(t, f.signIn.issued, "no operator session may exist before the code is verified")
+
+	recorder := f.do(t, call{method: http.MethodPost, path: "/v1/operator/session", origin: testOrigin,
+		body: `{"identifier":"ops","password":"secret","code":"123456"}`})
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	cookies := recorder.Result().Cookies()
+	require.Len(t, cookies, 1)
+	assert.Equal(t, testCredential, cookies[0].Value)
+	assert.Contains(t, recorder.Body.String(), csrfToken(testCredential))
+	assert.Equal(t, 1, f.signIn.issued)
 }
 
 func TestSignInFailureCases(t *testing.T) {
