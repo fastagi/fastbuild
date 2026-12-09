@@ -17,6 +17,10 @@ Thumbs.db
 /tmp/
 /dist/
 
+# Dependencies. An app's install links the shared packages it uses, which then get their own
+# node_modules under packages/.
+node_modules/
+
 # Local tool caches. Keep dependency and scanner caches outside the repository.
 .cache/
 .ruff_cache/

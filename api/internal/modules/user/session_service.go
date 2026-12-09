@@ -346,6 +346,18 @@ func (s *SessionService) PruneAuthenticationSessions(ctx context.Context, batch 
 	)
 }
 
+// PruneExpiredSignInState removes expired MFA login challenges and OIDC states, up to batch rows
+// of each. They are single-use and cannot be redeemed once expired, so no retention applies.
+func (s *SessionService) PruneExpiredSignInState(ctx context.Context, batch int) (int64, error) {
+	if s == nil || s.repo == nil {
+		return 0, domain.ErrServiceUnavailable
+	}
+	if batch <= 0 || batch > 10_000 {
+		batch = defaultSessionPruneBatch
+	}
+	return s.repo.pruneExpiredSignInState(ctx, s.currentTime(), batch)
+}
+
 func (s *SessionService) currentTime() time.Time {
 	if s != nil && s.now != nil {
 		return s.now().UTC()

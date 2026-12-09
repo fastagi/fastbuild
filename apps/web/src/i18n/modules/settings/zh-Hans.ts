@@ -96,7 +96,7 @@ const messages = {
     disableTitle: '停用双重身份验证',
     disableDescription: '请输入当前的 6 位动态验证码或一次性恢复码以关闭双重身份验证。',
     disableCodeLabel: '动态验证码或恢复码',
-    disableCodePlaceholder: '000000 或 XXXX-XXXX',
+    disableCodePlaceholder: '000000 或 XXXXX-XXXXX',
     disableCodeRequired: '请输入验证码或恢复码。',
     disableSubmit: '停用双重身份验证',
     disabledSuccess: '已停用双重身份验证',

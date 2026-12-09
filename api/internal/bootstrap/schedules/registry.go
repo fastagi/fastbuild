@@ -148,13 +148,14 @@ func Builtin(deps Dependencies) []Definition {
 		{
 			Name:      "auth-session:prune",
 			Cadence:   HourlyAt(17),
-			Operation: fmt.Sprintf("delete up to %d terminal sessions older than AUTH_SESSION_RETENTION", DefaultAuthenticationSessionPruneBatch),
+			Operation: fmt.Sprintf("delete up to %d terminal sessions older than AUTH_SESSION_RETENTION and up to %d expired MFA challenges and OIDC states", DefaultAuthenticationSessionPruneBatch, DefaultAuthenticationSessionPruneBatch),
 			Owner:     config.StarterUser,
 			Gate:      "DB_ENABLED=true",
 			Enabled:   databaseEnabled,
 			Run: func(ctx context.Context) error {
-				_, err := PruneAuthenticationSessions(ctx, deps.AuthenticationSessions, DefaultAuthenticationSessionPruneBatch)
-				return err
+				_, sessionErr := PruneAuthenticationSessions(ctx, deps.AuthenticationSessions, DefaultAuthenticationSessionPruneBatch)
+				_, stateErr := PruneExpiredSignInState(ctx, deps.AuthenticationSessions, DefaultAuthenticationSessionPruneBatch)
+				return errors.Join(sessionErr, stateErr)
 			},
 		},
 		{

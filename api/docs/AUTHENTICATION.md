@@ -52,7 +52,9 @@ Run cleanup repeatedly from a scheduler or one-shot job:
 The command removes only revoked or expired rows beyond the configured retention cutoff, processes
 at most 10,000 rows per invocation, and prints only a count. It never prints session IDs, token
 hashes, users, or revocation details. Zero retention permits cleanup after a session becomes
-terminal; it does not remove active sessions.
+terminal; it does not remove active sessions. In the same run it deletes up to one batch each of
+expired MFA login challenges and OIDC states, which cannot be redeemed once expired, and prints
+their combined count.
 
 ## Deployment And Upgrade
 

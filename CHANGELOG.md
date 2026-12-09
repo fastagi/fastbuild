@@ -6,6 +6,32 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 
 ## Unreleased
 
+### Changed
+
+- **`make dev` starts on a busy machine.** An unset port falls forward from its default to the next
+  free one and the chosen URLs are printed; a port set through `FASTBUILD_*_PORT` must still be
+  free. A database container that is already running keeps its port.
+- `make dev` runs `fastbuild work` next to the API with `SCHEDULER_ENABLED=true`, so queue jobs,
+  durable workflow runs, schedules, and webhook and notification deliveries are processed locally.
+  It also sets a local-only `AUTH_MFA_ENCRYPTION_KEY`, so TOTP enrollment works out of the box.
+
+### Fixed
+
+- **Expired sign-in state is pruned.** `auth-session:prune`, the command and the hourly schedule,
+  also deletes expired `mfa_challenges` and `sso_oidc_states` rows, up to one batch of each. They
+  are single-use and cannot be redeemed once expired. `AuthenticationSessionMaintainer` gains
+  `PruneExpiredSignInState`; a downstream implementation of that interface must add it.
+- The recovery-code placeholder in Web, the Admin Console, and the desktop client shows the issued
+  format, `XXXXX-XXXXX`, instead of `XXXX-XXXX`.
+- `fastbuild doctor` no longer prints "Database initialization skipped (DB_ENABLED=false)" while
+  the database is enabled; the line came from the offline copy assembled for validation.
+- Admin Console, Web, and desktop unit tests pass on Node.js 25 and later. Those versions define a
+  global `localStorage` that is `undefined` without `--localstorage-file` and hid the test DOM's
+  storage; Vitest now starts workers with `--no-experimental-webstorage`. `make dev` says when Node.js
+  is outside the supported 22 and 24 LTS lines.
+- `make dev` no longer fails with `corepack: command not found` on Node.js 25 and later, which ship
+  without Corepack; it uses the `pnpm` on `PATH`.
+
 ## v0.27.2 — 2026-12-07
 
 The v0.27.0 and v0.27.1 tags exist, but neither release was published: the release workflow
