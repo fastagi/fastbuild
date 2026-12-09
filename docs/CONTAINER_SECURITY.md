@@ -32,9 +32,16 @@ plus the reviewed multi-platform digest:
 
 - API builder: Go 1.26.11 on Alpine 3.24;
 - API runtime: distroless static Debian 12 `nonroot`;
-- Web build/runtime source: Node 22.23.3 on Alpine 3.24;
-- Admin builder: the same Node 22.23.3 Alpine 3.24 image;
+- Web build/runtime source: Node 22.23.5 on Alpine 3.24;
+- Admin builder: the same Node 22.23.5 Alpine 3.24 image;
 - Admin runtime source: `nginxinc/nginx-unprivileged` 1.30.6 slim on Alpine 3.24.
+
+A pinned base can lag Alpine security fixes for weeks. The Web and Admin runtime stages therefore
+run `apk upgrade --no-cache` before apk is removed, so the final image carries the patched OS
+packages available on the build day. The digest still fixes the base; the OS package set does not
+reproduce across days, and the release SBOM records what shipped. The Admin stage also installs
+Alpine's `nginx>=1.30.7-r0` over the base's nginx 1.30.6, which has open advisories and no patched
+upstream image; remove that line when the base ships a fixed nginx.
 
 The Web final image materializes a cleaned runtime root into a new `scratch` stage. apk, npm, npx,
 Corepack, pnpm, Yarn, Node build headers, debugger helpers, and manual pages are absent from the
