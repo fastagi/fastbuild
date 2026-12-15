@@ -12,10 +12,16 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 STATE_DIR="${ROOT_DIR}/.fastbuild-dev"
 COMPOSE=(docker compose --file "${ROOT_DIR}/compose.dev.yaml")
 
-API_PORT="${FASTBUILD_API_PORT:-8025}"
-WEB_PORT="${FASTBUILD_WEB_PORT:-3000}"
-ADMIN_PORT="${FASTBUILD_ADMIN_PORT:-4173}"
-export FASTBUILD_DB_PORT="${FASTBUILD_DB_PORT:-55432}"
+# A port set in the environment is used as given; an unset one falls forward from its default to
+# the next free port (see `resolve_ports`).
+DEFAULT_API_PORT=8025
+DEFAULT_WEB_PORT=3000
+DEFAULT_ADMIN_PORT=4173
+DEFAULT_DB_PORT=55432
+API_PORT="${FASTBUILD_API_PORT:-}"
+WEB_PORT="${FASTBUILD_WEB_PORT:-}"
+ADMIN_PORT="${FASTBUILD_ADMIN_PORT:-}"
+DB_PORT="${FASTBUILD_DB_PORT:-}"
 SERVICES="${FASTBUILD_DEV_SERVICES:-api,web,admin}"
 STARTERS="${FASTBUILD_DEV_STARTERS:-organization,permission,notification,asset,setting,usage,webhook,operator}"
 WEB_FEATURES="${FASTBUILD_DEV_WEB_FEATURES:-organization,permission,notification,asset,setting,usage,webhook}"
@@ -43,6 +49,7 @@ USAGE
 log() { printf '\033[1m[dev]\033[0m %s\n' "$*"; }
 fail() { printf '\033[31m[dev]\033[0m %s\n' "$*" >&2; exit 1; }
 wants() { [[ ",${SERVICES}," == *",$1,"* ]]; }
+PNPM=""
 
 require_tools() {
   command -v docker >/dev/null || fail "Docker is required for the development database."
@@ -54,6 +61,18 @@ require_tools() {
     local major
     major="$(node -p 'process.versions.node.split(".")[0]')"
     [[ "${major}" -ge 22 ]] || fail "Node.js 22.12+ is required; found $(node --version)."
+    case "${major}" in
+      22 | 24) ;;
+      *) log "Node.js $(node --version) is outside the supported 22 and 24 LTS lines; continuing." ;;
+    esac
+    # Node.js 25 and later ship without Corepack; a pnpm on PATH does the same job.
+    if command -v corepack >/dev/null; then
+      PNPM="corepack pnpm"
+    elif command -v pnpm >/dev/null; then
+      PNPM="pnpm"
+    else
+      fail "pnpm is required for the browser shells: run 'npm install --global corepack' or install pnpm."
+    fi
   fi
 }
 
@@ -61,16 +80,61 @@ port_free() {
   ! (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
 }
 
-require_ports() {
-  local name port
-  for name in API WEB ADMIN; do
-    case "${name}" in
-      API) wants api || continue; port="${API_PORT}" ;;
-      WEB) wants web || continue; port="${WEB_PORT}" ;;
-      ADMIN) wants admin || continue; port="${ADMIN_PORT}" ;;
-    esac
-    port_free "${port}" || fail "Port ${port} is in use. Choose another with FASTBUILD_${name}_PORT=<port>."
+# Print the first free port at or after $1, trying 50 ports.
+next_free_port() {
+  local port
+  for port in $(seq "$1" "$(($1 + 49))"); do
+    if port_free "${port}"; then
+      printf '%s\n' "${port}"
+      return 0
+    fi
   done
+  return 1
+}
+
+# resolve_port LABEL ENV_NAME REQUESTED DEFAULT prints the port to use. A requested port must be
+# free; an unset one moves forward from the default, with a note when it moved.
+resolve_port() {
+  local label="$1" env_name="$2" requested="$3" default="$4" port
+  if [[ -n "${requested}" ]]; then
+    port_free "${requested}" || fail "Port ${requested} is in use. Choose another with ${env_name}=<port>."
+    printf '%s\n' "${requested}"
+    return 0
+  fi
+  port="$(next_free_port "${default}")" || fail "No free ${label} port in ${default}-$((default + 49)). Set ${env_name}=<port>."
+  [[ "${port}" == "${default}" ]] || log "${label} port ${default} is in use; using ${port} (pin one with ${env_name}=<port>)" >&2
+  printf '%s\n' "${port}"
+}
+
+# The published port of this project's running database container, or nothing.
+running_database_port() {
+  local published
+  published="$(FASTBUILD_DB_PORT="${DEFAULT_DB_PORT}" "${COMPOSE[@]}" port postgres 5432 2>/dev/null)" || return 0
+  printf '%s\n' "${published##*:}"
+}
+
+resolve_ports() {
+  if wants api; then API_PORT="$(resolve_port API FASTBUILD_API_PORT "${API_PORT}" "${DEFAULT_API_PORT}")"; fi
+  if wants web; then WEB_PORT="$(resolve_port Web FASTBUILD_WEB_PORT "${WEB_PORT}" "${DEFAULT_WEB_PORT}")"; fi
+  if wants admin; then ADMIN_PORT="$(resolve_port Admin FASTBUILD_ADMIN_PORT "${ADMIN_PORT}" "${DEFAULT_ADMIN_PORT}")"; fi
+  # The links the API writes point at the Web and Admin origins even when those are not started.
+  API_PORT="${API_PORT:-${DEFAULT_API_PORT}}"
+  WEB_PORT="${WEB_PORT:-${DEFAULT_WEB_PORT}}"
+  ADMIN_PORT="${ADMIN_PORT:-${DEFAULT_ADMIN_PORT}}"
+
+  # A database container that is already up keeps its port, so a second `make dev` reuses it.
+  local running
+  running="$(running_database_port)"
+  if [[ -z "${DB_PORT}" ]]; then
+    if [[ -n "${running}" ]]; then
+      DB_PORT="${running}"
+    else
+      DB_PORT="$(resolve_port PostgreSQL FASTBUILD_DB_PORT "" "${DEFAULT_DB_PORT}")"
+    fi
+  elif [[ "${DB_PORT}" != "${running}" ]]; then
+    port_free "${DB_PORT}" || fail "Port ${DB_PORT} is in use. Choose another with FASTBUILD_DB_PORT=<port>."
+  fi
+  export FASTBUILD_DB_PORT="${DB_PORT}"
 }
 
 start_database() {
@@ -90,6 +154,9 @@ api_environment() {
   export OPTIONAL_STARTERS="${STARTERS}"
   export AI_ENABLED=false
   export QUEUE_DRIVER=postgres
+  # `fastbuild work` runs the schedules (run recovery, pruning) next to the queue and delivery loops.
+  export SCHEDULER_ENABLED=true
+  export AUTH_MFA_ENCRYPTION_KEY=fastbuild-local-only-mfa-encryption-key-0123456789
   export CORS_ALLOW_ORIGINS="http://localhost:${WEB_PORT},http://127.0.0.1:${WEB_PORT}"
   export OPERATOR_ALLOWED_ORIGINS="http://127.0.0.1:${ADMIN_PORT},http://localhost:${ADMIN_PORT}"
   export OBJECT_STORAGE_LOCAL_ROOT="${STATE_DIR}/objects"
@@ -128,7 +195,7 @@ install_node_dependencies() {
   local unit="$1"
   if [[ ! -d "${ROOT_DIR}/apps/${unit}/node_modules" ]]; then
     log "Installing ${unit} dependencies"
-    (cd "${ROOT_DIR}/apps/${unit}" && CI=true corepack pnpm install --frozen-lockfile >/dev/null)
+    (cd "${ROOT_DIR}/apps/${unit}" && CI=true ${PNPM} install --frozen-lockfile >/dev/null)
   fi
 }
 
@@ -177,7 +244,7 @@ wait_for() {
 
 up() {
   require_tools
-  require_ports
+  resolve_ports
   start_database
   if wants api; then prepare_api; fi
   if wants web; then install_node_dependencies web; fi
@@ -188,6 +255,10 @@ up() {
   if wants api; then
     run_prefixed api bash -c "cd '${ROOT_DIR}/api' && exec '${STATE_DIR}/bin/fastbuild' serve"
     wait_for API "http://127.0.0.1:${API_PORT}/health/ready"
+    # Without the worker nothing consumes the PostgreSQL queue: no webhook or notification
+    # deliveries, no durable workflow runs, no schedules. Its polling queries stay out of the log.
+    run_prefixed worker env DB_LOG_LEVEL=warn \
+      bash -c "cd '${ROOT_DIR}/api' && exec '${STATE_DIR}/bin/fastbuild' work"
   fi
   if wants web; then
     run_prefixed web env \
@@ -197,14 +268,14 @@ up() {
       API_ADAPTER_ENABLED=true \
       API_UPSTREAM_URL="http://127.0.0.1:${API_PORT}/v1" \
       MOCK_BFF_ENABLED=false \
-      bash -c "cd '${ROOT_DIR}/apps/web' && exec corepack pnpm exec next dev --turbopack --port ${WEB_PORT}"
+      bash -c "cd '${ROOT_DIR}/apps/web' && exec ${PNPM} exec next dev --turbopack --port ${WEB_PORT}"
     wait_for Web "http://localhost:${WEB_PORT}/"
   fi
   if wants admin; then
     run_prefixed admin env \
       SPA_API_PROXY_TARGET="http://127.0.0.1:${API_PORT}" \
       VITE_OPTIONAL_FEATURES="${ADMIN_FEATURES}" \
-      bash -c "cd '${ROOT_DIR}/apps/admin' && exec corepack pnpm exec vite --host 127.0.0.1 --port ${ADMIN_PORT} --strictPort"
+      bash -c "cd '${ROOT_DIR}/apps/admin' && exec ${PNPM} exec vite --host 127.0.0.1 --port ${ADMIN_PORT} --strictPort"
     wait_for Admin "http://127.0.0.1:${ADMIN_PORT}/"
   fi
 
@@ -221,10 +292,11 @@ up() {
   done
 }
 
+# `down` and `reset` only need the variable to be set for Compose to read the file.
 case "${1:-up}" in
   up) up ;;
-  down) "${COMPOSE[@]}" down ;;
-  reset) "${COMPOSE[@]}" down --volumes && rm -rf "${STATE_DIR}" ;;
+  down) FASTBUILD_DB_PORT="${DB_PORT:-${DEFAULT_DB_PORT}}" "${COMPOSE[@]}" down ;;
+  reset) FASTBUILD_DB_PORT="${DB_PORT:-${DEFAULT_DB_PORT}}" "${COMPOSE[@]}" down --volumes && rm -rf "${STATE_DIR}" ;;
   -h | --help | help) print_usage ;;
   *) print_usage; exit 2 ;;
 esac

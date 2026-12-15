@@ -28,9 +28,11 @@ type SessionAuthenticator interface {
 	Authenticate(ctx context.Context, credential string) (*AuthenticationIdentity, error)
 }
 
-// AuthenticationSessionMaintainer owns bounded retention cleanup for terminal sessions.
+// AuthenticationSessionMaintainer owns bounded retention cleanup for terminal sessions and for
+// expired sign-in state: MFA login challenges and OIDC state records.
 type AuthenticationSessionMaintainer interface {
 	PruneAuthenticationSessions(ctx context.Context, batch int) (int64, error)
+	PruneExpiredSignInState(ctx context.Context, batch int) (int64, error)
 }
 
 // IssuedSession is a newly created authentication session. Credential is plaintext and returned
