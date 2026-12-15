@@ -57,6 +57,19 @@ schema per test or suite. Fail closed when a SQL-sensitive test lacks its
 required disposable database; do not silently switch dialects or point at a
 shared environment.
 
+Pick the helper in `internal/infra/testing` by what the test needs:
+
+- `OpenPostgres`: an isolated schema, for repository and SQL behavior.
+- `CreatePostgresDatabaseFromTemplate`: an isolated database cloned from a
+  template migrated once per process, for suites that need the full migrated
+  schema in every test (`tests/feature`). The key must cover everything that
+  changes the schema, the builder must close its pool, and the package needs a
+  `TestMain` that calls `RunWithPostgresCleanup`.
+- `CreatePostgresDatabase`: an empty isolated database, for tests whose subject
+  is migrations or database setup. These must keep running real migrations.
+
+Details and the stale-resource reaper are in `api/database/README.md`.
+
 ## Doubles
 
 Mock only an existing dependency seam that is external, slow,

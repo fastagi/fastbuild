@@ -8,8 +8,10 @@ import (
 	"os/signal"
 	"strconv"
 	"syscall"
+	"time"
 
 	"github.com/fastagi/fastbuild/api/internal/bootstrap"
+	"github.com/fastagi/fastbuild/api/internal/bootstrap/schedules"
 	"github.com/fastagi/fastbuild/api/internal/domain"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
 	"github.com/fastagi/fastbuild/api/internal/infra/console"
@@ -298,11 +300,12 @@ func (c *UsagePruneCommand) Run(args []string) error {
 	}
 	ctx, stop := usageCommandContext()
 	defer stop()
-	count, err := runtime.maintainer.PruneUsageReceipts(ctx, before)
+	// The usage:prune schedule runs the same operation and writes the same audit entry.
+	count, err := schedules.PruneUsageReceipts(ctx, runtime.maintainer, before)
 	if err != nil {
 		return err
 	}
-	c.warnAuditFailure(recordUsagePruneAudit(ctx, runtime.audit, before.UTC().Format("2006-01-02T15:04:05Z"), count))
+	c.warnAuditFailure(recordUsagePruneAudit(ctx, runtime.audit, before, count))
 	c.output.Success("Pruned %d finalized usage receipt(s)", count)
 	return nil
 }
@@ -411,28 +414,13 @@ func recordUsageQuotaOperatorAudit(
 func recordUsagePruneAudit(
 	ctx context.Context,
 	recorder domain.AuditLogRecorder,
-	before string,
+	before time.Time,
 	count int64,
 ) error {
 	if recorder == nil {
 		return errUsageCommandUnavailable
 	}
-	return recorder.Record(ctx, &domain.AuditLog{
-		ActorType:  domain.AuditActorSystem,
-		Action:     "usage:prune",
-		Resource:   "usage_events",
-		TargetType: "usage_receipts",
-		TargetID:   "retention",
-		Result:     domain.AuditResultSuccess,
-		Method:     "CLI",
-		Path:       "usage:prune",
-		RouteName:  "console.usage:prune",
-		StatusCode: 200,
-		Metadata: map[string]any{
-			"before": before,
-			"count":  count,
-		},
-	})
+	return schedules.RecordUsagePruneAudit(ctx, recorder, before, count)
 }
 
 func usageTargetID(target domain.UsageTarget, metric string) string {

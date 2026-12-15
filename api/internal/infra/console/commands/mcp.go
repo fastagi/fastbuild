@@ -11,27 +11,34 @@ import (
 	"syscall"
 
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
+	"github.com/fastagi/fastbuild/api/internal/infra/console"
 	"github.com/fastagi/fastbuild/api/internal/infra/mcp"
 	"github.com/fastagi/fastbuild/api/internal/infra/pluginregistry"
 )
 
-// MCPCommand serves the plugin registry to coding agents over the Model Context Protocol. Every
-// tool is read-only: agents discover, decide, and preview here, and change the project with the
-// plugin commands, where the builder sees each step.
-type MCPCommand struct{}
+// MCPCommand serves the project's documents, routes, commands, and plugin registry to coding
+// agents over the Model Context Protocol. Every tool is read-only: agents discover, decide, and
+// preview here, and change the project with the CLI, where the builder sees each step.
+type MCPCommand struct{ app *console.Application }
 
 func NewMCPCommand() *MCPCommand { return &MCPCommand{} }
 
 func (c *MCPCommand) Name() string { return "mcp" }
 func (c *MCPCommand) Description() string {
-	return "Serve the plugin registry to coding agents over MCP (stdio)"
+	return "Serve project docs, routes, commands, and the plugin registry to coding agents over MCP (stdio)"
 }
 func (c *MCPCommand) Usage() string { return "mcp" }
+
+// SetApplication gives command_list the application this command is registered in.
+func (c *MCPCommand) SetApplication(app *console.Application) { c.app = app }
 
 // SuppressCompletionOutput keeps stdout pure protocol messages.
 func (c *MCPCommand) SuppressCompletionOutput() bool { return true }
 
-const mcpInstructions = `FastBuild project tools. Before building a capability, theme, or page section, call ` +
+const mcpInstructions = `FastBuild project tools. To find the rule or guide for a concern, call ` +
+	`docs_list (the authority maps of the AGENTS.md files plus every document on disk, matched to ` +
+	`this project's FastBuild version) and docs_read; do not guess file names. Call route_catalog ` +
+	`for the routes the API registers and command_list for the CLI. Before building a capability, theme, or page section, call ` +
 	`plugin_search with the builder's words; when a plugin's use_when matches, call plugin_info and ` +
 	`plugin_preview, then install it with the CLI: cd api && go run ./cmd/fastbuild plugin:add <name>, ` +
 	`and complete its INTEGRATION.md steps. Call plugin_doctor before declaring integration done.`
@@ -39,7 +46,7 @@ const mcpInstructions = `FastBuild project tools. Before building a capability, 
 func (c *MCPCommand) Run([]string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	server := mcp.NewServer("fastbuild", currentScaffoldVersion(), mcpInstructions, pluginTools()...)
+	server := mcp.NewServer("fastbuild", currentScaffoldVersion(), mcpInstructions, append(projectTools(c.app), pluginTools()...)...)
 	return server.Serve(ctx, os.Stdin, os.Stdout)
 }
 

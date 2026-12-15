@@ -75,7 +75,7 @@ func (d *PostgresDriver) ListTasks(ctx context.Context, queue, status string, li
 // RetryFailed returns one failed task to pending with a fresh attempt budget. The failure code is
 // kept for diagnosis until the task succeeds or fails again. Only failed tasks can be retried.
 func (d *PostgresDriver) RetryFailed(ctx context.Context, taskID string) error {
-	now := time.Now().UTC()
+	now := d.now()
 	result := d.db.WithContext(ctx).Model(&TaskPO{}).
 		Where("id = ? AND status = ?", taskID, taskStatusFailed).
 		Updates(map[string]any{

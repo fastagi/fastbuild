@@ -12,6 +12,7 @@ cloud, registry, rollout controller, secret store, or migration orchestrator for
 | `scripts/verify-container.sh` | Verification | Builds with reviewed material evidence and exercises the production image contract. |
 | `scripts/verify-compose.sh` | Verification | Rebuilds the local worktree or reuses one explicitly verified image, then exercises PostgreSQL and startup. |
 | `.github/workflows/container.yml` | CI | Runs the same container verifier when API or container sources change. |
+| `fastbuild work` | API core | Runs the queue worker, built-in schedules, and selected delivery loops in one process. |
 | `fastbuild notification:work` | Optional notification starter | Processes durable email deliveries with bounded database leases. |
 | `fastbuild webhook:work` | Optional webhook starter | Processes signed outbound deliveries with bounded network calls and database leases. |
 | [`deploy/kubernetes`](../../deploy/kubernetes/README.md) | Example | Hardened kustomize reference for the API, workers, retention jobs, migration job, and Web. |
@@ -133,8 +134,8 @@ A downstream production deployment must inject at least:
   no optional starter is enabled.
 - Authentication policy when the defaults do not match product requirements:
   `AUTH_SESSION_TTL`, `AUTH_SESSION_IDLE_TIMEOUT`, `AUTH_SESSION_TOUCH_INTERVAL`, and
-  `AUTH_SESSION_RETENTION`. Schedule `fastbuild auth-session:prune --batch=500`; no authentication signing
-  secret exists.
+  `AUTH_SESSION_RETENTION`. Schedule `fastbuild auth-session:prune --batch=500`, or run
+  `fastbuild work` with `SCHEDULER_ENABLED=true`; no authentication signing secret exists.
 - Audit retention policy: choose a reviewed cutoff from legal, privacy, security, and storage
   requirements, then schedule bounded `fastbuild audit:prune --before=<RFC3339> --batch=500` runs. FastBuild
   never selects or applies a universal audit retention period automatically.
@@ -171,10 +172,45 @@ because startup replicas are not a migration serialization mechanism. A mismatch
 `OPTIONAL_STARTERS` between the pre-deploy job and serving replicas is a deployment contract
 violation: it can produce routes without tables or tables without owning runtime behavior.
 
+## Worker Topology
+
+Background work is the queue worker, the scheduler, and the delivery loops of the selected
+starters. The same image runs it in either of two topologies.
+
+| | Single worker | Separate workers |
+|---|---|---|
+| Processes | One `fastbuild work` | `workflow:work`, `notification:work`, `webhook:work`, plus scheduled prune jobs |
+| Retention | Built-in schedules inside the worker (`SCHEDULER_ENABLED=true`) | External cron or CronJobs running the `*:prune` commands |
+| Choose it when | The deployment is small and one process per concern is overhead | Delivery volume, egress policy, or resource limits differ per loop and each must scale or fail on its own |
+| Kubernetes | `components/unified-worker` | `base/worker.yaml` with `components/{notification,webhook,asset,maintenance}` |
+
+```bash
+SCHEDULER_ENABLED=true /app/fastbuild work
+```
+
+`work` runs only the loops the configuration supports and logs them as `work.started`; see
+[`WORKFLOW.md`](WORKFLOW.md#unified-worker) for `--only`, the shutdown contract, and the schedule
+table. It needs the same database, secrets, and `OPTIONAL_STARTERS` snapshot as the HTTP replicas,
+including the email, webhook, and object-storage settings of every selected starter. Give its
+container a termination grace period longer than `QUEUE_WORKER_TIMEOUT` plus 15 seconds, and
+restart it when it exits non-zero: one failed loop stops the whole process on purpose.
+
+`work` may run with more than one replica. Row leases keep the queue and delivery loops safe, and
+each scheduled prune takes a PostgreSQL session advisory lock, so only one replica runs it at a
+time. The lock needs a direct connection or a session-mode pooler and `DB_MAX_OPEN_CONNS` of at
+least 2.
+
+The topologies can be mixed while migrating. Running `work` together with the separate workers or
+the maintenance CronJobs is harmless, because every loop is lease-based and every prune is
+idempotent and bounded, but it is redundant: remove one side once the other is verified. Audit
+retention is never scheduled in either topology.
+
+The sections below describe each loop and job; they apply to both topologies.
+
 ## Notification Worker
 
 When `notification` is selected and any publication requests the `email` channel, deploy the same
-image as a separate long-running worker:
+image as a separate long-running worker, or let `fastbuild work` run the same loop:
 
 ```bash
 /app/fastbuild notification:work --batch=25 --poll=2s
@@ -190,7 +226,8 @@ batches and lets the current provider call obey its bounded context. See
 
 ## Asset Cleanup Job
 
-When `asset` is selected, run the same image periodically as a bounded cleanup job:
+When `asset` is selected, run the same image periodically as a bounded cleanup job, unless
+`fastbuild work` already runs the `asset:prune` schedule:
 
 ```bash
 /app/fastbuild asset:prune --batch=100
@@ -203,7 +240,8 @@ URLs, checksums, or content. See [`ASSETS.md`](ASSETS.md) for lifecycle, recover
 
 ## Webhook Worker And Retention
 
-When `webhook` is selected, deploy the same image as a separate long-running worker:
+When `webhook` is selected, deploy the same image as a separate long-running worker, or let
+`fastbuild work` run the same loop:
 
 ```bash
 /app/fastbuild webhook:work --batch=25 --poll=2s
@@ -216,7 +254,8 @@ the deployment boundary and monitor oldest pending age, lease expiry, retry/term
 and automatic endpoint disables without logging URLs, DNS answers, payloads, secrets, signatures,
 response bodies, or free-form network errors.
 
-Run retention as a bounded scheduled job:
+Run retention as a bounded scheduled job, unless `fastbuild work` already runs the
+`webhook:prune` schedule:
 
 ```bash
 /app/fastbuild webhook:prune

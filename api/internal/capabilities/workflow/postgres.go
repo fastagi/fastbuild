@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -27,18 +28,18 @@ const (
 
 // TaskPO is the durable execution ledger for provider-neutral workflow jobs.
 type TaskPO struct {
-	ID                string     `gorm:"type:uuid;primaryKey"`
-	Queue             string     `gorm:"size:128;not null;index:idx_workflow_tasks_claim,priority:1"`
-	IdempotencyKey    *string    `gorm:"size:128"`
-	Payload           []byte     `gorm:"type:jsonb;not null"`
-	PayloadHash       string     `gorm:"size:64;not null"`
-	Status            string     `gorm:"size:20;not null;index:idx_workflow_tasks_claim,priority:2;index:idx_workflow_tasks_lease,priority:1;check:workflow_tasks_status_check,status IN ('pending','processing','completed','failed','canceled')"`
-	Attempts          int        `gorm:"not null;default:0"`
-	MaxAttempts       int        `gorm:"not null"`
-	AvailableAt       time.Time  `gorm:"not null;index:idx_workflow_tasks_claim,priority:3"`
-	LeaseToken        string     `gorm:"size:64;not null;default:''"`
-	LeaseExpiresAt    *time.Time `gorm:"index:idx_workflow_tasks_lease,priority:2"`
-	FencingToken      uint64     `gorm:"not null;default:0"`
+	ID                string      `gorm:"type:uuid;primaryKey"`
+	Queue             string      `gorm:"size:128;not null;index:idx_workflow_tasks_claim,priority:1"`
+	IdempotencyKey    *string     `gorm:"size:128"`
+	Payload           taskPayload `gorm:"type:jsonb;not null"`
+	PayloadHash       string      `gorm:"size:64;not null"`
+	Status            string      `gorm:"size:20;not null;index:idx_workflow_tasks_claim,priority:2;index:idx_workflow_tasks_lease,priority:1;check:workflow_tasks_status_check,status IN ('pending','processing','completed','failed','canceled')"`
+	Attempts          int         `gorm:"not null;default:0"`
+	MaxAttempts       int         `gorm:"not null"`
+	AvailableAt       time.Time   `gorm:"not null;index:idx_workflow_tasks_claim,priority:3"`
+	LeaseToken        string      `gorm:"size:64;not null;default:''"`
+	LeaseExpiresAt    *time.Time  `gorm:"index:idx_workflow_tasks_lease,priority:2"`
+	FencingToken      uint64      `gorm:"not null;default:0"`
 	CancelRequestedAt *time.Time
 	CompletedAt       *time.Time
 	FailedAt          *time.Time
@@ -48,6 +49,31 @@ type TaskPO struct {
 }
 
 func (TaskPO) TableName() string { return "workflow_tasks" }
+
+// taskPayload binds the JSON envelope as text. A plain []byte is sent as bytea under the
+// PostgreSQL simple protocol, the runtime default, which a jsonb column rejects.
+type taskPayload []byte
+
+func (p taskPayload) Value() (driver.Value, error) {
+	if p == nil {
+		return nil, nil
+	}
+	return string(p), nil
+}
+
+func (p *taskPayload) Scan(source any) error {
+	switch value := source.(type) {
+	case nil:
+		*p = nil
+	case []byte:
+		*p = append((*p)[:0], value...)
+	case string:
+		*p = append((*p)[:0], value...)
+	default:
+		return fmt.Errorf("scan workflow task payload: unsupported type %T", source)
+	}
+	return nil
+}
 
 // DurableClaim identifies one fenced ownership interval for a task.
 type DurableClaim struct {
@@ -82,6 +108,7 @@ type DurableDriver interface {
 type PostgresDriver struct {
 	db          *gorm.DB
 	transaction TransactionResolver
+	clock       func() time.Time
 	mu          sync.RWMutex
 	closed      bool
 }
@@ -99,13 +126,28 @@ func WithTransactionResolver(resolve TransactionResolver) PostgresDriverOption {
 	return func(d *PostgresDriver) { d.transaction = resolve }
 }
 
+// WithClock replaces the driver's time source. Availability, leases, and timestamps are computed
+// from it, so a test can move delayed tasks into the present without sleeping. Nil keeps the
+// system clock.
+func WithClock(clock func() time.Time) PostgresDriverOption {
+	return func(d *PostgresDriver) {
+		if clock != nil {
+			d.clock = clock
+		}
+	}
+}
+
+func (d *PostgresDriver) now() time.Time { return d.clock().UTC() }
+
 func NewPostgresDriver(db *gorm.DB, opts ...PostgresDriverOption) (*PostgresDriver, error) {
 	if db == nil {
 		return nil, fmt.Errorf("postgres workflow driver requires a database")
 	}
-	driver := &PostgresDriver{db: db}
+	driver := &PostgresDriver{db: db, clock: time.Now}
 	for _, opt := range opts {
-		opt(driver)
+		if opt != nil {
+			opt(driver)
+		}
 	}
 	return driver, nil
 }
@@ -131,14 +173,14 @@ func (d *PostgresDriver) PushDelayed(ctx context.Context, queue string, payload 
 }
 
 func (d *PostgresDriver) PushTask(ctx context.Context, queue string, payload []byte) (string, error) {
-	return d.insert(ctx, queue, payload, time.Now().UTC())
+	return d.insert(ctx, queue, payload, d.now())
 }
 
 func (d *PostgresDriver) PushTaskDelayed(ctx context.Context, queue string, payload []byte, delay time.Duration) (string, error) {
 	if delay < 0 {
 		delay = 0
 	}
-	return d.insert(ctx, queue, payload, time.Now().UTC().Add(delay))
+	return d.insert(ctx, queue, payload, d.now().Add(delay))
 }
 
 func (d *PostgresDriver) insert(ctx context.Context, queue string, payload []byte, availableAt time.Time) (string, error) {
@@ -172,7 +214,7 @@ func (d *PostgresDriver) insert(ctx context.Context, queue string, payload []byt
 		ID: envelope.ID, Queue: queue, Payload: append([]byte(nil), payload...),
 		PayloadHash: hex.EncodeToString(hash[:]), Status: taskStatusPending,
 		MaxAttempts: max(1, envelope.MaxRetries), AvailableAt: availableAt,
-		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+		CreatedAt: d.now(), UpdatedAt: d.now(),
 	}
 	if key := strings.TrimSpace(envelope.IdempotencyKey); key != "" {
 		if len(key) > 128 {
@@ -220,7 +262,7 @@ func (d *PostgresDriver) Claim(ctx context.Context, queue string, leaseDuration 
 	if leaseDuration <= 0 {
 		return nil, fmt.Errorf("workflow lease duration must be positive")
 	}
-	now := time.Now().UTC()
+	now := d.now()
 	var claimed *DurableClaim
 	err := d.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&TaskPO{}).
@@ -281,7 +323,7 @@ func (d *PostgresDriver) finish(ctx context.Context, claim *DurableClaim, status
 	if claim == nil {
 		return ErrLeaseLost
 	}
-	now := time.Now().UTC()
+	now := d.now()
 	updates := map[string]any{"status": status, "lease_token": "", "lease_expires_at": nil, "last_failure_code": failure, "updated_at": now}
 	if status == taskStatusCompleted {
 		updates["completed_at"] = now
@@ -310,12 +352,12 @@ func (d *PostgresDriver) Retry(ctx context.Context, claim *DurableClaim, payload
 	}
 	result := d.db.WithContext(ctx).Model(&TaskPO{}).
 		Where("id = ? AND status = ? AND lease_token = ? AND fencing_token = ? AND cancel_requested_at IS NULL", claim.ID, taskStatusProcessing, claim.LeaseToken, claim.FencingToken).
-		Updates(map[string]any{"status": taskStatusPending, "payload": payload, "available_at": availableAt, "lease_token": "", "lease_expires_at": nil, "last_failure_code": failureCode(cause), "updated_at": time.Now().UTC()})
+		Updates(map[string]any{"status": taskStatusPending, "payload": taskPayload(payload), "available_at": availableAt, "lease_token": "", "lease_expires_at": nil, "last_failure_code": failureCode(cause), "updated_at": d.now()})
 	if result.Error != nil {
 		return result.Error
 	}
 	if result.RowsAffected != 1 {
-		return d.finishCancellation(ctx, claim, time.Now().UTC())
+		return d.finishCancellation(ctx, claim, d.now())
 	}
 	return nil
 }
@@ -340,7 +382,7 @@ func (d *PostgresDriver) Heartbeat(ctx context.Context, claim *DurableClaim, lea
 	}
 	result := d.db.WithContext(ctx).Model(&TaskPO{}).
 		Where("id = ? AND status = ? AND lease_token = ? AND fencing_token = ?", claim.ID, taskStatusProcessing, claim.LeaseToken, claim.FencingToken).
-		Updates(map[string]any{"lease_expires_at": time.Now().UTC().Add(leaseDuration), "updated_at": time.Now().UTC()})
+		Updates(map[string]any{"lease_expires_at": d.now().Add(leaseDuration), "updated_at": d.now()})
 	if result.Error != nil {
 		return false, result.Error
 	}
@@ -351,7 +393,7 @@ func (d *PostgresDriver) Heartbeat(ctx context.Context, claim *DurableClaim, lea
 }
 
 func (d *PostgresDriver) Cancel(ctx context.Context, taskID string) error {
-	now := time.Now().UTC()
+	now := d.now()
 	result := d.db.WithContext(ctx).Model(&TaskPO{}).
 		Where("id = ? AND status IN ?", taskID, []string{taskStatusPending, taskStatusProcessing}).
 		Updates(map[string]any{

@@ -13,6 +13,8 @@ privacy, idempotency, retention, and other semantics that OpenAPI cannot express
 - The route check assembles the real Go route catalog with every optional starter selected and
   infrastructure disabled. It fails when a described operation has no route and when a route has
   no described operation, so a new endpoint cannot ship without its contract.
+- The same check compares each operation's `x-required-permission` with the permission key the Go
+  route declares, in both directions.
 - `oasdiff` compares a pull request against its target commit and rejects unreviewed breaking
   changes.
 
@@ -30,6 +32,16 @@ corepack pnpm generate
 `@fastbuild/contract-types/openapi`, a types-only workspace package. It is committed so downstream
 projects and editors receive types without running a generator during installation. CI fails when
 it is stale.
+
+## Required Permission Extension
+
+`x-required-permission` is an operation-level specification extension holding one exact permission
+key, for example `x-required-permission: permission.roles.read`. It states that the Go route
+declares that key with `RequirePermission` and rejects a caller without it with
+`403 PERMISSION.DENIED` before the handler runs. It is a single string: no lists, wildcards, or
+expressions. Omit it when the route declares no key; absence does not mean the operation is public.
+Dominance, ownership, and other rules stay in the owning Markdown contract. The extension does not
+change generated TypeScript types. See [`PERMISSIONS.md`](PERMISSIONS.md).
 
 ## Change Workflow
 

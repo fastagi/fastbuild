@@ -12,8 +12,6 @@ export function signInErrorKey(error: unknown): string {
       return 'auth.errors.invalidCredentials';
     case ApiErrorCode.AUTH_MFA_INVALID_CODE:
       return 'auth.errors.mfaInvalidCode';
-    case ApiErrorCode.AUTH_MFA_CHALLENGE_INVALID:
-      return 'auth.errors.mfaChallengeExpired';
     case ApiErrorCode.OPERATOR_FORBIDDEN:
       return 'auth.errors.notOperator';
     case ApiErrorCode.COMMON_RATE_LIMITED:

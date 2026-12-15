@@ -73,6 +73,47 @@ Do not enable GORM `PrepareStmt` or `SkipDefaultTransaction` globally without a 
 and measurements against the deployment's pooler mode. GORM write transactions protect
 consistency; a local latency win is not enough to remove them across all starters.
 
+## Transactions And After-Commit Side Effects
+
+A transaction has one owner. Own it with `database.RunInTransaction(ctx, db, fn)`: it begins a GORM
+transaction, binds it to the context passed to `fn`, commits when `fn` returns nil, and rolls back
+on an error or panic. Repositories called with that context join it through
+`database.ResolveContextDB`. Never let the callback context escape `fn`.
+
+| Call | With no transaction in `ctx` | With a transaction already in `ctx` |
+|---|---|---|
+| `RunInTransaction` | Begins and owns one | Joins it as-is: same context, no savepoint; a returned error rolls nothing back by itself |
+| `RunInSavepoint` | Begins and owns one | Runs under a savepoint: an error rolls back only the inner work and its hooks |
+
+A side effect that leaves the transaction (an email, a webhook call, a cache invalidation, an
+in-process job, an asynchronous event handler) must not start before the commit, or it can act on
+rows that are later rolled back or not yet visible. Start it with `database.AfterCommit(ctx, fn)`:
+
+- Inside an owned transaction `fn` waits for the **outermost** commit. Hooks run once, in
+  registration order, on the committing goroutine, after the rows are visible to other connections.
+- A rollback, a panic, or a failed commit discards every hook. A rolled-back savepoint discards the
+  hooks registered inside it.
+- A hook receives a context that keeps request values, carries no transaction, and is not canceled
+  with the request. A panicking hook is recovered and logged as
+  `database.after_commit_hook_panicked`; later hooks still run.
+- Outside a transaction `fn` runs immediately with the caller's context.
+- A transaction bound only with the low-level `database.ContextWithTransaction` has no owner that
+  could run hooks, so `AfterCommit` runs `fn` immediately there instead of dropping it. Move such
+  an owner to `RunInTransaction` to get the deferral.
+
+A hook runs after the commit and cannot fail it, and a process crash between the commit and the hook
+loses the hook. Work that must not be lost belongs in a row written inside the transaction: enqueue
+it on the `postgres` workflow driver (see [WORKFLOW.md](WORKFLOW.md)), which joins the context
+transaction.
+
+The injected `events.EventBus` and the workflow queue use the same mechanism:
+
+- `Publish` with a transaction context runs synchronously subscribed handlers inline, inside the
+  transaction, and starts `WithAsync` handlers only after the commit. `PublishAsync` delivers
+  entirely after the commit. A rollback drops both. A delivery whose transaction commits after the
+  bus was shut down is dropped and logged as `events.deferred_delivery_dropped`.
+- Queue behavior per driver is described in [WORKFLOW.md](WORKFLOW.md#transactional-enqueue).
+
 ### Query Execution Mode
 
 `DB_QUERY_EXEC_MODE` selects how pgx sends queries. The default, `simple_protocol`, sends each query

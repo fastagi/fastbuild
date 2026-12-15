@@ -285,6 +285,58 @@ security-sensitive combinations. Provider model IDs are treated as provider-owne
 FastBuild only checks whether the selected provider has a built-in adapter and its required connection
 settings.
 
+Doctor also runs the assembly validation described below and prints the same problem list `serve`
+would print. It builds the application with the database disabled, so it stays read-only and needs
+no database. `--format=json` writes one `fastbuild.doctor_report` document to stdout (`ok`, `checks`,
+and `problems`, each problem with `code`, `owner`, `message`, and `hint`); the failure summary goes
+to stderr and the exit status is non-zero when any check fails.
+
+```bash
+cd api && go run ./cmd/fastbuild doctor --format=json | jq '.problems'
+```
+
+## Assembly Validation
+
+`fastbuild serve` and `cmd/server` validate how the application is assembled before running startup
+migrations, starting the queue, or listening. Every problem is collected in one pass
+(`bootstrap.AssembleHTTPRoutes`), printed together, and the process exits non-zero without serving.
+`fastbuild doctor` and `route:list` use the same pass, so `make route-catalog-check` fails in CI on
+the same problems. The pass needs neither the network nor the database and adds well under a
+millisecond to startup (`go test ./internal/bootstrap -bench AssemblyValidation`).
+
+Each problem carries a stable `code`, the `owner` (a starter name or `core`), a message, and a fix
+hint:
+
+| Code | Meaning |
+|---|---|
+| `route.duplicate` | The same method and path is registered twice. |
+| `route.ambiguous` | Two routes differ only by a parameter name. |
+| `route.conflict` | The HTTP engine rejected the path, such as a wildcard or core-route collision. |
+| `route.duplicate_name` | Two routes share one route name. |
+| `middleware.unregistered` | A route group applies a named middleware no active starter registered. |
+| `middleware.duplicate` | Two registrations claim one middleware name. |
+| `error.code_unknown` | An error mapping uses a code in a domain-owned namespace (`USER.*`, `AUTH.*`, ...) that `internal/domain/error_codes.go` does not declare. |
+| `error.code_duplicate` | Two constants in `internal/domain/error_codes.go` share one code. |
+| `error.code_malformed` | A mapped code is not UPPERCASE dotted segments. |
+| `error.status_invalid` | An error mapping uses a status outside 4xx/5xx. |
+| `error.mapping_conflict` | One error is mapped to two different responses. |
+| `permission.key_unknown` | A route guard requires a permission key absent from the catalog. |
+| `permission.declaration_invalid` | A route declares a required permission that cannot be enforced: the key is not in the catalog, no enforcer is registered, the route lacks the middleware the enforcer needs, or it is registered with `Match` or `Any`. |
+| `starter.asset_unknown` | A starter lists a migration or seeder that is not registered. |
+| `starter.asset_duplicate_owner` | Two owners list the same migration or seeder. |
+| `starter.asset_unowned` | A registered migration or seeder has no owner and would never run. |
+| `starter.selection_invalid` | Doctor only: the starter selection or dependency graph is invalid. |
+| `assembly.unavailable` | Doctor only: the dependency graph could not be built for validation. |
+
+Starter selection, dependency, and manifest errors that prevent the dependency graph from being
+built still stop startup at the first error, before this pass can run.
+
+A module adds its own checks by implementing `assembly.PreflightModule`. A starter or plugin may
+keep codes for a namespace of its own (for example `TAG.*`) as constants in its module; codes in a
+namespace the domain catalog already uses must be declared there. A new code in
+`internal/domain/error_codes.go` must also be added to `domain.ErrorCodes()`; a unit test enforces
+this.
+
 ## Verification
 
 ```bash

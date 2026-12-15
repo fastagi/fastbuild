@@ -547,7 +547,7 @@ def main() -> int:
         (
             "func (r *repository) DeleteAccount(",
             'clause.Locking{Strength: "UPDATE"}',
-            "infradatabase.ContextWithTransaction(ctx, tx)",
+            "infradatabase.RunInSavepoint(ctx, r.db,",
             "check(transactionContext)",
             "tx.WithContext(transactionContext).Delete(&po)",
         ),

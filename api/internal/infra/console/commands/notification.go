@@ -87,14 +87,34 @@ func (c *NotificationWorkCommand) Run(args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	slog.Info("notification.worker_started", "batch", workerConfig.Batch, "poll", workerConfig.Poll.String())
-
-	processed, err := runNotificationWorker(ctx, application.NotificationDispatcher, workerConfig)
+	processed, err := startNotificationWorker(ctx, application.NotificationDispatcher, workerConfig)
 	if err != nil && !errors.Is(err, context.Canceled) {
 		return err
 	}
 	c.output.Success("Notification worker stopped after processing %d deliveries", processed)
 	return nil
+}
+
+// RunNotificationDeliveryLoop runs the notification:work delivery loop with its default batch and
+// poll interval until ctx is canceled. The unified worker shares it so both processes claim,
+// trace, and back off identically.
+func RunNotificationDeliveryLoop(ctx context.Context, dispatcher notificationDispatcher) (int, error) {
+	return startNotificationWorker(ctx, dispatcher, notificationWorkerConfig{
+		Batch: defaultNotificationWorkerBatch,
+		Poll:  defaultNotificationWorkerPoll,
+	})
+}
+
+func startNotificationWorker(
+	ctx context.Context,
+	dispatcher notificationDispatcher,
+	cfg notificationWorkerConfig,
+) (int, error) {
+	if dispatcher == nil {
+		return 0, errNotificationDispatcherUnavailable
+	}
+	slog.Info("notification.worker_started", "batch", cfg.Batch, "poll", cfg.Poll.String())
+	return runNotificationWorker(ctx, dispatcher, cfg)
 }
 
 func runNotificationWorker(

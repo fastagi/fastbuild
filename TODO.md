@@ -6,8 +6,8 @@ Handoff notes for the team continuing FastBuild development (updated 2026-11-24)
 
 - All work is on GitHub. `main` is at the merge of #120. Latest release tag: `v0.26.0`; everything
   below is unreleased.
-- #119 moved the deployable units: `api/`, `web/`, `admin/` are now `api`, `apps/web`,
-  `apps/admin`, and `contracts/` is `packages/contracts`. The Go module path is unchanged, and each
+- #119 moved the deployable units: `web/` and `admin/` are now `apps/web` and `apps/admin`,
+  `contracts/` is `packages/contracts`, and `api/` stays at the root. The Go module path is unchanged, and each
   unit still has its own lockfile and pnpm policies. Downstream steps are in `UPGRADING.md`.
 - #119 also replaced the "never share source" rule. Apps never import each other; packages never
   depend on apps, form no cycles, and stay platform-neutral; the Go API reads only
@@ -21,7 +21,7 @@ Handoff notes for the team continuing FastBuild development (updated 2026-11-24)
 
 ## Set Up A Machine
 
-Requirements: Docker with Compose v2, Go 1.26.10+, Node.js 22.12+ with Corepack.
+Requirements: Docker with Compose v2, Go 1.26.11+, Node.js 22.12+ with Corepack.
 The `.devcontainer` installs all of them.
 
 ```bash

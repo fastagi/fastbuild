@@ -256,10 +256,12 @@ func (r *memoryMFARepo) ConsumeMFAChallenge(_ context.Context, id string, usedAt
 type stubMFASessionAuthority struct {
 	standardIssued int
 	nativeIssued   int
+	audiences      []domain.SessionAudience
 }
 
-func (s *stubMFASessionAuthority) Issue(_ context.Context, _ *domain.User, _ domain.SessionAudience) (*IssuedAuthenticationSession, error) {
+func (s *stubMFASessionAuthority) Issue(_ context.Context, _ *domain.User, audience domain.SessionAudience) (*IssuedAuthenticationSession, error) {
 	s.standardIssued++
+	s.audiences = append(s.audiences, audience)
 	return &IssuedAuthenticationSession{
 		AccessToken: "session-access-token",
 		TokenType:   "Bearer",
@@ -504,6 +506,104 @@ func TestMFALifecycleAndRecoveryCodeSingleUse(t *testing.T) {
 	assert.False(t, disabled.Enabled)
 	assert.Nil(t, mfaRepo.methods[u.ID])
 	assert.Empty(t, mfaRepo.recoveryCodes[u.ID])
+}
+
+type countingSignInThrottle struct {
+	taken  int
+	resets int
+}
+
+func (c *countingSignInThrottle) Take(context.Context, string) (bool, int, time.Time) {
+	c.taken++
+	return true, 0, time.Time{}
+}
+
+func (c *countingSignInThrottle) Reset(context.Context, string) { c.resets++ }
+
+// TestSignInSeamRequiresTheSecondFactor covers the sign-in seam other surfaces use, such as
+// operator sign-in: an account with TOTP enabled gets a session only with a valid code.
+func TestSignInSeamRequiresTheSecondFactor(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
+
+	userRepo := newMockUserRepo()
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123!"), bcrypt.MinCost)
+	require.NoError(t, err)
+	u := &domain.User{ID: 7, Username: "ops", Email: "ops@example.com", Password: string(passwordHash), Status: 1}
+	userRepo.users[u.ID] = u
+
+	mfaRepo := newMemoryMFARepo()
+	sessions := &stubMFASessionAuthority{}
+	mfaSvc := NewMFAService(mfaRepo, userRepo, sessions, &config.Config{
+		Authentication: config.AuthenticationConfig{MFAEncryptionKey: "test-mfa-encryption-key-0123456789abcdef"},
+	})
+	mfaSvc.now = func() time.Time { return now }
+
+	throttle := &countingSignInThrottle{}
+	authSvc := NewService(userRepo, userRepo, sessions, nil, nil, nil)
+	authSvc.mfa = mfaSvc
+	authSvc.signIns = throttle
+	allow := func(context.Context, *domain.User) error { return nil }
+	signIn := func(code string, authorize func(context.Context, *domain.User) error) (*domain.IssuedSession, error) {
+		return authSvc.SignIn(ctx, "ops", "Secret123!", code, domain.SessionAudienceOperator, authorize)
+	}
+
+	// Without a second factor the password is enough and a stray code is ignored.
+	issued, err := signIn("123456", allow)
+	require.NoError(t, err)
+	assert.Equal(t, u.ID, issued.User.ID)
+	assert.Equal(t, 1, sessions.standardIssued)
+	assert.Equal(t, 1, throttle.resets)
+
+	enrolled, err := mfaSvc.EnrollTOTP(ctx, u.ID)
+	require.NoError(t, err)
+	enrollmentCode, err := totpCodeAt(enrolled.Secret, now)
+	require.NoError(t, err)
+	verified, err := mfaSvc.VerifyTOTPEnrollment(ctx, u.ID, enrollmentCode)
+	require.NoError(t, err)
+
+	// The password alone no longer issues a session, and the attempt stays counted.
+	_, err = signIn("", allow)
+	require.ErrorIs(t, err, domain.ErrMFARequired)
+	_, err = signIn("   ", allow)
+	require.ErrorIs(t, err, domain.ErrMFARequired)
+	// A wrong code and a replay of the enrollment code are rejected.
+	_, err = signIn("000000", allow)
+	require.ErrorIs(t, err, domain.ErrMFAInvalidCode)
+	_, err = signIn(enrollmentCode, allow)
+	require.ErrorIs(t, err, domain.ErrMFAInvalidCode)
+	assert.Equal(t, 1, sessions.standardIssued)
+	assert.Equal(t, 1, throttle.resets, "a missing or wrong code must keep counting as a failed sign-in")
+
+	// A rejected caller learns nothing about the second factor and consumes no code.
+	now = now.Add(30 * time.Second)
+	code, err := totpCodeAt(enrolled.Secret, now)
+	require.NoError(t, err)
+	_, err = signIn(code, func(context.Context, *domain.User) error { return domain.ErrOperatorForbidden })
+	require.ErrorIs(t, err, domain.ErrOperatorForbidden)
+	_, err = signIn("", func(context.Context, *domain.User) error { return domain.ErrOperatorForbidden })
+	require.ErrorIs(t, err, domain.ErrOperatorForbidden)
+
+	// A wrong password fails before the second factor is consulted.
+	_, err = authSvc.SignIn(ctx, "ops", "wrong", code, domain.SessionAudienceOperator, allow)
+	require.ErrorIs(t, err, domain.ErrInvalidCredentials)
+	assert.Equal(t, 1, sessions.standardIssued)
+
+	// The valid code issues an operator-audience session, once.
+	issued, err = signIn(code, allow)
+	require.NoError(t, err)
+	assert.Equal(t, "session-access-token", issued.Credential)
+	assert.Equal(t, domain.SessionAudienceOperator, sessions.audiences[len(sessions.audiences)-1])
+	assert.Equal(t, 2, sessions.standardIssued)
+	_, err = signIn(code, allow)
+	require.ErrorIs(t, err, domain.ErrMFAInvalidCode)
+
+	// A recovery code works once.
+	_, err = signIn(verified.RecoveryCodes[0], allow)
+	require.NoError(t, err)
+	_, err = signIn(verified.RecoveryCodes[0], allow)
+	require.ErrorIs(t, err, domain.ErrMFAInvalidCode)
+	assert.Equal(t, 3, sessions.standardIssued)
 }
 
 func TestMFAFailClosedWithoutEncryptionKey(t *testing.T) {

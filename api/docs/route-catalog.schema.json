@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:fastbuild:schema:route-catalog:v1",
+  "$id": "urn:fastbuild:schema:route-catalog:v2",
   "title": "FastBuild registered route catalog",
-  "description": "Deterministic inventory emitted by `fastbuild route:list --format=json`. It describes active route topology, not HTTP payload or authorization semantics.",
+  "description": "Deterministic inventory emitted by `fastbuild route:list --format=json`. It describes active route topology and the permission key a route declares, not HTTP payloads or the authorization decision itself.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -16,7 +16,7 @@
       "const": "fastbuild.route_catalog"
     },
     "schema_version": {
-      "const": 1
+      "const": 2
     },
     "active_starters": {
       "type": "array",
@@ -54,6 +54,12 @@
           "path": {
             "type": "string",
             "pattern": "^/"
+          },
+          "required_permission": {
+            "description": "Exact permission key the route declares and enforces before its handler. Absent when the route declares none; absence does not mean the route is public.",
+            "type": "string",
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
           }
         }
       }

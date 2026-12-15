@@ -64,5 +64,6 @@ cd apps/admin && corepack pnpm build
 
 ## Related Skills
 
+- `admin-contract-data`: for the service, Zod schemas, contract assertions, and `error_code` mapping.
 - `contract-evolution`: when public HTTP contracts under `packages/contracts/` change.
 - `security-and-tenant-review`: for explicit RBAC, tenant isolation, or audit review.

@@ -5,6 +5,7 @@ import (
 
 	"github.com/fastagi/fastbuild/api/internal/bootstrap"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
+	"github.com/fastagi/fastbuild/api/internal/infra/preflight"
 	"github.com/fastagi/fastbuild/api/internal/starter"
 	"github.com/fastagi/fastbuild/api/internal/wiring"
 )
@@ -28,7 +29,10 @@ func main() {
 		log.Fatalf("Failed to initialize application: %v", err)
 	}
 
-	// 3. Create HTTP Kernel and Start Server
-	kernel := bootstrap.NewHttpKernel(application)
+	// 3. Create the HTTP kernel; assembly validation lists every problem and stops before listening.
+	kernel, problems := bootstrap.BuildHttpKernel(application)
+	if err := preflight.AsError(problems); err != nil {
+		log.Fatalf("Refusing to start: %v", err)
+	}
 	kernel.Handle()
 }

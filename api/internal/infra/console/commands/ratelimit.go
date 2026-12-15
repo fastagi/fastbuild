@@ -3,23 +3,22 @@ package commands
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
 
 	"github.com/fastagi/fastbuild/api/internal/bootstrap"
+	"github.com/fastagi/fastbuild/api/internal/bootstrap/schedules"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
 	"github.com/fastagi/fastbuild/api/internal/infra/console"
 	"github.com/fastagi/fastbuild/api/internal/infra/database"
-	"github.com/fastagi/fastbuild/api/internal/infra/ratelimit"
 )
 
 const (
-	defaultRateLimitPruneBatch      = 1000
+	defaultRateLimitPruneBatch      = schedules.DefaultRateLimitPruneBatch
 	maxRateLimitPruneBatch          = 10_000
-	defaultRateLimitPruneMaxBatches = 100
+	defaultRateLimitPruneMaxBatches = schedules.DefaultRateLimitPruneMaxBatches
 	maxRateLimitPruneMaxBatches     = 1000
 )
 
@@ -67,11 +66,11 @@ func (c *RateLimitPruneCommand) Run(args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	deleted, err := ratelimit.PruneExpiredBuckets(ctx, sqlDB, batch, maxBatches)
+	// The ratelimit:prune schedule runs the same operation.
+	deleted, err := schedules.PruneRateLimitBuckets(ctx, sqlDB, batch, maxBatches)
 	if err != nil {
-		return fmt.Errorf("prune rate-limit buckets after deleting %d: %w", deleted, err)
+		return err
 	}
-	slog.InfoContext(ctx, "ratelimit.buckets_pruned", "deleted", deleted)
 	c.output.Success("Pruned %d expired rate-limit bucket(s)", deleted)
 	return nil
 }

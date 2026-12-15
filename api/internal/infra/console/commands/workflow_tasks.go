@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/fastagi/fastbuild/api/internal/bootstrap"
+	"github.com/fastagi/fastbuild/api/internal/bootstrap/schedules"
 	"github.com/fastagi/fastbuild/api/internal/capabilities/workflow"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
 	"github.com/fastagi/fastbuild/api/internal/infra/console"
@@ -206,7 +207,7 @@ func (c *WorkflowPruneCommand) Usage() string {
 }
 
 func (c *WorkflowPruneCommand) Run(args []string) error {
-	retention := 30 * 24 * time.Hour
+	retention := schedules.DefaultWorkflowTaskRetention
 	if raw, ok := flagValue(args, "older-than"); ok {
 		parsed, err := time.ParseDuration(raw)
 		if err != nil || parsed < time.Hour {
@@ -214,16 +215,16 @@ func (c *WorkflowPruneCommand) Run(args []string) error {
 		}
 		retention = parsed
 	}
-	batch, err := intFlag(args, "batch", 1000, 10000)
+	batch, err := intFlag(args, "batch", schedules.DefaultWorkflowPruneBatch, 10000)
 	if err != nil {
 		return err
 	}
 	return withDurableDriver(func(ctx context.Context, driver *workflow.PostgresDriver) error {
-		deleted, pruneErr := driver.PruneFinished(ctx, time.Now().Add(-retention), batch)
+		// The workflow:prune schedule runs the same operation.
+		deleted, pruneErr := schedules.PruneWorkflowTasks(ctx, driver, retention, batch)
 		if pruneErr != nil {
 			return pruneErr
 		}
-		slog.InfoContext(ctx, "workflow.tasks_pruned", "deleted", deleted, "retention", retention.String())
 		c.output.Success("Pruned %d finished task(s) older than %s", deleted, retention)
 		return nil
 	})

@@ -127,17 +127,22 @@ func (r *repository) Delete(ctx context.Context, id uint) error {
 // DeleteAccount locks the undeleted user row, runs starter guards and cleanup, and soft-deletes
 // in one transaction shared through the callback context.
 func (r *repository) DeleteAccount(ctx context.Context, id uint, check func(context.Context) error) error {
-	db, err := r.withContext(ctx)
-	if err != nil {
+	if _, err := r.withContext(ctx); err != nil {
 		return err
 	}
 	if id == 0 {
 		return domain.ErrInvalidInput
 	}
 
-	return db.Transaction(func(tx *gorm.DB) error {
+	// A caller-owned transaction is joined under a savepoint, as before; side effects that policy
+	// callbacks register with AfterCommit wait for the outermost commit.
+	return infradatabase.RunInSavepoint(ctx, r.db, func(transactionContext context.Context) error {
+		tx, bound := infradatabase.TransactionFromContext(transactionContext)
+		if !bound {
+			return domain.ErrServiceUnavailable
+		}
 		var po UserPO
-		query := tx.Clauses(clause.Locking{Strength: "UPDATE"})
+		query := tx.WithContext(transactionContext).Clauses(clause.Locking{Strength: "UPDATE"})
 		if findErr := query.First(&po, id).Error; findErr != nil {
 			if errors.Is(findErr, gorm.ErrRecordNotFound) {
 				return domain.ErrUserNotFound
@@ -145,7 +150,6 @@ func (r *repository) DeleteAccount(ctx context.Context, id uint, check func(cont
 			return findErr
 		}
 
-		transactionContext := infradatabase.ContextWithTransaction(ctx, tx)
 		if check != nil {
 			if checkErr := check(transactionContext); checkErr != nil {
 				return checkErr

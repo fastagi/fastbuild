@@ -138,6 +138,25 @@ panics during route assembly for invalid scope configuration. These scopes atten
 credential; they are not organization roles or generalized RBAC. See
 [`../../packages/contracts/API_KEYS.md`](../../packages/contracts/API_KEYS.md).
 
+Organization permissions are declared, not attached as middleware:
+
+```go
+scoped.WithMiddleware("auth", "organization_context")
+scoped.GET("/projects", h.List).RequirePermission(ProjectsRead)
+```
+
+`RequirePermission` takes a typed `domain.PermissionKey`: an untyped string literal does not
+compile, and a malformed key panics where it is declared. The key is recorded as route metadata and
+the `permission` starter's guard enforces it after route constraints and before `Route.Middleware`
+guards and the handler. `Router.RequirePermission` sets the key for routes registered afterwards on
+that group and its child groups; a route's own declaration replaces it. `routes.Setup` validates
+every declaration and panics on a key missing from the catalog, a missing `auth` or
+`organization_context` middleware, a `Match` or `Any` route (which cannot be guarded), or a declaration
+without the `permission` starter. A route whose guard was never resolved answers
+`503 COMMON.SERVICE_UNAVAILABLE`. Declare the key on the route and keep the service's `Authorize`
+call. See
+[`../../packages/contracts/PERMISSIONS.md`](../../packages/contracts/PERMISSIONS.md).
+
 The authentication guard is enabled by default in production and disabled by default elsewhere.
 It uses separate buckets per endpoint, then independent source-IP and normalized/hashed subject
 buckets where configured. A single `IP+subject` combined key is intentionally avoided because it

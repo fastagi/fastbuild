@@ -65,6 +65,9 @@ type MFAService interface {
 	VerifyTOTPEnrollment(ctx context.Context, userID uint, code string) (*MFATOTPVerifyResponse, error)
 	DisableTOTP(ctx context.Context, userID uint, code string) (*MFADisableResponse, error)
 	IsMFAEnabled(ctx context.Context, userID uint) (bool, error)
+	// VerifyCode checks a TOTP or one-time recovery code for an account with MFA enabled and
+	// consumes it, so the same code cannot be used twice.
+	VerifyCode(ctx context.Context, userID uint, code string) error
 	CreateChallenge(ctx context.Context, userID uint, flow string) (token string, expiresIn int64, err error)
 	VerifyChallenge(ctx context.Context, req *MFAChallengeVerifyRequest) (any, uint, error)
 }
@@ -277,6 +280,20 @@ func (s *mfaService) IsMFAEnabled(ctx context.Context, userID uint) (bool, error
 		return false, err
 	}
 	return method != nil && method.Enabled, nil
+}
+
+func (s *mfaService) VerifyCode(ctx context.Context, userID uint, code string) error {
+	if s == nil || s.repo == nil || strings.TrimSpace(s.encryptionKey) == "" {
+		return domain.ErrServiceUnavailable
+	}
+	method, err := s.repo.GetMFAMethod(ctx, userID, mfaMethodTOTP)
+	if err != nil {
+		return err
+	}
+	if method == nil || !method.Enabled {
+		return domain.ErrMFANotEnabled
+	}
+	return s.verifySecondFactor(ctx, method, strings.TrimSpace(code))
 }
 
 func (s *mfaService) CreateChallenge(ctx context.Context, userID uint, flow string) (string, int64, error) {

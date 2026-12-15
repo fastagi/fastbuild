@@ -47,3 +47,10 @@ positive-plugin-integration	implicit	plugin-integration	plugin-integration	-	Our
 neighbor-plugin-integration-no-plugin	implicit	business-implementation-planning	business-implementation-planning	-	Build our custom loan-approval workflow with multi-stage underwriting; no registry plugin covers it.
 positive-plugin-integration-theme	implicit	plugin-integration	plugin-integration	-	Give the web app and admin console a calmer enterprise look; check whether a registry theme fits before restyling by hand.
 positive-plugin-integration-remove	implicit	plugin-integration	plugin-integration	-	We no longer need the installed knowledge-base plugin; take it out of the project cleanly.
+positive-admin-contract-data	implicit	admin-contract-data	admin-contract-data	-	Add an Admin Console service method for the operator organization members endpoint with a Zod schema asserted against the OpenAPI operation and map its new error_code to localized copy.
+neighbor-admin-contract-data-page	implicit	admin-feature-development	admin-feature-development	-	Add an Admin Console route for webhook deliveries with a permission gate and a confirmation dialog before replaying a delivery; the service already exists.
+neighbor-admin-contract-data-contract	implicit	contract-evolution	contract-evolution	-	The operator users response needs a new last_seen_at field in the OpenAPI contract, the Go handler, and the Admin Console schema.
+positive-upgrading-fastbuild	implicit	upgrading-fastbuild	upgrading-fastbuild	-	Upgrade this project from FastBuild v0.25.0 to v0.26.0 and keep our local changes.
+positive-upgrading-fastbuild-resume	implicit	upgrading-fastbuild	upgrading-fastbuild	-	The last project:upgrade left .fastbuild-new files and local conflict markers; finish it and apply the UPGRADING.md notes.
+neighbor-upgrading-fastbuild-plugin	implicit	plugin-integration	plugin-integration	-	Update only the installed knowledge-base plugin to its newer registry version; the FastBuild release stays the same.
+neighbor-upgrading-fastbuild-dependency	implicit	none	none	-	Bump the gin dependency to its latest patch release in api/go.mod and run the API tests.

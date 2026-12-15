@@ -3,6 +3,7 @@ package app
 import (
 	"gorm.io/gorm"
 
+	"github.com/fastagi/fastbuild/api/internal/capabilities/workflow/durable"
 	"github.com/fastagi/fastbuild/api/internal/domain"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
 	"github.com/fastagi/fastbuild/api/internal/infra/email"
@@ -15,12 +16,14 @@ import (
 // Application holds all application dependencies injected via Wire.
 // This is the root container for the entire application.
 type Application struct {
-	Config                 *config.Config
-	DB                     *gorm.DB
-	EmailService           *email.Service
-	EventBus               *events.EventBus
-	Migrator               *migration.Migrator
-	RateLimitStores        *ratelimit.Stores
+	Config          *config.Config
+	DB              *gorm.DB
+	EmailService    *email.Service
+	EventBus        *events.EventBus
+	Migrator        *migration.Migrator
+	RateLimitStores *ratelimit.Stores
+	// Workflows is the durable workflow engine; nil when the database is disabled.
+	Workflows              *durable.Engine
 	Starters               *starter.Registry
 	AuditRecorder          domain.AuditLogRecorder
 	AuditMaintainer        domain.AuditLogMaintainer

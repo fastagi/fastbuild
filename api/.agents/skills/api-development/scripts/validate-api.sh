@@ -102,7 +102,7 @@ else
 fi
 
 # Check for response package usage
-if grep -q "response\." "${HANDLER_FILE}"; then
+if grep -q "response\.\|handler\.Fail(" "${HANDLER_FILE}"; then
     echo "✅ Using response package for responses"
 else
     echo "⚠️  response package not detected"
@@ -117,7 +117,7 @@ echo "📡 Level 3: Checking HTTP method usage..."
 
 # Check DELETE returns NoContent
 if grep -q "func.*Delete.*gin.Context" "${HANDLER_FILE}"; then
-    if grep -q "response.NoContent" "${HANDLER_FILE}"; then
+    if grep -q "response\.NoContent\|handler\.NoContent" "${HANDLER_FILE}"; then
         echo "✅ DELETE returns 204 No Content"
     else
         echo "❌ DELETE should return response.NoContent() (204)"
@@ -127,7 +127,7 @@ fi
 
 # Check POST/Create returns Created
 if grep -q "func.*Create.*gin.Context" "${HANDLER_FILE}"; then
-    if grep -q "response.Created" "${HANDLER_FILE}"; then
+    if grep -q "response\.Created\|handler\.Created" "${HANDLER_FILE}"; then
         echo "✅ CREATE returns 201 Created"
     else
         echo "⚠️  CREATE should return response.Created() (201)"
@@ -142,7 +142,7 @@ echo ""
 echo "✅ Level 4: Checking request validation..."
 
 # Check for BindJSON usage
-if grep -q "handler.BindJSON" "${HANDLER_FILE}"; then
+if grep -q "handler\.BindJSON\|handler\.DecodeJSON" "${HANDLER_FILE}"; then
     echo "✅ Using handler.BindJSON() for validation"
 else
     echo "⚠️  handler.BindJSON() not detected (may not be needed)"

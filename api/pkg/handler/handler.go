@@ -4,6 +4,7 @@
 //   - Parameter parsing (ID, query params)
 //   - User context extraction
 //   - Common validation helpers
+//   - Result-returning handlers (Wrap, Fail and the error-returning helpers in result.go)
 //
 // Example:
 //

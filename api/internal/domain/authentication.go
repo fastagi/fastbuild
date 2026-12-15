@@ -44,11 +44,16 @@ type IssuedSession struct {
 // CredentialSignIn verifies account credentials and issues a session. The authorize callback runs
 // after verification and before issuance, so a caller that is rejected never receives a session.
 // Unknown, wrong, and disabled accounts all return ErrInvalidCredentials.
+//
+// secondFactor is the caller's TOTP or recovery code, or empty. For an authorized account with a
+// second factor enabled, an empty code returns ErrMFARequired and a wrong one ErrMFAInvalidCode;
+// neither issues a session. The code is ignored for an account without a second factor.
 type CredentialSignIn interface {
 	SignIn(
 		ctx context.Context,
 		identifier string,
 		password string,
+		secondFactor string,
 		audience SessionAudience,
 		authorize func(context.Context, *User) error,
 	) (*IssuedSession, error)

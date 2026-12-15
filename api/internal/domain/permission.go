@@ -17,6 +17,9 @@ func (k PermissionKey) IsValid() bool {
 	return len(k) <= 100 && permissionKeyPattern.MatchString(string(k))
 }
 
+// String returns the key text, so route declarations can carry it without importing this package.
+func (k PermissionKey) String() string { return string(k) }
+
 // AccessRole groups exact permissions inside one organization.
 type AccessRole struct {
 	ID             uint            `json:"id"`

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Admin Contract Data"
+  short_description: "Bind Admin services to the HTTP contract"
+  default_prompt: "Use $admin-contract-data to bind this Admin Console service to the HTTP contract with validated schemas and error-code mapping."

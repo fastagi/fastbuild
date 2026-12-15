@@ -319,18 +319,35 @@ func (s *service) NativeLogout(ctx context.Context, req *NativeLogoutRequest) er
 	return s.nativeSessions.RevokeNativeRefresh(ctx, req.RefreshToken, sessionRevocationLogout)
 }
 
-// SignIn verifies credentials, lets the caller authorize the verified user, then issues a session.
+// SignIn is the credential path for sign-in surfaces outside the user starter, such as operator
+// sign-in. Unknown, wrong, and disabled accounts share one failure and comparable hashing work so
+// responses do not reveal account state. authorize runs after the password check and before any
+// session exists. An authorized account with a second factor enabled must also present a valid
+// TOTP or recovery code: without one it gets ErrMFARequired, with a wrong one ErrMFAInvalidCode.
 func (s *service) SignIn(
 	ctx context.Context,
 	identifier string,
 	password string,
+	secondFactor string,
 	audience domain.SessionAudience,
 	authorize func(context.Context, *domain.User) error,
 ) (*domain.IssuedSession, error) {
-	user, issued, err := s.signIn(ctx, identifier, password, audience, authorize)
+	user, err := s.verifySignIn(ctx, identifier, password, authorize, func(ctx context.Context, user *domain.User) error {
+		return s.requireSecondFactor(ctx, user, secondFactor)
+	})
 	if err != nil {
 		return nil, err
 	}
+
+	if s.sessions == nil {
+		return nil, domain.ErrServiceUnavailable
+	}
+	issued, err := s.sessions.Issue(ctx, user, audience)
+	if err != nil {
+		return nil, err
+	}
+
+	s.recordSuccessfulLogin(ctx, user)
 	return &domain.IssuedSession{
 		Credential: issued.AccessToken,
 		ExpiresAt:  time.Now().Add(time.Duration(issued.ExpiresIn) * time.Second),
@@ -338,31 +355,18 @@ func (s *service) SignIn(
 	}, nil
 }
 
-// signIn is the single credential path for public login and operator sign-in. Unknown, wrong, and
-// disabled accounts share one failure and comparable hashing work so responses do not reveal
-// account state. authorize runs after verification and before any session exists.
-func (s *service) signIn(
-	ctx context.Context,
-	identifier string,
-	password string,
-	audience domain.SessionAudience,
-	authorize func(context.Context, *domain.User) error,
-) (*domain.User, *IssuedAuthenticationSession, error) {
-	user, err := s.verifySignInCredentials(ctx, identifier, password, authorize)
-	if err != nil {
-		return nil, nil, err
+func (s *service) requireSecondFactor(ctx context.Context, user *domain.User, code string) error {
+	if s.mfa == nil {
+		return nil
 	}
-
-	if s.sessions == nil {
-		return nil, nil, domain.ErrServiceUnavailable
+	enabled, err := s.mfa.IsMFAEnabled(ctx, user.ID)
+	if err != nil || !enabled {
+		return err
 	}
-	issued, err := s.sessions.Issue(ctx, user, audience)
-	if err != nil {
-		return nil, nil, err
+	if strings.TrimSpace(code) == "" {
+		return domain.ErrMFARequired
 	}
-
-	s.recordSuccessfulLogin(ctx, user)
-	return user, issued, nil
+	return s.mfa.VerifyCode(ctx, user.ID, code)
 }
 
 func (s *service) verifySignInCredentials(
@@ -370,6 +374,20 @@ func (s *service) verifySignInCredentials(
 	identifier string,
 	password string,
 	authorize func(context.Context, *domain.User) error,
+) (*domain.User, error) {
+	return s.verifySignIn(ctx, identifier, password, authorize, nil)
+}
+
+// verifySignIn checks the password, then authorize, then secondFactor. The account's failure count
+// is cleared once the password is right, except while a second factor is still owed: a missing or
+// wrong code keeps counting, so codes cannot be guessed without limit by someone holding the
+// password.
+func (s *service) verifySignIn(
+	ctx context.Context,
+	identifier string,
+	password string,
+	authorize func(context.Context, *domain.User) error,
+	secondFactor func(context.Context, *domain.User) error,
 ) (*domain.User, error) {
 	user, err := s.repo.FindByLoginIdentifier(ctx, identifier)
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -397,16 +415,24 @@ func (s *service) verifySignInCredentials(
 		return nil, domain.ErrInvalidCredentials
 	}
 
-	// The password was right: clear the account's failures before any authorization decision.
-	if s.signIns != nil {
-		s.signIns.Reset(ctx, throttleKey)
+	resetFailures := func() {
+		if s.signIns != nil {
+			s.signIns.Reset(ctx, throttleKey)
+		}
 	}
-
 	if authorize != nil {
 		if authErr := authorize(ctx, user); authErr != nil {
+			// The password was right, so the rejection is not a guessing failure.
+			resetFailures()
 			return nil, authErr
 		}
 	}
+	if secondFactor != nil {
+		if factorErr := secondFactor(ctx, user); factorErr != nil {
+			return nil, factorErr
+		}
+	}
+	resetFailures()
 	return user, nil
 }
 

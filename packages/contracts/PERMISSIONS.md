@@ -134,6 +134,29 @@ for routes. Callers pass the typed `domain.OrganizationContext` and one register
 The check refreshes membership state and exact grants from persistence; missing context, removed
 membership, unknown permission, or unavailable persistence fails closed.
 
+A route declares its required permission where it is registered:
+
+```go
+r.Group("", func(projects *router.Router) {
+	projects.WithMiddleware("auth", "organization_context")
+	projects.GET("/projects", h.List).RequirePermission(ProjectsRead)
+})
+```
+
+The declaration is enforced by the guard before the handler runs, so a caller without the key
+receives `403 PERMISSION.DENIED` and the request body is never bound. Route assembly stops when a
+declared key is malformed or missing from the code-owned catalog, when the `permission` starter is
+not selected, or when the route does not run both the `auth` and `organization_context` middleware.
+A declaration is a second check, not a replacement: services keep their own `Authorize` call, which
+also carries rules a single key cannot express, such as dominance.
+
+Every operation in the HTTP API table that names a permission key declares exactly that key. The
+key is published in two machine surfaces that must agree: `required_permission` in the route
+catalog (`fastbuild route:list --format=json`) and the `x-required-permission` operation extension
+in [`openapi.yaml`](openapi.yaml). `corepack pnpm check:routes` fails when they differ in either
+direction. An operation without the extension declares no key; it is not thereby public, and its
+remaining rules stay in this document.
+
 Browser authorization is presentation logic only. The Web feature may hide controls using the
 permission context, but the Go service remains the authority for every read and mutation.
 

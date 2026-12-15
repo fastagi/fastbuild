@@ -17,6 +17,7 @@ func Manifest() infracommands.Manifest {
 		infracommands.Registration{Command: NewUsageQuotaSetCommand()},
 		infracommands.Registration{Command: NewUsageQuotaResetCommand()},
 		infracommands.Registration{Command: NewUsagePruneCommand()},
+		infracommands.Registration{Command: NewWorkCommand()},
 		infracommands.Registration{Command: NewWebhookWorkCommand()},
 		infracommands.Registration{Command: NewWebhookPublishTestCommand()},
 		infracommands.Registration{Command: NewWebhookReplayCommand()},

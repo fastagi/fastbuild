@@ -37,7 +37,7 @@ without either browser application.
 
 ### 1. Prerequisites
 
-- Go 1.26.10 or later
+- Go 1.26.11 or later
 - PostgreSQL 15, 16, 17, or 18 on a current minor release
 - Redis only when a downstream application explicitly assembles the cache adapter or other shared
   infrastructure
@@ -164,6 +164,9 @@ same-directory replacement.
 
 With `QUEUE_DRIVER=postgres`, `workflow:tasks`, `workflow:retry`, `workflow:cancel`, and
 `workflow:prune` inspect and repair durable tasks; see [`docs/WORKFLOW.md`](docs/WORKFLOW.md).
+`workflow:runs`, `workflow:runs:show`, `workflow:runs:retry`, `workflow:runs:cancel`,
+`workflow:runs:prune`, and `workflow:runs:recover` do the same for durable workflow runs; see
+[`docs/DURABLE_WORKFLOWS.md`](docs/DURABLE_WORKFLOWS.md).
 
 Unknown commands run a plugin: `fastbuild <name>` executes `fastbuild-<name>` found on `PATH`, with the CLI's
 environment, including database credentials. Plugin names must match `[a-z][a-z0-9-]*`, and the

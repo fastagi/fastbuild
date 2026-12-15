@@ -15,6 +15,10 @@ type QueueRuntimeConfig struct {
 	Database     *gorm.DB
 	// TransactionResolver lets the postgres driver enqueue inside the caller's transaction.
 	TransactionResolver TransactionResolver
+	// AfterCommit lets the sync and memory drivers hold a job pushed inside the caller's
+	// transaction until it commits. Nil pushes immediately. A memory driver that was registered
+	// before Bootstrap keeps its own setting.
+	AfterCommit AfterCommitFunc
 }
 
 // Bootstrap applies process-level workflow runtime configuration.
@@ -30,14 +34,14 @@ func Bootstrap(cfg QueueRuntimeConfig) (*Manager, error) {
 
 	switch driverName {
 	case "sync":
-		queueManager.RegisterDriver("sync", NewSyncDriver())
+		queueManager.RegisterDriver("sync", NewSyncDriver(WithAfterCommit(cfg.AfterCommit)))
 	case "memory":
 		if existing := queueManager.Driver("memory"); existing == nil {
 			bufferSize := cfg.BufferSize
 			if bufferSize < 1 {
 				bufferSize = 256
 			}
-			queueManager.RegisterDriver("memory", NewMemoryDriver(bufferSize))
+			queueManager.RegisterDriver("memory", NewMemoryDriver(bufferSize, WithAfterCommit(cfg.AfterCommit)))
 		}
 	case "postgres":
 		driver, err := NewPostgresDriver(cfg.Database, WithTransactionResolver(cfg.TransactionResolver))

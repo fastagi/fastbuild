@@ -34,19 +34,14 @@ func (r *repository) withContext(ctx context.Context) (*gorm.DB, error) {
 }
 
 func (r *repository) WithinTransaction(ctx context.Context, operation func(context.Context) error) error {
-	db, err := r.withContext(ctx)
-	if err != nil {
+	if _, err := r.withContext(ctx); err != nil {
 		return err
 	}
 	if operation == nil {
 		return domain.ErrInvalidInput
 	}
-	if _, active := infradatabase.TransactionFromContext(ctx); active {
-		return operation(ctx)
-	}
-	return db.Transaction(func(tx *gorm.DB) error {
-		return operation(infradatabase.ContextWithTransaction(ctx, tx))
-	})
+	// Joins an active transaction as-is; otherwise owns one and runs AfterCommit hooks on commit.
+	return infradatabase.RunInTransaction(ctx, r.db, operation)
 }
 
 func (r *repository) Effective(ctx context.Context, expected domain.OrganizationContext) (*domain.PermissionContext, error) {

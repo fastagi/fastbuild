@@ -10,6 +10,9 @@ type transactionContextKey struct{}
 
 // ContextWithTransaction scopes one GORM transaction to cooperating repositories.
 // The returned context must not escape the transaction callback.
+//
+// This is the low-level binding. It records no owner, so AfterCommit cannot defer under it and
+// runs its callback immediately. Own transactions with RunInTransaction instead.
 func ContextWithTransaction(ctx context.Context, tx *gorm.DB) context.Context {
 	if ctx == nil {
 		ctx = context.Background()

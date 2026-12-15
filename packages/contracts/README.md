@@ -58,8 +58,10 @@ DB_ENABLED=false AI_ENABLED=false go run ./cmd/fastbuild route:list --format=jso
 ```
 
 The catalog is deterministic, schema-versioned, and generated through the same core and starter
-route registration seam used by the server. It does not infer payloads, responses, authentication,
-authorization, or middleware. See
+route registration seam used by the server. It reports the permission key a route declares as
+`required_permission`, which must match the operation's `x-required-permission` in `openapi.yaml`.
+It does not infer payloads, responses, authentication, middleware, or any other authorization rule.
+See
 [`../../api/docs/ROUTE_DISCOVERY.md`](../../api/docs/ROUTE_DISCOVERY.md) for its ownership and validation
 contract.
 

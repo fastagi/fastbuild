@@ -301,6 +301,11 @@ func (r *TestResponse) AssertCookie(name string) *TestResponse {
 	return r
 }
 
+// Cookies returns the cookies the response sets.
+func (r *TestResponse) Cookies() []*http.Cookie {
+	return r.response.Result().Cookies()
+}
+
 // AssertBodyContains asserts the body contains a string
 func (r *TestResponse) AssertBodyContains(substring string) *TestResponse {
 	body := r.response.Body.String()

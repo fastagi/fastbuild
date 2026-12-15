@@ -67,9 +67,11 @@ For HTTP-only checks, inject `*permission.Guard` and attach
 `guard.Require(PermissionProjectsWrite)` after `auth` and `organization_context`. Service checks are
 still preferred when the same use case can run outside HTTP.
 
-Unknown guard keys return service-unavailable and fail closed. Non-members retain the
-organization-not-found privacy branch. Known members without an exact grant return
-`PERMISSION.DENIED`.
+Unknown guard keys return service-unavailable and fail closed. Startup validation
+(`permission.key_unknown`, see [Assembly Validation](CONFIGURATION.md#assembly-validation)) reports a
+key passed to `Guard.Require` that the catalog does not contain, so the mistake is caught before the
+first request. Non-members retain the organization-not-found privacy branch. Known members without
+an exact grant return `PERMISSION.DENIED`.
 
 ## Transaction And Revocation Semantics
 

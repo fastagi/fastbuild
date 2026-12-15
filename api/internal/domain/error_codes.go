@@ -29,6 +29,7 @@ const (
 	CodeAccountDisabled           = "AUTH.ACCOUNT_DISABLED"
 	CodePasswordResetTokenInvalid = "AUTH.PASSWORD_RESET_TOKEN_INVALID"
 	CodePasswordResetTokenExpired = "AUTH.PASSWORD_RESET_TOKEN_EXPIRED"
+	CodeMFARequired               = "AUTH.MFA_REQUIRED"
 	CodeMFAInvalidCode            = "AUTH.MFA_INVALID_CODE"
 	CodeMFAChallengeInvalid       = "AUTH.MFA_CHALLENGE_INVALID"
 	CodeMFAAlreadyEnabled         = "AUTH.MFA_ALREADY_ENABLED"
@@ -101,3 +102,90 @@ const (
 	CodeOperatorCSRFRejected    = "OPERATOR.CSRF_REJECTED"
 	CodeOperatorTargetProtected = "OPERATOR.TARGET_PROTECTED"
 )
+
+// ErrorCodes returns every code declared above. Startup validation uses it to reject an error
+// mapping that points at an undeclared code and to detect two constants sharing one value. A test
+// keeps the list in step with the constants.
+func ErrorCodes() []string {
+	return []string{
+		CodeInternal,
+		CodeNotFound,
+		CodeConflict,
+		CodeInvalidInput,
+		CodeValidationFailed,
+		CodeRateLimited,
+		CodeRequestTooLarge,
+		CodeTimeout,
+		CodeServiceUnavailable,
+		CodeUserNotFound,
+		CodeEmailAlreadyExists,
+		CodeUsernameAlreadyExists,
+		CodeInvalidCredentials,
+		CodeAccountDisabled,
+		CodePasswordResetTokenInvalid,
+		CodePasswordResetTokenExpired,
+		CodeMFARequired,
+		CodeMFAInvalidCode,
+		CodeMFAChallengeInvalid,
+		CodeMFAAlreadyEnabled,
+		CodeMFANotEnabled,
+		CodeSSOProviderNotFound,
+		CodeSSOStateInvalid,
+		CodeSSOExchangeFailed,
+		CodePermissionDenied,
+		CodePermissionUnknown,
+		CodeAccessRoleNotFound,
+		CodeAccessRoleSlugAlreadyExists,
+		CodeAPIKeyNotFound,
+		CodeAPIKeyInvalid,
+		CodeAPIKeyExpired,
+		CodeAPIKeyRevoked,
+		CodeOrganizationNotFound,
+		CodeOrganizationContextRequired,
+		CodeOrganizationContextInvalid,
+		CodeOrganizationSlugAlreadyExists,
+		CodeOrganizationOwnershipTransferRequired,
+		CodeOrganizationOwnershipTransferTargetInvalid,
+		CodeOrganizationMembershipExitRequired,
+		CodeOrganizationMemberNotFound,
+		CodeOrganizationInvitationNotFound,
+		CodeOrganizationInvitationInvalid,
+		CodeOrganizationInvitationExpired,
+		CodeOrganizationInvitationEmailMismatch,
+		CodeOrganizationInvitationAlreadyPending,
+		CodeOrganizationMemberAlreadyExists,
+		CodeNotificationNotFound,
+		CodeNotificationIdempotencyConflict,
+		CodeNotificationInvalidChannel,
+		CodeAssetNotFound,
+		CodeAssetNotReady,
+		CodeAssetIdempotencyConflict,
+		CodeAssetCleanupRequired,
+		CodeAssetUploadExpired,
+		CodeAssetSizeExceeded,
+		CodeAssetInvalidMediaType,
+		CodeSettingNotFound,
+		CodeSettingInvalidValue,
+		CodeSettingVersionConflict,
+		CodeSettingPreconditionRequired,
+		CodeUsageMetricNotFound,
+		CodeUsageInvalidEvent,
+		CodeUsageEventOutsideWindow,
+		CodeUsageIdempotencyConflict,
+		CodeUsageQuotaExceeded,
+		CodeUsageQuotaVersionConflict,
+		CodeUsagePreconditionRequired,
+		CodeWebhookEndpointNotFound,
+		CodeWebhookDeliveryNotFound,
+		CodeWebhookInvalidEventType,
+		CodeWebhookInvalidTarget,
+		CodeWebhookIdempotencyConflict,
+		CodeWebhookEndpointVersionConflict,
+		CodeWebhookPreconditionRequired,
+		CodeWebhookReplayNotAllowed,
+		CodeOperatorForbidden,
+		CodeOperatorOriginRejected,
+		CodeOperatorCSRFRejected,
+		CodeOperatorTargetProtected,
+	}
+}

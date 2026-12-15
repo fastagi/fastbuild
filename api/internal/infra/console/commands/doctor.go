@@ -2,6 +2,7 @@ package commands
 
 import (
 	"bufio"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -9,15 +10,36 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/gin-gonic/gin"
+
+	"github.com/fastagi/fastbuild/api/internal/bootstrap"
 	"github.com/fastagi/fastbuild/api/internal/capabilities/ai"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
 	"github.com/fastagi/fastbuild/api/internal/infra/console"
+	"github.com/fastagi/fastbuild/api/internal/infra/preflight"
+	"github.com/fastagi/fastbuild/api/internal/starter"
+	"github.com/fastagi/fastbuild/api/internal/wiring"
 )
 
-// DoctorCommand validates the local configuration schema and the same typed
-// configuration snapshot used by the runtime. It is intentionally read-only.
+// DoctorCommand validates the local configuration schema, the same typed
+// configuration snapshot used by the runtime, and the assembly `serve` validates
+// before it listens. It is intentionally read-only.
 type DoctorCommand struct {
-	output *console.Output
+	output             *console.Output
+	suppressCompletion bool
+}
+
+const (
+	doctorReportKind          = "fastbuild.doctor_report"
+	doctorReportSchemaVersion = 1
+
+	doctorFormatText = "text"
+	doctorFormatJSON = "json"
+)
+
+type doctorOptions struct {
+	envExample string
+	format     string
 }
 
 type doctorCheckLevel string
@@ -36,9 +58,15 @@ type doctorCheck struct {
 
 type doctorReport struct {
 	checks []doctorCheck
+	// problems is the assembly validation list, identical to what `serve` prints when it refuses
+	// to start. Each problem is also counted as one failing check.
+	problems []preflight.Problem
 }
 
 type doctorConfigLoader func() (*config.Config, error)
+
+// doctorAssemblyInspector returns the assembly problems for one configuration snapshot.
+type doctorAssemblyInspector func(cfg *config.Config) []preflight.Problem
 
 func NewDoctorCommand() *DoctorCommand {
 	return &DoctorCommand{output: console.NewOutput()}
@@ -46,18 +74,36 @@ func NewDoctorCommand() *DoctorCommand {
 
 func (c *DoctorCommand) Name() string { return "doctor" }
 func (c *DoctorCommand) Description() string {
-	return "Validate the environment schema and runtime configuration"
+	return "Validate the environment schema, runtime configuration, and assembly"
 }
-func (c *DoctorCommand) Usage() string { return "doctor [--env-example=path]" }
+func (c *DoctorCommand) Usage() string {
+	return "doctor [--env-example=path] [--format=text|json]"
+}
+
+func (c *DoctorCommand) SuppressCompletionOutput() bool {
+	return c.suppressCompletion
+}
 
 func (c *DoctorCommand) Run(args []string) error {
-	envExample, err := parseDoctorArgs(args)
+	c.suppressCompletion = false
+	options, err := parseDoctorArgs(args)
 	if err != nil {
 		return err
 	}
+	c.suppressCompletion = options.format == doctorFormatJSON
+
+	report := auditDoctor(options.envExample, config.Load, inspectDoctorAssembly)
+	if options.format == doctorFormatJSON {
+		if err := writeDoctorReport(os.Stdout, report); err != nil {
+			return err
+		}
+		if fail := report.failures(); fail > 0 {
+			return fmt.Errorf("doctor found %d failing check(s)", fail)
+		}
+		return nil
+	}
 
 	c.output.Title("fastbuild doctor")
-	report := auditDoctor(envExample, config.Load)
 	for _, check := range report.checks {
 		switch check.level {
 		case checkOK:
@@ -78,30 +124,105 @@ func (c *DoctorCommand) Run(args []string) error {
 	return nil
 }
 
-func parseDoctorArgs(args []string) (string, error) {
+func parseDoctorArgs(args []string) (doctorOptions, error) {
 	flags := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	envExample := flags.String("env-example", "", "path to the environment example schema")
+	format := flags.String("format", doctorFormatText, "output format: text or json")
+	// Global options are applied by cmd/fastbuild before command dispatch.
+	_ = flags.String("env", "", "")
+	_ = flags.String("env-file", "", "")
 	if err := flags.Parse(args); err != nil {
-		return "", err
+		return doctorOptions{}, err
 	}
 	if flags.NArg() != 0 {
-		return "", fmt.Errorf("doctor does not accept positional arguments")
+		return doctorOptions{}, fmt.Errorf("doctor does not accept positional arguments")
 	}
+	if *format != doctorFormatText && *format != doctorFormatJSON {
+		return doctorOptions{}, fmt.Errorf("--format must be text or json")
+	}
+	options := doctorOptions{envExample: ".env.example", format: *format}
 	if strings.TrimSpace(*envExample) != "" {
-		return *envExample, nil
+		options.envExample = *envExample
+		return options, nil
 	}
 
 	for _, candidate := range []string{".env.example", "api/.env.example"} {
 		info, err := os.Stat(candidate)
 		if err == nil && info.Mode().IsRegular() {
-			return candidate, nil
+			options.envExample = candidate
+			return options, nil
 		}
 	}
-	return ".env.example", nil
+	return options, nil
 }
 
-func auditDoctor(envExamplePath string, loadConfig doctorConfigLoader) doctorReport {
+// inspectDoctorAssembly runs the same assembly validation as `serve`. The application is built
+// with the database disabled, so doctor stays read-only and needs no database.
+func inspectDoctorAssembly(cfg *config.Config) []preflight.Problem {
+	if err := starter.ValidateConfig(cfg); err != nil {
+		return []preflight.Problem{{
+			Code:    preflight.CodeStarterSelection,
+			Owner:   preflight.OwnerCore,
+			Message: err.Error(),
+			Hint:    "fix OPTIONAL_STARTERS or the starter manifests",
+		}}
+	}
+
+	offline := *cfg
+	offline.Database.Enabled = false
+	application, err := wiring.InitApplicationWithConfig(&offline)
+	if err != nil {
+		return []preflight.Problem{{
+			Code:    preflight.CodeAssemblyUnavailable,
+			Owner:   preflight.OwnerCore,
+			Message: fmt.Sprintf("the application could not be assembled without a database: %v", err),
+			Hint:    "fix the reported provider error; assembly validation needs the dependency graph to build",
+		}}
+	}
+
+	previousMode := gin.Mode()
+	gin.SetMode(gin.ReleaseMode)
+	defer gin.SetMode(previousMode)
+	_, problems := bootstrap.AssembleHTTPRoutes(gin.New(), application)
+	return problems
+}
+
+type doctorReportDocument struct {
+	Kind          string               `json:"kind"`
+	SchemaVersion int                  `json:"schema_version"`
+	OK            bool                 `json:"ok"`
+	Checks        []doctorCheckPayload `json:"checks"`
+	Problems      []preflight.Problem  `json:"problems"`
+}
+
+type doctorCheckPayload struct {
+	Level  doctorCheckLevel `json:"level"`
+	Label  string           `json:"label"`
+	Detail string           `json:"detail,omitempty"`
+}
+
+func writeDoctorReport(writer io.Writer, report doctorReport) error {
+	document := doctorReportDocument{
+		Kind:          doctorReportKind,
+		SchemaVersion: doctorReportSchemaVersion,
+		OK:            report.failures() == 0,
+		Checks:        make([]doctorCheckPayload, 0, len(report.checks)),
+		Problems:      append([]preflight.Problem{}, report.problems...),
+	}
+	for _, check := range report.checks {
+		document.Checks = append(document.Checks, doctorCheckPayload{Level: check.level, Label: check.label, Detail: check.detail})
+	}
+	encoder := json.NewEncoder(writer)
+	encoder.SetEscapeHTML(false)
+	encoder.SetIndent("", "  ")
+	if err := encoder.Encode(document); err != nil {
+		return fmt.Errorf("encode doctor report: %w", err)
+	}
+	return nil
+}
+
+func auditDoctor(envExamplePath string, loadConfig doctorConfigLoader, inspectAssembly doctorAssemblyInspector) doctorReport {
 	report := doctorReport{}
 
 	keys, err := readEnvKeys(envExamplePath)
@@ -118,7 +239,21 @@ func auditDoctor(envExamplePath string, loadConfig doctorConfigLoader) doctorRep
 	}
 	report.add(checkOK, "config.Load() succeeds", "")
 	report.addConfigChecks(cfg)
+	if inspectAssembly != nil {
+		report.addAssemblyProblems(inspectAssembly(cfg))
+	}
 	return report
+}
+
+func (r *doctorReport) addAssemblyProblems(problems []preflight.Problem) {
+	if len(problems) == 0 {
+		r.add(checkOK, "assembly validation (routes, middleware, error codes, permissions, starter assets)", "")
+		return
+	}
+	r.problems = append(r.problems, problems...)
+	for _, problem := range problems {
+		r.add(checkFailure, fmt.Sprintf("[%s] %s: %s", problem.Code, problem.Owner, problem.Message), "fix: "+problem.Hint)
+	}
 }
 
 func (r *doctorReport) addConfigChecks(cfg *config.Config) {

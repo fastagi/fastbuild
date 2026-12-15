@@ -383,6 +383,39 @@ TABLE webhook_subscriptions
   COLUMN event_type character varying(100) NOT NULL
   COLUMN created_at timestamp with time zone
 
+TABLE workflow_run_steps
+  COLUMN id uuid NOT NULL
+  COLUMN run_id uuid NOT NULL
+  COLUMN name character varying(128) NOT NULL
+  COLUMN kind character varying(10) NOT NULL
+  COLUMN status character varying(20) NOT NULL
+  COLUMN attempts bigint NOT NULL DEFAULT 0
+  COLUMN result jsonb
+  COLUMN error_message character varying(2000) NOT NULL DEFAULT ''::character varying
+  COLUMN wake_at timestamp with time zone
+  COLUMN created_at timestamp with time zone NOT NULL
+  COLUMN updated_at timestamp with time zone NOT NULL
+
+TABLE workflow_runs
+  COLUMN id uuid NOT NULL
+  COLUMN workflow character varying(128) NOT NULL
+  COLUMN queue character varying(128) NOT NULL
+  COLUMN idempotency_key character varying(128)
+  COLUMN status character varying(20) NOT NULL
+  COLUMN input jsonb NOT NULL
+  COLUMN output jsonb
+  COLUMN failed_step character varying(128) NOT NULL DEFAULT ''::character varying
+  COLUMN error_message character varying(2000) NOT NULL DEFAULT ''::character varying
+  COLUMN wake_at timestamp with time zone
+  COLUMN lease_token character varying(64) NOT NULL DEFAULT ''::character varying
+  COLUMN lease_expires_at timestamp with time zone
+  COLUMN fencing_token bigint NOT NULL DEFAULT 0
+  COLUMN advances bigint NOT NULL DEFAULT 0
+  COLUMN cancel_requested_at timestamp with time zone
+  COLUMN created_at timestamp with time zone NOT NULL
+  COLUMN updated_at timestamp with time zone NOT NULL
+  COLUMN finished_at timestamp with time zone
+
 TABLE workflow_tasks
   COLUMN id uuid NOT NULL
   COLUMN queue character varying(128) NOT NULL
@@ -511,6 +544,12 @@ CONSTRAINT webhook_events.webhook_events_payload_check CHECK (((length(payload_j
 CONSTRAINT webhook_events.webhook_events_pkey PRIMARY KEY (id)
 CONSTRAINT webhook_subscriptions.fk_webhook_endpoints_subscriptions FOREIGN KEY (endpoint_id) REFERENCES webhook_endpoints(id) ON UPDATE CASCADE ON DELETE CASCADE
 CONSTRAINT webhook_subscriptions.webhook_subscriptions_pkey PRIMARY KEY (id)
+CONSTRAINT workflow_run_steps.fk_workflow_run_steps_run FOREIGN KEY (run_id) REFERENCES workflow_runs(id) ON DELETE CASCADE
+CONSTRAINT workflow_run_steps.workflow_run_steps_kind_check CHECK (((kind)::text = ANY ((ARRAY['step'::character varying, 'sleep'::character varying, 'wait'::character varying])::text[])))
+CONSTRAINT workflow_run_steps.workflow_run_steps_pkey PRIMARY KEY (id)
+CONSTRAINT workflow_run_steps.workflow_run_steps_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'completed'::character varying, 'failed'::character varying, 'timed_out'::character varying])::text[])))
+CONSTRAINT workflow_runs.workflow_runs_pkey PRIMARY KEY (id)
+CONSTRAINT workflow_runs.workflow_runs_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'running'::character varying, 'sleeping'::character varying, 'waiting'::character varying, 'completed'::character varying, 'failed'::character varying, 'canceled'::character varying])::text[])))
 CONSTRAINT workflow_tasks.workflow_tasks_pkey PRIMARY KEY (id)
 CONSTRAINT workflow_tasks.workflow_tasks_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'processing'::character varying, 'completed'::character varying, 'failed'::character varying, 'canceled'::character varying])::text[])))
 
@@ -660,6 +699,13 @@ INDEX CREATE UNIQUE INDEX webhook_events_pkey ON webhook_events USING btree (id)
 INDEX CREATE UNIQUE INDEX idx_webhook_subscriptions_endpoint_type ON webhook_subscriptions USING btree (endpoint_id, event_type)
 INDEX CREATE INDEX idx_webhook_subscriptions_organization_type ON webhook_subscriptions USING btree (organization_id, event_type)
 INDEX CREATE UNIQUE INDEX webhook_subscriptions_pkey ON webhook_subscriptions USING btree (id)
+INDEX CREATE UNIQUE INDEX idx_workflow_run_steps_run_name ON workflow_run_steps USING btree (run_id, name)
+INDEX CREATE UNIQUE INDEX workflow_run_steps_pkey ON workflow_run_steps USING btree (id)
+INDEX CREATE INDEX idx_workflow_runs_created ON workflow_runs USING btree (created_at)
+INDEX CREATE INDEX idx_workflow_runs_finished ON workflow_runs USING btree (finished_at) WHERE (finished_at IS NOT NULL)
+INDEX CREATE INDEX idx_workflow_runs_wake ON workflow_runs USING btree (status, wake_at)
+INDEX CREATE UNIQUE INDEX idx_workflow_runs_workflow_idempotency ON workflow_runs USING btree (workflow, idempotency_key) WHERE (idempotency_key IS NOT NULL)
+INDEX CREATE UNIQUE INDEX workflow_runs_pkey ON workflow_runs USING btree (id)
 INDEX CREATE INDEX idx_workflow_tasks_claim ON workflow_tasks USING btree (queue, status, available_at)
 INDEX CREATE INDEX idx_workflow_tasks_lease ON workflow_tasks USING btree (status, lease_expires_at)
 INDEX CREATE UNIQUE INDEX idx_workflow_tasks_queue_idempotency ON workflow_tasks USING btree (queue, idempotency_key) WHERE (idempotency_key IS NOT NULL)

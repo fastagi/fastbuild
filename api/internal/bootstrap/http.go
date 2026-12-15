@@ -25,11 +25,11 @@ import (
 	"github.com/fastagi/fastbuild/api/internal/infra/health"
 	"github.com/fastagi/fastbuild/api/internal/infra/metrics"
 	infraMiddleware "github.com/fastagi/fastbuild/api/internal/infra/middleware"
+	"github.com/fastagi/fastbuild/api/internal/infra/preflight"
 	"github.com/fastagi/fastbuild/api/internal/infra/ratelimit"
 	"github.com/fastagi/fastbuild/api/internal/infra/tracing"
 	"github.com/fastagi/fastbuild/api/pkg/logger"
 	"github.com/fastagi/fastbuild/api/pkg/response"
-	"github.com/fastagi/fastbuild/api/routes"
 )
 
 // HttpKernel handles HTTP server lifecycle
@@ -40,8 +40,21 @@ type HttpKernel struct {
 	Health         *health.Health
 }
 
-// NewHttpKernel creates a new HTTP kernel from Wire-injected Application
+// NewHttpKernel creates a new HTTP kernel from Wire-injected Application. It panics with the
+// complete problem list when assembly validation fails; entry points that report the list and exit
+// use BuildHttpKernel.
 func NewHttpKernel(application *app.Application) *HttpKernel {
+	kernel, problems := BuildHttpKernel(application)
+	if err := preflight.AsError(problems); err != nil {
+		panic(err)
+	}
+	return kernel
+}
+
+// BuildHttpKernel creates the HTTP kernel and runs assembly validation (see AssembleHTTPRoutes)
+// while the routes are registered. When any problem is found it returns no kernel and the complete
+// list, so the process can print every problem and exit before listening.
+func BuildHttpKernel(application *app.Application) (*HttpKernel, []preflight.Problem) {
 	// Set Mode
 	setGinMode(application.Config.Server.Mode)
 	registerDomainErrorMappings(response.DefaultErrorMapper, application.Starters)
@@ -76,32 +89,18 @@ func NewHttpKernel(application *app.Application) *HttpKernel {
 	// Let event-aware starters attach subscribers without exposing that dispatch to callers.
 	application.Starters.RegisterEvents(application.EventBus)
 
-	h := RegisterHTTPRoutes(r, application)
+	h, problems := AssembleHTTPRoutes(r, application)
+	if len(problems) > 0 {
+		ShutdownTracing(tracerProvider)
+		return nil, problems
+	}
 
 	return &HttpKernel{
 		App:            application,
 		Engine:         r,
 		TracerProvider: tracerProvider,
 		Health:         h,
-	}
-}
-
-// RegisterHTTPRoutes assembles every core and starter-owned HTTP route from one
-// application snapshot. Operator discovery uses this same seam as the server so
-// route inventory cannot silently omit operational endpoints.
-func RegisterHTTPRoutes(engine *gin.Engine, application *app.Application) *health.Health {
-	previousMode := gin.Mode()
-	gin.SetMode(gin.ReleaseMode)
-	defer gin.SetMode(previousMode)
-
-	h := health.New()
-	h.Register("database", health.DatabaseChecker(application.DB))
-	h.RegisterRoutes(engine)
-	if application.Config.Metrics.Enabled {
-		engine.GET("/metrics", metrics.Handler())
-	}
-	routes.Setup(engine, application.Starters)
-	return h
+	}, nil
 }
 
 // Handle starts the HTTP server with graceful shutdown

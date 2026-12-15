@@ -5,10 +5,12 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/fastagi/fastbuild/api/internal/app"
 	"github.com/fastagi/fastbuild/api/internal/bootstrap"
 	"github.com/fastagi/fastbuild/api/internal/capabilities/workflow"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
 	"github.com/fastagi/fastbuild/api/internal/infra/console"
+	"github.com/fastagi/fastbuild/api/internal/infra/preflight"
 	"github.com/fastagi/fastbuild/api/internal/starter"
 	"github.com/fastagi/fastbuild/api/internal/wiring"
 )
@@ -54,6 +56,12 @@ func (c *ServeCommand) Run(args []string) error {
 	if err != nil {
 		return fmt.Errorf("failed to initialize application: %w", err)
 	}
+	// Assemble routes and validate the assembly before migrations, the queue, or the listener:
+	// every problem is reported together and the process exits without serving.
+	kernel, err := buildServeKernel(application)
+	if err != nil {
+		return err
+	}
 	if options.migrate {
 		if err := bootstrap.RunRegisteredMigrations(application.Migrator); err != nil {
 			return fmt.Errorf("run startup migrations: %w", err)
@@ -63,9 +71,17 @@ func (c *ServeCommand) Run(args []string) error {
 		return fmt.Errorf("initialize workflow queue: %w", err)
 	}
 
-	kernel := bootstrap.NewHttpKernel(application)
 	kernel.Handle()
 	return nil
+}
+
+// buildServeKernel returns the HTTP kernel, or an error listing every assembly problem.
+func buildServeKernel(application *app.Application) (*bootstrap.HttpKernel, error) {
+	kernel, problems := bootstrap.BuildHttpKernel(application)
+	if err := preflight.AsError(problems); err != nil {
+		return nil, fmt.Errorf("refusing to start: %w (run `fastbuild doctor` for the same report)", err)
+	}
+	return kernel, nil
 }
 
 type serveOptions struct {

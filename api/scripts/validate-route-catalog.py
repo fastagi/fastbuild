@@ -13,9 +13,10 @@ from typing import Any
 
 
 KIND = "fastbuild.route_catalog"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 TOP_LEVEL_FIELDS = {"kind", "schema_version", "active_starters", "routes"}
-ROUTE_FIELDS = {"method", "path"}
+ROUTE_REQUIRED_FIELDS = {"method", "path"}
+ROUTE_FIELDS = ROUTE_REQUIRED_FIELDS | {"required_permission"}
 METHODS = {
     "GET",
     "POST",
@@ -28,12 +29,22 @@ METHODS = {
     "TRACE",
 }
 STARTER_PATTERN = re.compile(r"^[a-z][a-z0-9_-]*$")
+PERMISSION_PATTERN = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
+PERMISSION_MAX_BYTES = 100
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("catalog", type=Path)
     parser.add_argument("--expect-starter", action="append", default=[])
+    parser.add_argument(
+        "--require-permission",
+        action="append",
+        default=[],
+        nargs=3,
+        metavar=("METHOD", "PATH", "PERMISSION"),
+        help="require a route to declare exactly this permission key",
+    )
     parser.add_argument(
         "--require-route",
         action="append",
@@ -49,7 +60,10 @@ def is_string_list(value: Any) -> bool:
 
 
 def validate(
-    document: Any, expected_starters: list[str], required_routes: list[list[str]]
+    document: Any,
+    expected_starters: list[str],
+    required_routes: list[list[str]],
+    required_permissions: list[list[str]] | None = None,
 ) -> list[str]:
     failures: list[str] = []
     if not isinstance(document, dict):
@@ -85,14 +99,26 @@ def validate(
 
     routes: list[tuple[str, str]] = []
     seen: set[tuple[str, str]] = set()
+    permissions: dict[tuple[str, str], Any] = {}
     for index, route in enumerate(raw_routes):
         if not isinstance(route, dict):
             failures.append(f"routes[{index}] must be an object")
             continue
-        if set(route) != ROUTE_FIELDS:
+        if not ROUTE_REQUIRED_FIELDS <= set(route) <= ROUTE_FIELDS:
             failures.append(
-                f"routes[{index}] fields are {sorted(route)}, expected {sorted(ROUTE_FIELDS)}"
+                f"routes[{index}] fields are {sorted(route)}, expected "
+                f"{sorted(ROUTE_REQUIRED_FIELDS)} plus optional required_permission"
             )
+        if "required_permission" in route:
+            permission = route["required_permission"]
+            if (
+                not isinstance(permission, str)
+                or len(permission.encode("utf-8")) > PERMISSION_MAX_BYTES
+                or not PERMISSION_PATTERN.fullmatch(permission)
+            ):
+                failures.append(
+                    f"routes[{index}].required_permission {permission!r} is not a canonical permission key"
+                )
         method = route.get("method")
         path = route.get("path")
         if method not in METHODS:
@@ -104,6 +130,7 @@ def validate(
             if identity in seen:
                 failures.append(f"route {method} {path} is duplicated")
             seen.add(identity)
+            permissions[identity] = route.get("required_permission")
             routes.append(identity)
 
     expected_order = sorted(routes, key=lambda route: (route[1], route[0]))
@@ -114,6 +141,14 @@ def validate(
         method = raw_method.upper()
         if (method, path) not in seen:
             failures.append(f"required route {method} {path} is missing")
+
+    for raw_method, path, permission in required_permissions or []:
+        method = raw_method.upper()
+        declared = permissions.get((method, path))
+        if declared != permission:
+            failures.append(
+                f"route {method} {path} must declare permission {permission!r}, found {declared!r}"
+            )
 
     return failures
 
@@ -126,7 +161,9 @@ def main() -> int:
         print(f"Route catalog validation failed: {error}", file=sys.stderr)
         return 1
 
-    failures = validate(document, args.expect_starter, args.require_route)
+    failures = validate(
+        document, args.expect_starter, args.require_route, args.require_permission
+    )
     if failures:
         print("Route catalog validation failed:", file=sys.stderr)
         for failure in failures:

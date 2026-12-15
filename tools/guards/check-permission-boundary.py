@@ -112,7 +112,7 @@ def main() -> int:
             "effectiveForUpdate",
             'memberships.organization_id = ? AND memberships.user_id = ?',
             'Where("organization_id = ? AND id IN ?", organizationID, roleIDs)',
-            "ContextWithTransaction",
+            "RunInTransaction",
             "ErrOrganizationMemberNotFound",
             "ErrAccessRoleNotFound",
         ),

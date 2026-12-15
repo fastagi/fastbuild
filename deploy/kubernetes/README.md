@@ -21,7 +21,9 @@ how the manifests map onto it.
 | `components/notification` | `notification:work` delivery worker |
 | `components/webhook` | `webhook:work` delivery worker and `webhook:prune` retention job |
 | `components/asset` | `asset:prune` cleanup job |
+| `components/unified-worker` | Turns the base worker into `fastbuild work`: queue, built-in retention schedules, and selected delivery loops in one Deployment |
 | `overlays/example` | Base plus `organization,notification,webhook,operator`, their components, and `OPERATOR_ALLOWED_ORIGINS` for the Admin Console |
+| `overlays/example-single-worker` | The same starters with `components/unified-worker` instead of the per-worker components |
 
 Every pod runs non-root with a read-only root filesystem, all capabilities dropped,
 `RuntimeDefault` seccomp, no service-account token, and an `emptyDir` for writable scratch space.
@@ -76,10 +78,34 @@ takes replicas out of traffic without restarting them.
    storage and a CDN instead, drop `admin.yaml` and follow
    [`apps/admin/docs/DEPLOYMENT.md`](../../apps/admin/docs/DEPLOYMENT.md).
 
+## Worker Topologies
+
+Pick one per environment. The contract for both is in
+[`api/docs/DEPLOYMENT.md`](../../api/docs/DEPLOYMENT.md#worker-topology).
+
+| | Single worker | Separate workers |
+|---|---|---|
+| Overlay | `overlays/example-single-worker` | `overlays/example` |
+| Components | `unified-worker` only | `notification`, `webhook`, `asset`, `maintenance` as selected |
+| Pods | One `fastbuild-worker` Deployment running `fastbuild work` | `fastbuild-worker` (`workflow:work`), one Deployment per delivery starter, one CronJob per prune |
+| Choose it when | The deployment is small | Webhook or notification delivery must scale, be isolated, or get its own egress policy |
+
+`components/unified-worker` patches the base `fastbuild-worker` Deployment: it changes the
+arguments to `work`, sets `SCHEDULER_ENABLED=true` on that container, and raises the termination
+grace period to 90 seconds. The worker runs the delivery loops and prune schedules of whatever
+`OPTIONAL_STARTERS` selects, so no other component is needed when a starter is added. It may run
+more than one replica: prunes take a PostgreSQL advisory lock, which needs a direct connection or
+a session-mode pooler.
+
+Adding `unified-worker` next to the per-worker components or the maintenance CronJobs is harmless
+but redundant; every loop and prune is safe to run twice. `audit:prune` is never scheduled by
+either topology.
+
 ## Adapting
 
-- **Selecting starters.** Change `OPTIONAL_STARTERS` once, in the overlay's ConfigMap patch. Then
-  add exactly the matching components. A component without its starter fails at start-up.
+- **Selecting starters.** Change `OPTIONAL_STARTERS` once, in the overlay's ConfigMap patch. With
+  separate workers, then add exactly the matching components; a component without its starter
+  fails at start-up. With the single worker, nothing else changes.
 - **Scaling.** Workers use database leases, so replicas scale horizontally. Budget
   `DB_MAX_OPEN_CONNS` × (API + worker + job pods) against PostgreSQL or pooler capacity.
 - **Things the baseline omits on purpose:** Ingress or Gateway, NetworkPolicy,
@@ -90,4 +116,5 @@ takes replicas out of traffic without restarting them.
 
 ```bash
 kubectl kustomize deploy/kubernetes/overlays/example | kubeconform -strict -summary -kubernetes-version 1.30.0
+kubectl kustomize deploy/kubernetes/overlays/example-single-worker | kubeconform -strict -summary -kubernetes-version 1.30.0
 ```

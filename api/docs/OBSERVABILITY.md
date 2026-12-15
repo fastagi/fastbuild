@@ -55,8 +55,8 @@ carry status and stable `error.type` summaries while structured logs own reviewe
 Unmatched requests use only the HTTP method as the span name.
 
 Tracing starts through one bootstrap helper, `bootstrap.InitTracing`, shared by the HTTP server
-and every long-running worker (`workflow:work`, `workflow:schedule:work`, `notification:work`,
-`webhook:work`). Each process uses the same resource, sampler, and W3C propagator, adds GORM spans
+and every long-running worker (`work`, `workflow:work`, `workflow:schedule:work`,
+`notification:work`, `webhook:work`). Each process uses the same resource, sampler, and W3C propagator, adds GORM spans
 to its database handle, and flushes buffered spans through `bootstrap.ShutdownTracing` (bounded to
 5 s) on exit. Exporter failures log the structured `tracing.init_failed` warning and the process
 continues untraced. Workflow workers continue the dispatcher's trace from the queued `traceparent`
