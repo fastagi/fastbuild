@@ -1,0 +1,10 @@
+/bin/
+/.bin/
+/.task/
+/.wails/
+frontend/node_modules/
+frontend/bindings/
+frontend/dist/*
+!frontend/dist/.gitkeep
+*.tsbuildinfo
+.eslintcache

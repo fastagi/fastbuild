@@ -35,6 +35,8 @@ func TestProjectUpgradeAdaptsReleasesToTheProjectIdentity(t *testing.T) {
 		"packages/contracts/openapi.yaml": "openapi: 3.1.0\npaths: {}\n",
 		"api/.env.example":                "APP_NAME=FastBuild\nOPTIONAL_STARTERS=\nNEW_SETTING=1\n",
 		"registry/index.json":             "{\"plugins\":[]}\n",
+		"apps/desktop/main.ts":            "export {};\n",
+		"apps/desktop-wails/go.mod":       "module github.com/fastagi/" + scaffoldSlug + "/apps/desktop-wails\n",
 	})
 
 	root := t.TempDir()
@@ -70,6 +72,8 @@ func TestProjectUpgradeAdaptsReleasesToTheProjectIdentity(t *testing.T) {
 	env, _ := os.ReadFile(filepath.Join(root, "api/.env.example"))
 	assert.Equal(t, "APP_NAME=Acme\nOPTIONAL_STARTERS=organization\nNEW_SETTING=1\n", string(env))
 	assert.NoDirExists(t, filepath.Join(root, "registry"), "the scaffold registry is not copied")
+	assert.NoDirExists(t, filepath.Join(root, wailsDir), "a project that never chose Wails does not receive it")
+	assert.FileExists(t, filepath.Join(root, electronDir, "main.ts"))
 	upgraded, err := readProjectMarker(root)
 	require.NoError(t, err)
 	assert.Equal(t, "v0.26.0", upgraded.ScaffoldVersion)

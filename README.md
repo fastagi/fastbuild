@@ -43,7 +43,8 @@ until it needs those capabilities.
 - **Schema-backed HTTP contracts.** OpenAPI 3.1 generates independent TypeScript types for both
   browser shells, verifies Go route coverage, and blocks accidental breaking changes in CI.
 - **PostgreSQL everywhere.** Runtime, migrations, repositories, integration tests, and CI use
-  PostgreSQL semantics. SQLite is not used as a compatibility substitute.
+  PostgreSQL semantics. SQLite is not used as a compatibility substitute; only the offline Wails
+  desktop app uses it, for a user's local data.
 - **Durable tasks without extra infrastructure.** PostgreSQL-backed jobs include idempotency,
   delayed execution, fenced leases, retries, cancellation, dead-letter state, trace propagation,
   queue lag metrics, and multi-replica worker safety without requiring Redis.
@@ -111,8 +112,16 @@ Copy the scaffold into your own repository, then rename it once before the first
 
 ```bash
 make init-project NAME="Acme Platform" SLUG=acme MODULE=github.com/acme/platform/api \
-  STARTERS=organization,permission,operator
+  STARTERS=organization,permission,operator DESKTOP=electron
 ```
+
+`DESKTOP` selects the desktop client to keep, and the others are removed:
+
+| Value | Client | Choose it when |
+|---|---|---|
+| `electron` (default) | `apps/desktop/` | Users sign in to your API |
+| `wails` | `apps/desktop-wails/` | The app works offline, is written in Go, and should stay small |
+| `none` | — | There is no desktop app |
 
 `project:init` rewrites the Go module path, package and container-project names, display name,
 repository URL, and the default starter selection for the API, Web, Admin, and `make dev`. It
@@ -335,6 +344,8 @@ fastbuild/
 |-- api/          # Go API, starters, workers, migrations, and CLI
 |-- apps/web/          # Customer-facing Next.js application
 |-- apps/admin/        # Vite and TanStack project management console
+|-- apps/desktop/      # Optional Electron client for the API
+|-- apps/desktop-wails/ # Optional offline desktop app: Go, Wails v3, React, SQLite
 |-- packages/contracts/    # Shared HTTP and starter contracts
 |-- docs/         # Architecture, security, delivery, and extension guides
 `-- Makefile      # Workspace verification commands

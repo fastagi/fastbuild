@@ -39,6 +39,15 @@ the contracts move from `../contracts/` to `../../packages/contracts/`).
 ship under `files/apps/...` and `files/packages/contracts/...`; a project on an older release keeps
 reading the registry from its own release tag and is unaffected until it upgrades.
 
+### Low — Projects choose a desktop client
+
+`make init-project` takes `DESKTOP=electron|wails|none` and keeps only that client. Without it a
+project gets Electron, as before. `project:upgrade` treats a project whose `.fastbuild-project.json`
+has no `desktop` value as an Electron project, so it does not receive `apps/desktop-wails/`.
+
+SQLite is still not allowed for API data. `tools/guards/check-database-boundary.py` now exempts
+`apps/desktop-wails/`, which stores a user's local data.
+
 ## v0.26.0 — Admin deployment, route boundaries, and observability
 
 ### Medium — Web devtools routes are off in production
