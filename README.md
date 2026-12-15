@@ -40,6 +40,7 @@ Five apps deploy on their own and never import each other's source. Deploy any s
 | Admin Console | `apps/admin/` | Vite 8, React 19, TanStack Router, i18next | Operator console that ships as static files to object storage and a CDN |
 | Desktop | `apps/desktop/` | Electron, Vite 8, React 19 | Native client that keeps its tokens in the OS keychain |
 | Mobile | `apps/mobile/` | Expo Router, React Native, NativeWind | iOS and Android client that keeps its tokens in `expo-secure-store` |
+| Desktop (Wails) | `apps/desktop-wails/` | Go, Wails v3, React 19, SQLite | Offline desktop app that keeps its data on the user's computer; a project keeps one desktop client |
 
 Shared code lives in `packages/`: the OpenAPI contract and its generated TypeScript types, design
 tokens, error and validation helpers, an API client with rotating refresh, and web UI primitives.
@@ -141,7 +142,8 @@ Details are in [Security And Production](#security-and-production).
 ## Design choices
 
 - **PostgreSQL only.** Runtime, migrations, repositories, tests, and CI use PostgreSQL semantics.
-  CI runs the compatibility suite on PostgreSQL 15 through 18. SQLite is not a substitute.
+  CI runs the compatibility suite on PostgreSQL 15 through 18. SQLite is not a substitute; only
+  the offline Wails desktop app uses it, for a user's local data.
 - **Replaceable providers.** Email, cache, storage, tracing, error reporting, and AI execution sit
   behind explicit seams.
 - **Product-neutral.** The scaffold ships foundations and no product rules. Yours go in your
@@ -184,8 +186,16 @@ Copy the scaffold into your own repository, then rename it once before the first
 
 ```bash
 make init-project NAME="Acme Platform" SLUG=acme MODULE=github.com/acme/platform/api \
-  STARTERS=organization,permission,operator
+  STARTERS=organization,permission,operator DESKTOP=electron
 ```
+
+`DESKTOP` selects the desktop client to keep, and the others are removed:
+
+| Value | Client | Choose it when |
+|---|---|---|
+| `electron` (default) | `apps/desktop/` | Users sign in to your API |
+| `wails` | `apps/desktop-wails/` | The app works offline, is written in Go, and should stay small |
+| `none` | — | There is no desktop app |
 
 `project:init` rewrites the Go module path, package and container-project names, display name,
 repository URL, and the default starter selection for the API, Web, Admin, and `make dev`. It
@@ -444,6 +454,7 @@ fastbuild/
 |-- apps/web/            # Customer-facing Next.js application
 |-- apps/admin/          # Vite and TanStack operator console
 |-- apps/desktop/        # Electron desktop client
+|-- apps/desktop-wails/  # Offline Go + Wails v3 desktop app (local SQLite)
 |-- apps/mobile/         # Expo mobile client
 |-- packages/contracts/  # OpenAPI contract and starter contracts
 |-- packages/            # Generated contract types, tokens, core, API client, UI

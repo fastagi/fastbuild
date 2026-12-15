@@ -11,6 +11,17 @@ has an impact level:
 Newest changes come first. Merge the upstream branch, run `make check`, then work through the
 entries in order.
 
+## Unreleased — Desktop client choice
+
+### Low — Projects choose a desktop client
+
+`make init-project` takes `DESKTOP=electron|wails|none` and keeps only that client. Without it a
+project gets Electron, as before. `project:upgrade` treats a project whose `.fastbuild-project.json`
+has no `desktop` value as an Electron project, so it does not receive `apps/desktop-wails/`.
+
+SQLite is still not allowed for API data. `tools/guards/check-database-boundary.py` now exempts
+`apps/desktop-wails/`, which stores a user's local data.
+
 ## v0.27.2 — Patched `golang.org/x/net`
 
 Use this release instead of v0.27.0 and v0.27.1, which were tagged but never published. Apply the

@@ -6,7 +6,7 @@ Rules for the Electron + Vite 8 + React 19 desktop application under `apps/deskt
 
 `apps/desktop/` is an independently deployable desktop client sharing design tokens,
 UI primitives, error/validation helpers, and the typed HTTP client from `packages/*`.
-It never imports source from `apps/web/`, `apps/admin/`, `apps/mobile/`, or `api/`.
+It never imports source from `apps/web/`, `apps/admin/`, `apps/desktop-wails/`, `apps/mobile/`, or `api/`.
 
 ## Electron Security Rules
 

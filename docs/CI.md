@@ -36,6 +36,7 @@ once a week, on Monday between 02:41 and 05:17 UTC.
 | Governance | Always | Yes | Yes | Via `make release-check` |
 | HTTP contracts, API (PostgreSQL 16), Web, Admin | When `packages/contracts/`, `api/`, `apps/web/`, `apps/admin/`, `registry/`, or CI changes, per area | Yes | Yes | Via `make release-check` |
 | Web and Admin on Node 24 | No | Yes | Yes | Via `make release-check` |
+| Electron or Wails desktop client | When its app or a shared package changes | Yes | Yes | — |
 | PostgreSQL 15, 17, 18 compatibility | No | Yes | Yes | — |
 | Initialized project (`tools/scaffold/verify-init-project.sh`) | When `project:init`, ignore rules, root docs, or repository scripts change | Yes | Yes | — |
 | Dependency security | When a dependency manifest changes | Yes | Yes | — |

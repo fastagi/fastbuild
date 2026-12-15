@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=FastBuild
+Comment=FastBuild desktop application
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/fastbuild-desktop %u
+Terminal=false
+Type=Application
+Icon=fastbuild-desktop
+Categories=Utility;
+StartupWMClass=fastbuild-desktop
+
+ 

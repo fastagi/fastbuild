@@ -6,6 +6,12 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 
 ## Unreleased
 
+### Added
+
+- **Offline desktop app.** `apps/desktop-wails/` is a Go and Wails v3 app with SQLite, the OS
+  credential store, a tray, and a loopback server, built on the shared UI packages.
+  `make init-project DESKTOP=electron|wails|none` selects the client a project keeps.
+
 ### Changed
 
 - **`make dev` starts on a busy machine.** An unset port falls forward from its default to the next

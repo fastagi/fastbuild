@@ -27,6 +27,8 @@ SOURCE_SUFFIXES = {
     ".yml",
 }
 SOURCE_FILENAMES = {"go.mod", "package.json"}
+# The offline desktop app keeps a user's own data on their computer. Nothing else may use SQLite.
+LOCAL_DATA_APP = "apps/desktop-wails/"
 SKIPPED_PARTS = {
     ".git",
     ".next",
@@ -104,6 +106,9 @@ def check_sqlite_absent(failures: list[str]) -> int:
             continue
 
         relative_path = path.relative_to(ROOT).as_posix()
+        # Local agent worktrees are separate checkouts with their own run of this guard.
+        if relative_path.startswith((LOCAL_DATA_APP, ".claude/worktrees/")):
+            continue
         count = len(SQLITE_REFERENCE.findall(path.read_text(encoding="utf-8")))
         if count:
             failures.append(

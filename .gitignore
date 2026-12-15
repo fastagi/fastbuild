@@ -17,10 +17,6 @@ Thumbs.db
 /tmp/
 /dist/
 
-# Dependencies. An app's install links the shared packages it uses, which then get their own
-# node_modules under packages/.
-node_modules/
-
 # Local tool caches. Keep dependency and scanner caches outside the repository.
 .cache/
 .ruff_cache/
@@ -34,3 +30,6 @@ __pycache__/
 # Local agent workflow friction logs and ablation run results
 .agents/papercuts/
 .agents/evals/ablation/results/
+
+# Dependencies, including the links pnpm creates inside shared packages
+node_modules/

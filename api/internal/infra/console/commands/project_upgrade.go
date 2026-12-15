@@ -74,8 +74,14 @@ func (c *ProjectUpgradeCommand) Run(args []string) error {
 		Root: root, Base: baseDir, Target: targetDir,
 		Adapt: projectRewriter(ProjectOptions{
 			Name: marker.Name, Slug: marker.Slug, Module: marker.Module, Repository: marker.Repository, Starters: marker.Starters,
+			Desktop: marker.Desktop,
 		}),
 		Skip: func(path string) bool {
+			for _, dir := range unselectedDesktopDirs(marker.Desktop) {
+				if strings.HasPrefix(path, dir+"/") {
+					return true
+				}
+			}
 			return strings.HasPrefix(path, registryDir+"/") ||
 				strings.HasPrefix(path, "tools/scaffold/") ||
 				strings.HasPrefix(path, ".agents/skills/scaffold/") ||

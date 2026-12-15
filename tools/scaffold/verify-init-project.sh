@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Proves a project created with `make init-project` passes its own checks: copies this checkout,
-# initializes it with every optional starter, and runs governance, the contract checks, and the API
+# initializes it with every optional starter and the Wails desktop client, and runs governance, the contract checks, and the API
 # packages that know about the scaffold (registry/ is gone in a project). The checkout is unchanged.
 #
 #   tools/scaffold/verify-init-project.sh
@@ -27,7 +27,14 @@ starters=$(cd "$scratch/api" && go run ./cmd/fastbuild starter:list --format=jso
   node -e 'const c = JSON.parse(require("fs").readFileSync(0, "utf8"));
     process.stdout.write(c.starters.filter(s => s.mode === "optional").map(s => s.name).join(","))')
 (cd "$scratch" && make -s init-project NAME="Example Project" SLUG=example-project \
-  MODULE=github.com/example-org/example-project/api STARTERS="$starters")
+  MODULE=github.com/example-org/example-project/api STARTERS="$starters" DESKTOP=wails)
+# DESKTOP=wails keeps only the Wails client and moves it to the project's names.
+test ! -e "$scratch/apps/desktop" || { echo "apps/desktop/ must be removed" >&2; exit 1; }
+grep -qx 'module github.com/example-org/example-project/apps/desktop-wails' "$scratch/apps/desktop-wails/go.mod" ||
+  { echo "apps/desktop-wails/go.mod keeps the scaffold module" >&2; exit 1; }
+if grep -rlI --exclude-dir=node_modules --exclude='*.md' --exclude='pnpm-lock.yaml' -e "fast""agi" -e "fast""build-desktop" "$scratch/apps/desktop-wails"; then
+  echo "apps/desktop-wails/ keeps scaffold names in the files above" >&2; exit 1
+fi
 for stripped in registry tools/scaffold .agents/skills/scaffold docs/scaffold; do
   test ! -e "$scratch/$stripped" || { echo "$stripped/ must be removed" >&2; exit 1; }
 done
