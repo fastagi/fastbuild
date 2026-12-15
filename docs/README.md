@@ -16,7 +16,9 @@ is on (`scaffold_version` in `.fastbuild-project.json`), not the latest release.
 | Go API | [api/AGENTS.md](../api/AGENTS.md#authority-map) | `api/docs/`, `api/docs/adr/` |
 | Web application | [apps/web/AGENTS.md](../apps/web/AGENTS.md#authority-map) | `apps/web/docs/` |
 | Admin Console | [apps/admin/AGENTS.md](../apps/admin/AGENTS.md#authority-map) | `apps/admin/docs/` |
-| Desktop and mobile clients | [apps/desktop/AGENTS.md](../apps/desktop/AGENTS.md), [apps/mobile/AGENTS.md](../apps/mobile/AGENTS.md) | The unit's `AGENTS.md` |
+| Electron desktop client | [apps/desktop/AGENTS.md](../apps/desktop/AGENTS.md) | The unit's `AGENTS.md` |
+| Wails desktop client | [apps/desktop-wails/AGENTS.md](../apps/desktop-wails/AGENTS.md) | `apps/desktop-wails/README.md` |
+| Mobile client | [apps/mobile/AGENTS.md](../apps/mobile/AGENTS.md) | The unit's `AGENTS.md` |
 | Public HTTP behavior | [packages/contracts/README.md](../packages/contracts/README.md) | `packages/contracts/*.md`, `packages/contracts/openapi.yaml` |
 | Task workflows (skills) | [.agents/skills/README.md](../.agents/skills/README.md) | `.agents/skills/`, `<unit>/.agents/skills/` |
 

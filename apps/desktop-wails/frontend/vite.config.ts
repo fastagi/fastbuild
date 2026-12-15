@@ -7,6 +7,8 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   plugins: [react(), tailwindcss(), wails('./bindings')],
   resolve: {
+    // packages/ui links React from whichever app installed last; load this app's single copy.
+    dedupe: ['react', 'react-dom'],
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
       '#bindings': fileURLToPath(new URL('./bindings', import.meta.url)),

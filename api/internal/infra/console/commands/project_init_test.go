@@ -117,6 +117,7 @@ func TestInitProjectKeepsOnlyTheSelectedDesktopClient(t *testing.T) {
 		"apps/desktop-wails/build/config.yml":                   "companyName: \"FastAGI\"\nproductName: \"FastBuild\"\nproductIdentifier: \"" + scaffoldIdentifier + "\"\n",
 		"apps/desktop-wails/internal/infra/config/config.go":    "package config\n\nconst AppName = \"FastBuild\"\n",
 		"apps/desktop-wails/internal/modules/secret/handler.go": "package secret\n\nimport _ \"" + desktopScaffoldModule + "/internal/domain\"\n",
+		"docs/README.md":                                        "| Electron | [a](../apps/desktop/AGENTS.md) |\n| Wails | [b](../apps/desktop-wails/AGENTS.md) |\n| Mobile | [c](../apps/mobile/AGENTS.md) |\n",
 	}
 	for _, test := range []struct {
 		desktop  string
@@ -146,6 +147,14 @@ func TestInitProjectKeepsOnlyTheSelectedDesktopClient(t *testing.T) {
 			}
 			for _, dir := range test.removed {
 				assert.NoDirExists(t, filepath.Join(root, dir))
+			}
+			index := read(t, root, "docs/README.md")
+			assert.Contains(t, index, "../apps/mobile/AGENTS.md")
+			for _, dir := range test.removed {
+				assert.NotContains(t, index, "(../"+dir+"/", "the docs index must not link a removed client")
+			}
+			for _, dir := range test.kept {
+				assert.Contains(t, index, "(../"+dir+"/")
 			}
 			if test.desktop != desktopWails {
 				return

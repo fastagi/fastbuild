@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -191,6 +192,9 @@ func InitProject(root string, options ProjectOptions, version string, now time.T
 			return nil, changed, removeErr
 		}
 	}
+	if dropErr := dropDocsIndexRows(root, unselectedDesktopDirs(options.Desktop)); dropErr != nil {
+		return nil, changed, dropErr
+	}
 
 	marker := &ProjectMarker{
 		Name:            options.Name,
@@ -334,6 +338,42 @@ func desktopIdentifier(marker ProjectMarker) string {
 		host = []string{"io", "github", strings.Trim(identifierUnsafe.ReplaceAllString(parts[1], "-"), "-")}
 	}
 	return strings.Join(append(host, marker.Slug), ".")
+}
+
+// docsIndex links each unit's guidance; it must not point at a client the project removed.
+const docsIndex = "docs/README.md"
+
+// dropDocsIndexRows removes the docs index lines that link into a removed directory.
+func dropDocsIndexRows(root string, removed []string) error {
+	path := filepath.Join(root, filepath.FromSlash(docsIndex))
+	content, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) || len(removed) == 0 {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	lines := strings.SplitAfter(string(content), "\n")
+	kept := lines[:0]
+	for _, line := range lines {
+		if !linksInto(line, removed) {
+			kept = append(kept, line)
+		}
+	}
+	updated := strings.Join(kept, "")
+	if updated == string(content) {
+		return nil
+	}
+	return os.WriteFile(path, []byte(updated), 0o644)
+}
+
+func linksInto(line string, dirs []string) bool {
+	for _, dir := range dirs {
+		if strings.Contains(line, "(../"+dir+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // unselectedDesktopDirs lists the desktop clients a project does not keep. A project created before
