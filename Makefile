@@ -3,13 +3,14 @@
 # Turn a fresh copy of the scaffold into a named project (run once, before the first commit):
 #   make init-project NAME="Acme Platform" SLUG=acme MODULE=github.com/acme/platform/api \
 #     [REPOSITORY=https://github.com/acme/platform] [STARTERS=organization,permission,operator] \
-#     [TEMPLATE=<registry template, see plugin:search --kind=template>]
+#     [TEMPLATE=<registry template, see plugin:search --kind=template>] \
+#     [DESKTOP=electron|wails|none]  # the desktop client to keep; electron by default
 init-project:
 	@test -n "$(NAME)" && test -n "$(SLUG)" && test -n "$(MODULE)" || \
-		{ echo 'usage: make init-project NAME="Acme Platform" SLUG=acme MODULE=github.com/acme/platform/api [REPOSITORY=...] [STARTERS=...] [TEMPLATE=...]' >&2; exit 2; }
+		{ echo 'usage: make init-project NAME="Acme Platform" SLUG=acme MODULE=github.com/acme/platform/api [REPOSITORY=...] [STARTERS=...] [TEMPLATE=...] [DESKTOP=electron|wails|none]' >&2; exit 2; }
 	cd api && go run ./cmd/fastbuild project:init --name="$(NAME)" --slug="$(SLUG)" --module="$(MODULE)" \
 		$(if $(REPOSITORY),--repository="$(REPOSITORY)") $(if $(STARTERS),--starters="$(STARTERS)") \
-		$(if $(TEMPLATE),--template="$(TEMPLATE)")
+		$(if $(TEMPLATE),--template="$(TEMPLATE)") $(if $(DESKTOP),--desktop="$(DESKTOP)")
 	cd api && go mod tidy
 
 # Verify main is ready to tag; see docs/scaffold/VERSIONING.md.
@@ -118,8 +119,10 @@ web-check:
 admin-check:
 	cd apps/admin && bash ../../.agents/skills/core/verification-before-completion/scripts/run-tiers.sh 2
 
+# A project keeps at most one desktop client, so each check runs only when its client exists.
 desktop-check:
-	cd apps/desktop && corepack pnpm type-check && corepack pnpm lint && corepack pnpm test -- --run && corepack pnpm build
+	[ ! -d apps/desktop ] || (cd apps/desktop && corepack pnpm type-check && corepack pnpm lint && corepack pnpm test -- --run && corepack pnpm build)
+	[ ! -d apps/desktop-wails ] || $(MAKE) -C apps/desktop-wails check
 
 mobile-check:
 	cd apps/mobile && corepack pnpm type-check && corepack pnpm test

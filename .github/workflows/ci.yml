@@ -27,6 +27,7 @@ jobs:
       web: ${{ steps.areas.outputs.web }}
       admin: ${{ steps.areas.outputs.admin }}
       desktop: ${{ steps.areas.outputs.desktop }}
+      desktop_wails: ${{ steps.areas.outputs.desktop_wails }}
       mobile: ${{ steps.areas.outputs.mobile }}
       project: ${{ steps.areas.outputs.project }}
     steps:
@@ -42,7 +43,10 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ "$EVENT" != "pull_request" ]; then
-            for area in api contracts web admin desktop mobile project; do echo "$area=true" >> "$GITHUB_OUTPUT"; done
+            for area in api contracts web admin mobile project; do echo "$area=true" >> "$GITHUB_OUTPUT"; done
+            # A project keeps at most one desktop client.
+            [ ! -d apps/desktop ] || echo "desktop=true" >> "$GITHUB_OUTPUT"
+            [ ! -d apps/desktop-wails ] || echo "desktop_wails=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           changed=$(git diff --name-only "$BASE_SHA" HEAD)
@@ -55,7 +59,8 @@ jobs:
           flag contracts '^(packages/contracts/|api/)'
           flag web '^(apps/web/|packages/contracts/|packages/contract-types/)'
           flag admin '^(apps/admin/|packages/contracts/|packages/contract-types/)'
-          flag desktop '^(apps/desktop/|packages/)'
+          [ ! -d apps/desktop ] || flag desktop '^(apps/desktop/|packages/)'
+          [ ! -d apps/desktop-wails ] || flag desktop_wails '^(apps/desktop-wails/|packages/(ui|tokens|core)/)'
           flag mobile '^(apps/mobile/|packages/)'
           # What a new project inherits: project:init, ignore rules, root docs, and repository checks.
           flag project '^(api/internal/infra/console/|api/\.gitignore|\.gitignore|Makefile|README\.md|tools/|packages/contracts/scripts/)'
@@ -336,6 +341,39 @@ jobs:
 
       - name: Verification (type-check + lint + test + build)
         run: pnpm type-check && pnpm lint && pnpm test -- --run && pnpm build
+
+  desktop-wails:
+    name: Desktop (Wails)
+    needs: changes
+    if: needs.changes.outputs.desktop_wails == 'true'
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["ubuntu-latest"]') }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+        with:
+          package_json_file: apps/desktop-wails/frontend/package.json
+
+      - name: Set up Node
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: apps/desktop-wails/frontend/pnpm-lock.yaml
+
+      - name: Set up Go
+        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version-file: apps/desktop-wails/go.mod
+          cache-dependency-path: apps/desktop-wails/go.sum
+
+      - name: Install the system WebView headers
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev
+
+      - name: Verification (bindings + Go + type-check + lint + test + build)
+        run: make -C apps/desktop-wails check
 
   mobile:
     name: Mobile (Node ${{ matrix.node-version }})

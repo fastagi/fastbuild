@@ -37,7 +37,8 @@ Use `api/docker-compose.yml` for the local PostgreSQL-backed API flow. The Web a
 - Do not add a framework abstraction until it removes demonstrated complexity or matches an established local seam.
 - Treat PostgreSQL as the only relational database compatibility target. Do not
   add SQLite code or tests; mock existing seams for unit tests and use
-  disposable PostgreSQL for SQL behavior.
+  disposable PostgreSQL for SQL behavior. Only `apps/desktop-wails/` uses SQLite, for a user's
+  local data.
 - Preserve stable `error_code`, `request_id`, pagination, authentication, and production mock-guard semantics.
 - Update documentation, tests, and agent guidance when a public boundary changes.
 

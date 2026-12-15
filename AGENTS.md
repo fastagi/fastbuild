@@ -16,6 +16,10 @@ FastBuild is an AI-era scaffold, not a product application:
 - `apps/desktop/`: Electron + Vite 8 + React 19 desktop client reusing
   `@fastbuild/ui`, `@fastbuild/tokens`, `@fastbuild/core`, and
   `@fastbuild/api-client` with OS keychain native auth.
+- `apps/desktop-wails/`: Go + Wails v3 + React 19 desktop app that works offline. It reuses
+  `@fastbuild/ui`, `@fastbuild/tokens`, and `@fastbuild/core`, keeps its data in local SQLite and
+  secrets in the OS credential store, and has its own Go module. A project keeps one desktop
+  client; `make init-project DESKTOP=` selects it.
 - `apps/mobile/`: Expo Router + React Native + NativeWind mobile client reusing
   `@fastbuild/tokens`, `@fastbuild/core`, and `@fastbuild/api-client` with
   `expo-secure-store` native auth.
@@ -125,7 +129,9 @@ public HTTP behavior. The nearest `AGENTS.md` wins for local implementation.
 11. PostgreSQL is the only relational database compatibility target. SQLite
    runtime code, drivers, dependencies, fixtures, migrations, and tests must
    remain absent. Unit tests use existing seams and test doubles; SQL behavior
-   is verified against disposable PostgreSQL.
+   is verified against disposable PostgreSQL. The one exception is
+   `apps/desktop-wails/`, whose local data on a user's computer lives in SQLite;
+   it is never a stand-in for API data or API tests.
 
 ## Verification Budget
 

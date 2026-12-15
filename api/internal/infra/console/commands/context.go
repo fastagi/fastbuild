@@ -312,7 +312,8 @@ type contextUnit struct {
 }
 
 // contextUnits is in report order. A package without scripts of its own is checked through the
-// units that compile it: contract-types by both browser apps, ui by the desktop client.
+// units that compile it: contract-types by both browser apps, ui by whichever desktop client the
+// project keeps.
 var contextUnits = []contextUnit{
 	{name: "api", readFirst: "api/AGENTS.md"},
 	{
@@ -326,6 +327,11 @@ var contextUnits = []contextUnit{
 	{
 		name: "apps/desktop", readFirst: "apps/desktop/AGENTS.md", contractTokens: true,
 		verify: []string{"cd apps/desktop && corepack pnpm type-check && corepack pnpm lint && corepack pnpm test"},
+	},
+	// The offline client has its own Go module and no API contract.
+	{
+		name: "apps/desktop-wails", readFirst: "apps/desktop-wails/AGENTS.md",
+		verify: []string{"make -C apps/desktop-wails check"},
 	},
 	{
 		name: "apps/mobile", readFirst: "apps/mobile/AGENTS.md", contractTokens: true,
@@ -354,7 +360,7 @@ var contextUnits = []contextUnit{
 	},
 	{
 		name: "packages/ui", readFirst: "packages/ui/AGENTS.md",
-		verify: []string{"cd apps/desktop && corepack pnpm type-check"},
+		verify: []string{"make desktop-check"},
 	},
 	// The presets have no script and no test; the governance gate guards their imports.
 	{name: "packages/config", readFirst: "packages/config/AGENTS.md", verify: []string{"make governance"}},

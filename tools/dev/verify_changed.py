@@ -11,6 +11,7 @@ unstaged, and untracked work. Each changed area selects its own checks:
   packages/contract-types/ generated types changed
   apps/web, apps/admin     type-check, lint, and the tests related to the changed files
   apps/desktop, mobile     type-check and tests
+  apps/desktop-wails       its own full check (bindings, Go, and interface)
   packages/<name>/         that package's own tests
   any code or tooling      the governance gate (it includes the guidance checks)
   guidance only            the changed-file guidance check
@@ -42,6 +43,7 @@ LOG_TAIL_LINES = 60
 
 BROWSER_APPS = ("apps/web", "apps/admin")
 NATIVE_APPS = ("apps/desktop", "apps/mobile")
+WAILS_APP = "apps/desktop-wails"
 TESTED_PACKAGES = ("packages/ui", "packages/core", "packages/api-client", "packages/tokens")
 ROUTE_FILE_NAMES = ("routes.go", "handler.go")
 GUIDANCE_SUFFIXES = (".md", ".mdc")
@@ -186,6 +188,10 @@ def plan(files: list[str]) -> list[Step]:
         steps.append(Step(f"{app} type-check", [*pnpm(), "type-check"], app))
         if has_script(app, "test"):
             steps.append(Step(f"{app} tests", [*pnpm(), "test"], app))
+
+    # The interface compiles against bindings generated from Go, so the two halves check together.
+    if any(under(path, WAILS_APP) for path in files) and (REPO_ROOT / WAILS_APP).is_dir():
+        steps.append(Step(f"{WAILS_APP} check", ["make", "check"], WAILS_APP))
 
     for package in TESTED_PACKAGES:
         package_files = [path for path in files if under(path, package)]

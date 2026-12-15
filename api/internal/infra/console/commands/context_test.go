@@ -234,6 +234,10 @@ func TestContextKnowsEveryUnit(t *testing.T) {
 			[]string{"cd apps/desktop && corepack pnpm type-check && corepack pnpm lint && corepack pnpm test"},
 		},
 		{
+			"apps/desktop-wails/internal/app/app.go", "apps/desktop-wails", "apps/desktop-wails/AGENTS.md",
+			[]string{"make -C apps/desktop-wails check"},
+		},
+		{
 			"apps/mobile/app/index.tsx", "apps/mobile", "apps/mobile/AGENTS.md",
 			[]string{"cd apps/mobile && corepack pnpm type-check && corepack pnpm test"},
 		},
@@ -255,7 +259,7 @@ func TestContextKnowsEveryUnit(t *testing.T) {
 		},
 		{
 			"packages/ui/src/button.tsx", "packages/ui", "packages/ui/AGENTS.md",
-			[]string{"cd apps/desktop && corepack pnpm type-check"},
+			[]string{"make desktop-check"},
 		},
 		{
 			"packages/config/tsconfig.base.json", "packages/config", "packages/config/AGENTS.md",
@@ -274,19 +278,26 @@ func TestContextKnowsEveryUnit(t *testing.T) {
 	}
 }
 
-// Every unit names documents and directories that exist, and scripts its package.json defines.
+// Every unit names documents and directories that exist, and scripts its package.json defines. Apps
+// are removable, and project:init keeps at most one desktop client, so an absent app is skipped; an
+// app or package on disk without a unit fails.
 func TestContextUnitsMatchTheRepository(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..", "..")
 	script := regexp.MustCompile(`cd (\S+) && (.+)`)
 	pnpm := regexp.MustCompile(`corepack pnpm (\S+)`)
-	makeTarget := regexp.MustCompile(`^make (\S+)`)
-	makefile, err := os.ReadFile(filepath.Join(root, "Makefile"))
-	require.NoError(t, err)
+	makeTarget := regexp.MustCompile(`^make (?:-C (\S+) )?(\S+)`)
+	removed := func(dir string) bool {
+		_, statErr := os.Stat(filepath.Join(root, dir))
+		return strings.HasPrefix(dir, "apps/") && os.IsNotExist(statErr)
+	}
 
 	names := make(map[string]bool)
 	for _, unit := range contextUnits {
 		require.False(t, names[unit.name], "duplicate unit %s", unit.name)
 		names[unit.name] = true
+		if removed(unit.name) {
+			continue
+		}
 		if unit.name != "root" {
 			assert.DirExists(t, filepath.Join(root, unit.name))
 		}
@@ -295,11 +306,16 @@ func TestContextUnitsMatchTheRepository(t *testing.T) {
 		}
 		for _, command := range unit.verify {
 			if target := makeTarget.FindStringSubmatch(command); target != nil {
-				assert.Regexp(t, `(?m)^`+regexp.QuoteMeta(target[1])+`:`, string(makefile), command)
+				makefile, readErr := os.ReadFile(filepath.Join(root, target[1], "Makefile"))
+				require.NoError(t, readErr, command)
+				assert.Regexp(t, `(?m)^`+regexp.QuoteMeta(target[2])+`:`, string(makefile), command)
 				continue
 			}
 			parts := script.FindStringSubmatch(command)
 			require.NotNil(t, parts, command)
+			if removed(parts[1]) {
+				continue
+			}
 			raw, readErr := os.ReadFile(filepath.Join(root, parts[1], "package.json"))
 			require.NoError(t, readErr, command)
 			var manifest struct {
@@ -311,13 +327,16 @@ func TestContextUnitsMatchTheRepository(t *testing.T) {
 			}
 		}
 	}
-	for _, unit := range []string{
-		"api", "apps/web", "apps/admin", "apps/desktop", "apps/mobile", "packages/contracts",
-		"packages/contract-types", "packages/tokens", "packages/core", "packages/api-client",
-		"packages/ui", "packages/config",
-	} {
-		assert.True(t, names[unit], unit)
+	for _, parent := range []string{"apps", "packages"} {
+		entries, readErr := os.ReadDir(filepath.Join(root, parent))
+		require.NoError(t, readErr)
+		for _, entry := range entries {
+			if entry.IsDir() {
+				assert.True(t, names[parent+"/"+entry.Name()], "%s/%s has no context unit", parent, entry.Name())
+			}
+		}
 	}
+	assert.True(t, names["api"], "api")
 }
 
 func TestContextSuggestsSyncForDerivedArtifactSources(t *testing.T) {

@@ -30,3 +30,6 @@ __pycache__/
 # Local agent workflow friction logs and ablation run results
 .agents/papercuts/
 .agents/evals/ablation/results/
+
+# Dependencies, including the links pnpm creates inside shared packages
+node_modules/

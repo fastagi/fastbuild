@@ -32,6 +32,7 @@ def is_localization_source(path: Path) -> bool:
     return (
         relative == "apps/admin/src/i18n/resources.ts"
         or relative == "apps/web/src/i18n/locales.ts"
+        or relative == "apps/desktop-wails/frontend/src/i18n/zh-Hans.ts"
         or (relative.startswith("apps/web/src/i18n/modules/") and relative.endswith("/zh-Hans.ts"))
     )
 

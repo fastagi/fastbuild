@@ -107,6 +107,75 @@ func TestInitProjectRewritesIdentityAndSelectsStarters(t *testing.T) {
 	}
 }
 
+func TestInitProjectKeepsOnlyTheSelectedDesktopClient(t *testing.T) {
+	desktopScaffoldModule := "github.com/fastagi/" + scaffoldSlug + "/apps/desktop-wails"
+	files := map[string]string{
+		"apps/desktop/package.json":                             "{}\n",
+		"apps/desktop-wails/go.mod":                             "module " + desktopScaffoldModule + "\n",
+		"apps/desktop-wails/AGENTS.md":                          "FastBuild rules stay as written.\n",
+		"apps/desktop-wails/Taskfile.yml":                       "APP_NAME: \"" + scaffoldSlug + "-desktop\"\n",
+		"apps/desktop-wails/build/config.yml":                   "companyName: \"FastAGI\"\nproductName: \"FastBuild\"\nproductIdentifier: \"" + scaffoldIdentifier + "\"\n",
+		"apps/desktop-wails/internal/infra/config/config.go":    "package config\n\nconst AppName = \"FastBuild\"\n",
+		"apps/desktop-wails/internal/modules/secret/handler.go": "package secret\n\nimport _ \"" + desktopScaffoldModule + "/internal/domain\"\n",
+		"docs/README.md":                                        "| Electron | [a](../apps/desktop/AGENTS.md) |\n| Wails | [b](../apps/desktop-wails/AGENTS.md) |\n| Mobile | [c](../apps/mobile/AGENTS.md) |\n",
+	}
+	for _, test := range []struct {
+		desktop  string
+		recorded string
+		kept     []string
+		removed  []string
+	}{
+		{"", desktopElectron, []string{electronDir}, []string{wailsDir}},
+		{desktopElectron, desktopElectron, []string{electronDir}, []string{wailsDir}},
+		{desktopWails, desktopWails, []string{wailsDir}, []string{electronDir}},
+		{desktopNone, desktopNone, nil, []string{electronDir, wailsDir}},
+	} {
+		t.Run("desktop="+test.desktop, func(t *testing.T) {
+			root := projectFixture(t)
+			writeTree(t, root, files)
+			add := exec.Command("git", "add", "--", "apps")
+			add.Dir = root
+			require.NoError(t, add.Run())
+
+			marker, _, err := InitProject(root, ProjectOptions{
+				Name: "Acme App", Slug: "acme-app", Module: "github.com/Acme/platform/api", Desktop: test.desktop,
+			}, "v0.21.1", time.Now())
+			require.NoError(t, err)
+			assert.Equal(t, test.recorded, marker.Desktop)
+			for _, dir := range test.kept {
+				assert.DirExists(t, filepath.Join(root, dir))
+			}
+			for _, dir := range test.removed {
+				assert.NoDirExists(t, filepath.Join(root, dir))
+			}
+			index := read(t, root, "docs/README.md")
+			assert.Contains(t, index, "../apps/mobile/AGENTS.md")
+			for _, dir := range test.removed {
+				assert.NotContains(t, index, "(../"+dir+"/", "the docs index must not link a removed client")
+			}
+			for _, dir := range test.kept {
+				assert.Contains(t, index, "(../"+dir+"/")
+			}
+			if test.desktop != desktopWails {
+				return
+			}
+			const module = "github.com/Acme/platform/apps/desktop-wails"
+			assert.Equal(t, "module "+module+"\n", read(t, root, wailsDir+"/go.mod"))
+			assert.Contains(t, read(t, root, wailsDir+"/internal/modules/secret/handler.go"), module+"/internal/domain")
+			assert.Contains(t, read(t, root, wailsDir+"/internal/infra/config/config.go"), `"Acme App"`)
+			assert.Equal(t, "APP_NAME: \"acme-app-desktop\"\n", read(t, root, wailsDir+"/Taskfile.yml"))
+			assert.Equal(t, "companyName: \"Acme App\"\nproductName: \"Acme App\"\nproductIdentifier: \"io.github.acme.acme-app\"\n",
+				read(t, root, wailsDir+"/build/config.yml"))
+			assert.Equal(t, "FastBuild rules stay as written.\n", read(t, root, wailsDir+"/AGENTS.md"))
+		})
+	}
+}
+
+func TestDesktopIdentifierReversesTheModuleHost(t *testing.T) {
+	assert.Equal(t, "com.example.git.acme", desktopIdentifier(ProjectMarker{Module: "git.example.com/team/acme/api", Slug: "acme"}))
+	assert.Equal(t, "io.github.my-org.acme", desktopIdentifier(ProjectMarker{Module: "github.com/my_org/acme/api", Slug: "acme"}))
+}
+
 func TestInitProjectKeepsStarterDefaultsWhenNoneAreGiven(t *testing.T) {
 	root := projectFixture(t)
 	_, _, err := InitProject(root, ProjectOptions{
@@ -126,6 +195,8 @@ func TestInitProjectRejectsInvalidInputWithoutWriting(t *testing.T) {
 		{Name: "Acme", Slug: "acme", Module: "gitlab.example.com/acme/api"},
 		{Name: "Acme", Slug: "acme", Module: "github.com/example-demo/x/api", Starters: []string{"webhook"}},
 		{Name: "Acme", Slug: "acme", Module: "github.com/example-demo/x/api", Starters: []string{"billing"}},
+		{Name: "Acme", Slug: "acme", Module: "github.com/example-demo/x/api", Desktop: "tauri"},
+		{Name: "Acme & Co", Slug: "acme", Module: "github.com/example-demo/x/api", Desktop: desktopWails},
 	}
 	for _, options := range cases {
 		_, changed, err := InitProject(root, options, "v0.21.1", time.Now())

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,10 +27,25 @@ const (
 	scaffoldModulePath = "github.com/fastagi/" + scaffoldSlug + "/api"
 	scaffoldRepository = "https://github.com/fastagi/" + scaffoldSlug
 	projectMarkerFile  = ".fastbuild-project.json"
+	scaffoldIdentifier = "dev.fastagi." + scaffoldSlug
+)
+
+// Desktop clients a project can start with. The scaffold holds both; a project keeps at most one.
+const (
+	desktopElectron = "electron"
+	desktopWails    = "wails"
+	desktopNone     = "none"
+
+	electronDir = "apps/desktop"
+	wailsDir    = "apps/desktop-wails"
 )
 
 var (
-	projectSlugPattern   = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}[a-z0-9]$`)
+	projectSlugPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}[a-z0-9]$`)
+	// desktopNamePattern keeps a name valid in every format the Wails build files use: XML, YAML,
+	// JSON, NSIS, and Go.
+	desktopNamePattern   = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._-]*$`)
+	identifierUnsafe     = regexp.MustCompile(`[^a-z0-9-]+`)
 	projectModulePattern = regexp.MustCompile(`^[a-z0-9.-]+\.[a-z]{2,}(/[A-Za-z0-9._~-]+)+$`)
 )
 
@@ -42,6 +58,8 @@ type ProjectOptions struct {
 	Starters   []string
 	// Template installs a registry template's plugins and selects the starters they need.
 	Template string
+	// Desktop is the desktop client to keep: electron (the default), wails, or none.
+	Desktop string
 	// pluginStarters are the starters the template's plugins install; they are selected in the
 	// environment files but do not exist until the plugins are installed.
 	pluginStarters []string
@@ -56,6 +74,7 @@ type ProjectMarker struct {
 	Repository      string    `json:"repository"`
 	Starters        []string  `json:"starters"`
 	Template        string    `json:"template,omitempty"`
+	Desktop         string    `json:"desktop,omitempty"`
 	ScaffoldVersion string    `json:"scaffold_version"`
 	InitializedAt   time.Time `json:"initialized_at"`
 }
@@ -75,7 +94,8 @@ func (c *ProjectInitCommand) Description() string {
 }
 func (c *ProjectInitCommand) Usage() string {
 	return `project:init --name="Acme Platform" --slug=acme --module=github.com/acme/platform/api ` +
-		`[--repository=https://github.com/acme/platform] [--starters=organization,permission] [--template=<name>]`
+		`[--repository=https://github.com/acme/platform] [--starters=organization,permission] [--template=<name>] ` +
+		`[--desktop=electron|wails|none]`
 }
 
 func (c *ProjectInitCommand) Run(args []string) error {
@@ -88,6 +108,7 @@ func (c *ProjectInitCommand) Run(args []string) error {
 		options.Starters = splitList(raw)
 	}
 	options.Template, _ = flagValue(args, "template")
+	options.Desktop, _ = flagValue(args, "desktop")
 	root, err := repositoryRoot()
 	if err != nil {
 		return err
@@ -100,6 +121,9 @@ func (c *ProjectInitCommand) Run(args []string) error {
 	c.output.Line("Rewrote %d files.", changed)
 	if marker.Template != "" {
 		c.output.Line("Installed template %s; finish each plugin's INTEGRATION.md steps, then plugin:doctor.", marker.Template)
+	}
+	if marker.Desktop == desktopWails {
+		c.output.Line("Desktop bundle identifier: %s. Change it before the first release, never after.", desktopIdentifier(*marker))
 	}
 	c.output.Line("Next:")
 	c.output.Line("  1. cd api && go mod tidy && go build ./... && cd .. && make check")
@@ -160,11 +184,16 @@ func InitProject(root string, options ProjectOptions, version string, now time.T
 	}
 
 	// A new project installs plugins from the release it started from and strips scaffold-only
-	// maintainer directories (registry, tools/scaffold, .agents/skills/scaffold, docs/scaffold).
-	for _, dir := range []string{registryDir, "tools/scaffold", ".agents/skills/scaffold", "docs/scaffold"} {
+	// maintainer directories (registry, tools/scaffold, .agents/skills/scaffold, docs/scaffold),
+	// along with the desktop clients it did not select.
+	scaffoldOnly := []string{registryDir, "tools/scaffold", ".agents/skills/scaffold", "docs/scaffold"}
+	for _, dir := range append(scaffoldOnly, unselectedDesktopDirs(options.Desktop)...) {
 		if removeErr := os.RemoveAll(filepath.Join(root, filepath.FromSlash(dir))); removeErr != nil {
 			return nil, changed, removeErr
 		}
+	}
+	if dropErr := dropDocsIndexRows(root, unselectedDesktopDirs(options.Desktop)); dropErr != nil {
+		return nil, changed, dropErr
 	}
 
 	marker := &ProjectMarker{
@@ -174,6 +203,7 @@ func InitProject(root string, options ProjectOptions, version string, now time.T
 		Repository:      options.Repository,
 		Starters:        append(append([]string{}, options.Starters...), options.pluginStarters...),
 		Template:        options.Template,
+		Desktop:         options.Desktop,
 		ScaffoldVersion: version,
 		InitializedAt:   now,
 	}
@@ -233,6 +263,7 @@ func installTemplate(root, name, version string) error {
 // path, repository, package names, application name, and starter selection. project:upgrade
 // applies the same rewrite to both releases so they compare with the project's files.
 func projectRewriter(options ProjectOptions) func(relative string, content []byte) []byte {
+	rewriteDesktop := desktopRewriter(options)
 	replacer := strings.NewReplacer(
 		scaffoldModulePath, options.Module,
 		scaffoldRepository, options.Repository,
@@ -263,11 +294,98 @@ func projectRewriter(options ProjectOptions) func(relative string, content []byt
 		if bytes.IndexByte(content, 0) >= 0 {
 			return content // binary
 		}
+		if strings.HasPrefix(relative, wailsDir+"/") {
+			return []byte(rewriteDesktop(relative, string(content)))
+		}
 		updated := replacer.Replace(string(content))
 		if rewrite := fileRewrites[relative]; rewrite != nil {
 			updated = rewrite(updated)
 		}
 		return []byte(updated)
+	}
+}
+
+// desktopRewriter names the Wails client. It owns its whole directory, because the client has its own
+// Go module and puts the product name and identifier in build files.
+func desktopRewriter(options ProjectOptions) func(relative, content string) string {
+	identity := strings.NewReplacer(
+		strings.TrimSuffix(scaffoldModulePath, "/api")+"/"+wailsDir, desktopModule(options.Module),
+		scaffoldIdentifier, desktopIdentifier(ProjectMarker{Module: options.Module, Slug: options.Slug}),
+		scaffoldSlug+"-desktop", options.Slug+"-desktop",
+	)
+	display := strings.NewReplacer("FastBuild", options.Name, "FastAGI", options.Name)
+	return func(relative, content string) string {
+		content = identity.Replace(content)
+		path := strings.TrimPrefix(relative, wailsDir+"/")
+		if strings.HasPrefix(path, "build/") || path == "internal/infra/config/config.go" || path == "frontend/index.html" {
+			content = display.Replace(content)
+		}
+		return content
+	}
+}
+
+func desktopModule(module string) string {
+	return strings.TrimSuffix(module, "/api") + "/" + wailsDir
+}
+
+// desktopIdentifier derives a reverse-DNS identifier from the module path: github.com/acme/platform
+// with the slug acme-app becomes io.github.acme.acme-app.
+func desktopIdentifier(marker ProjectMarker) string {
+	parts := strings.Split(strings.ToLower(marker.Module), "/")
+	host := strings.Split(parts[0], ".")
+	slices.Reverse(host)
+	if parts[0] == "github.com" && len(parts) > 1 {
+		host = []string{"io", "github", strings.Trim(identifierUnsafe.ReplaceAllString(parts[1], "-"), "-")}
+	}
+	return strings.Join(append(host, marker.Slug), ".")
+}
+
+// docsIndex links each unit's guidance; it must not point at a client the project removed.
+const docsIndex = "docs/README.md"
+
+// dropDocsIndexRows removes the docs index lines that link into a removed directory.
+func dropDocsIndexRows(root string, removed []string) error {
+	path := filepath.Join(root, filepath.FromSlash(docsIndex))
+	content, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) || len(removed) == 0 {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	lines := strings.SplitAfter(string(content), "\n")
+	kept := lines[:0]
+	for _, line := range lines {
+		if !linksInto(line, removed) {
+			kept = append(kept, line)
+		}
+	}
+	updated := strings.Join(kept, "")
+	if updated == string(content) {
+		return nil
+	}
+	return os.WriteFile(path, []byte(updated), 0o644)
+}
+
+func linksInto(line string, dirs []string) bool {
+	for _, dir := range dirs {
+		if strings.Contains(line, "(../"+dir+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// unselectedDesktopDirs lists the desktop clients a project does not keep. A project created before
+// the choice existed records nothing, which means Electron.
+func unselectedDesktopDirs(selected string) []string {
+	switch selected {
+	case desktopWails:
+		return []string{electronDir}
+	case desktopNone:
+		return []string{electronDir, wailsDir}
+	default:
+		return []string{wailsDir}
 	}
 }
 
@@ -300,6 +418,17 @@ func normalizeProjectOptions(options ProjectOptions) (ProjectOptions, error) {
 		if _, err := starter.ConfiguredManifests(cfg, nil); err != nil {
 			problems = append(problems, "--starters: "+err.Error())
 		}
+	}
+	switch options.Desktop = strings.TrimSpace(options.Desktop); options.Desktop {
+	case "":
+		options.Desktop = desktopElectron
+	case desktopElectron, desktopNone:
+	case desktopWails:
+		if !desktopNamePattern.MatchString(options.Name) {
+			problems = append(problems, "--name may contain only letters, digits, spaces, '.', '_', and '-' with --desktop=wails")
+		}
+	default:
+		problems = append(problems, "--desktop must be electron, wails, or none")
 	}
 	if len(problems) > 0 {
 		return options, errors.New(strings.Join(problems, "; "))
