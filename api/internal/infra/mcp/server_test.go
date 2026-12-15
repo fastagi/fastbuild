@@ -79,3 +79,22 @@ func TestServerSpeaksTheToolProtocol(t *testing.T) {
 	assert.InDelta(t, codeMethodNotFound, responses[5]["error"].(map[string]any)["code"], 0)
 	assert.InDelta(t, codeParseError, responses[6]["error"].(map[string]any)["code"], 0)
 }
+
+func TestServerSendsAToolErrorAsStructuredContent(t *testing.T) {
+	server := NewServer("test", "1.0.0", "", Tool{
+		Name: "slow", InputSchema: map[string]any{"type": "object"},
+		Handle: func(context.Context, json.RawMessage) (any, error) {
+			return nil, &ToolError{Code: "timeout", Message: "slow timed out", Details: map[string]any{"timeout_seconds": 1}}
+		},
+	})
+	responses := serve(t, server, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"slow"}}`)
+	require.Len(t, responses, 1)
+
+	result := responses[0]["result"].(map[string]any)
+	assert.Equal(t, true, result["isError"])
+	failure := result["structuredContent"].(map[string]any)["error"].(map[string]any)
+	assert.Equal(t, "timeout", failure["code"])
+	assert.Equal(t, "slow timed out", failure["message"])
+	assert.InDelta(t, 1, failure["details"].(map[string]any)["timeout_seconds"], 0)
+	assert.Contains(t, result["content"].([]any)[0].(map[string]any)["text"], `"code": "timeout"`)
+}

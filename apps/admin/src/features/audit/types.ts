@@ -1,18 +1,18 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 export const auditEntrySchema = z.object({
-  id: z.number().int().positive(),
-  user_id: z.number().int().positive().optional(),
+  id: z.int().check(z.positive()),
+  user_id: z.optional(z.int().check(z.positive())),
   actor_type: z.string(),
   action: z.string(),
   resource: z.string(),
-  target_type: z.string().optional(),
-  target_id: z.string().optional(),
-  result: z.string().optional(),
+  target_type: z.optional(z.string()),
+  target_id: z.optional(z.string()),
+  result: z.optional(z.string()),
   method: z.string(),
   path: z.string(),
-  status_code: z.number().int(),
-  request_id: z.string().optional(),
+  status_code: z.int(),
+  request_id: z.optional(z.string()),
   created_at: z.string(),
 });
 
@@ -21,9 +21,9 @@ export const auditPageSchema = z.object({
   code: z.literal(0),
   data: z.array(auditEntrySchema),
   meta: z.object({
-    per_page: z.number().int().min(1),
+    per_page: z.int().check(z.minimum(1)),
     has_more: z.boolean(),
-    next_cursor: z.string().max(128).nullable(),
+    next_cursor: z.nullable(z.string().check(z.maxLength(128))),
   }),
 });
 

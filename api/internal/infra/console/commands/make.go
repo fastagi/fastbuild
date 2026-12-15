@@ -300,19 +300,37 @@ func (c *MakeModuleCommand) Description() string {
 	return "Create a complete module (model, service, handler, repository)"
 }
 func (c *MakeModuleCommand) Usage() string {
-	return "make:module <name> [--scope=organization]"
+	return "make:module <name> [--scope=organization|user]"
 }
 
-// moduleScopeOrganization confines the generated starter to the verified active organization.
-const moduleScopeOrganization = "organization"
+const (
+	// moduleScopeOrganization confines the generated starter to the verified active organization.
+	moduleScopeOrganization = "organization"
+	// moduleScopeUser confines the generated starter to the signed-in user.
+	moduleScopeUser = "user"
+)
+
+// moduleScope is the generated shape of one --scope value: the templates that replace the unscoped
+// ones, the contract fragment, and the PostgreSQL test that proves the isolation in SQL.
+type moduleScope struct {
+	templates      map[string]string
+	fragment       string
+	repositoryTest string
+}
+
+var moduleScopes = map[string]moduleScope{
+	moduleScopeOrganization: {scopedModuleTemplates, scopedOpenAPIFragmentTemplate, scopedRepositoryTestTemplate},
+	moduleScopeUser:         {userScopedModuleTemplates, userScopedOpenAPIFragmentTemplate, userScopedRepositoryTestTemplate},
+}
 
 func parseMakeModuleArgs(args []string) (name, scope string, err error) {
 	for _, argument := range args {
 		switch {
 		case strings.HasPrefix(argument, "--scope="):
 			scope = strings.TrimPrefix(argument, "--scope=")
-			if scope != moduleScopeOrganization {
-				return "", "", fmt.Errorf("unsupported --scope %q: use --scope=%s", scope, moduleScopeOrganization)
+			if _, known := moduleScopes[scope]; !known {
+				return "", "", fmt.Errorf("unsupported --scope %q: use --scope=%s or --scope=%s",
+					scope, moduleScopeOrganization, moduleScopeUser)
 			}
 		case strings.HasPrefix(argument, "-"):
 			return "", "", fmt.Errorf("unknown option %q", argument)
@@ -333,7 +351,7 @@ func (c *MakeModuleCommand) Run(args []string) error {
 	if parseErr != nil {
 		return parseErr
 	}
-	scoped := scope == moduleScopeOrganization
+	scoped, isScoped := moduleScopes[scope]
 
 	data := moduleScaffoldData(name)
 	if err := validateModuleName(data); err != nil {
@@ -369,17 +387,17 @@ func (c *MakeModuleCommand) Run(args []string) error {
 		{filepath.Join("database", "migrations", data["MigrationID"]+".go"), migrationTemplate},
 	}
 	fragmentTemplate := openAPIFragmentTemplate
-	if scoped {
-		fragmentTemplate = scopedOpenAPIFragmentTemplate
+	if isScoped {
+		fragmentTemplate = scoped.fragment
 		for index := range files {
-			if replacement, ok := scopedModuleTemplates[files[index].template]; ok {
+			if replacement, ok := scoped.templates[files[index].template]; ok {
 				files[index].template = replacement
 			}
 		}
 		files = append(files, struct {
 			path     string
 			template string
-		}{filepath.Join(dir, "repository_postgres_test.go"), scopedRepositoryTestTemplate})
+		}{filepath.Join(dir, "repository_postgres_test.go"), scoped.repositoryTest})
 	}
 	for _, f := range files {
 		if err := generateFile(f.path, f.template, data); err != nil {
@@ -411,12 +429,16 @@ func (c *MakeModuleCommand) Run(args []string) error {
 	c.output.Info("     (Wire graph, OpenAPI merge, contract types, starter catalog; the golden schema too when")
 	c.output.Info("     FASTBUILD_TEST_POSTGRES_DSN points at a disposable database)")
 	c.output.Info("  3. Enable it with OPTIONAL_STARTERS=%s, then from the repository root: make verify-changed", data["PackageName"])
-	if scoped {
+	switch scope {
+	case moduleScopeOrganization:
 		c.output.Info("Every route is confined to the active organization: members read, owners and admins write.")
 		c.output.Info("Enable the organization starter too: OPTIONAL_STARTERS=organization,%s", data["PackageName"])
-	} else {
-		c.output.Info("Routes require a signed-in user but no ownership. For organization-owned data, generate with")
-		c.output.Info("--scope=organization instead; otherwise add record ownership before production use.")
+	case moduleScopeUser:
+		c.output.Info("Every route is confined to the signed-in user: another user's record is not found.")
+	default:
+		c.output.Info("Routes require a signed-in user but no ownership. Generate with --scope=user for data owned")
+		c.output.Info("by one user or --scope=organization for data owned by an organization; otherwise add record")
+		c.output.Info("ownership before production use.")
 	}
 	return nil
 }
@@ -1143,6 +1165,10 @@ func NewStarterManifest(handler *Handler) assembly.StarterManifest {
 }
 `
 
+// unownedFragmentDescription is the tag description of the unscoped contract; each scope replaces
+// it with the ownership it enforces.
+const unownedFragmentDescription = "resources owned by no one yet; add ownership before production use."
+
 // openAPIFragmentTemplate describes the generated CRUD routes in the shared envelope and error
 // conventions. Merge it with `cd packages/contracts && corepack pnpm merge-fragment <file>`.
 const openAPIFragmentTemplate = `# OpenAPI fragment generated by fastbuild make:module for the {{.Package}} starter.
@@ -1150,7 +1176,7 @@ const openAPIFragmentTemplate = `# OpenAPI fragment generated by fastbuild make:
 #   cd packages/contracts && corepack pnpm merge-fragment fragments/{{.Package}}.yaml
 tags:
   - name: {{.ModelName}}
-    description: Generated {{.Package}} starter resources owned by no one yet; add ownership before production use.
+    description: Generated {{.Package}} starter ` + unownedFragmentDescription + `
 paths:
   /v1/{{.RouteCollection}}:
     get:

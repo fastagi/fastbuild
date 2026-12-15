@@ -1,5 +1,5 @@
 import { createFileRoute, redirect } from '@tanstack/react-router';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { isOperatorFeatureEnabled } from '@/config/env';
 import { NotificationDeliveriesPage } from '@/features/notification-deliveries/components/notification-deliveries-page';
 import {
@@ -8,10 +8,10 @@ import {
 } from '@/features/notification-deliveries/types';
 
 const searchSchema = z.object({
-  status: z.enum(notificationDeliveryStatuses).optional().catch(undefined),
-  channel: z.enum(notificationChannels).optional().catch(undefined),
-  user_id: z.coerce.number().int().positive().optional().catch(undefined),
-  page: z.coerce.number().int().min(1).optional().catch(undefined),
+  status: z.catch(z.optional(z.enum(notificationDeliveryStatuses)), undefined),
+  channel: z.catch(z.optional(z.enum(notificationChannels)), undefined),
+  user_id: z.catch(z.optional(z.coerce.number().check(z.int(), z.positive())), undefined),
+  page: z.catch(z.optional(z.coerce.number().check(z.int(), z.minimum(1))), undefined),
 });
 
 export const Route = createFileRoute('/console/notifications')({

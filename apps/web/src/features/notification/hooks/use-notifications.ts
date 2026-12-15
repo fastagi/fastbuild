@@ -5,13 +5,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { LOCAL_ERROR_HANDLING_META } from '@/config/query-meta';
 import { notificationService } from '@/features/notification/services/notification-service';
 import type { NotificationPreference } from '@/features/notification/types';
+import { notificationKeys } from '@/features/notification/query-keys';
 
-export const notificationKeys = {
-  all: ['notifications'] as const,
-  list: () => [...notificationKeys.all, 'list'] as const,
-  status: () => [...notificationKeys.all, 'status'] as const,
-  preference: () => [...notificationKeys.all, 'preference'] as const,
-};
+export { notificationKeys };
 
 export function useNotificationStatus() {
   return useQuery({
