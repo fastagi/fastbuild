@@ -8,6 +8,9 @@
  * This file is plain unlayered CSS on purpose: packages/ui maps these names into Tailwind with
  * `@theme inline`, which emits `--x: var(--x)` inside a layer, and the unlayered declarations
  * here must win. Never wrap it in `@layer` or `@theme`.
+ *
+ * Light-mode muted-foreground, subtle, destructive, danger, and brand are adjusted from the
+ * canvas for WCAG AA (4.5:1) on their surfaces.
  */
 
 :root {
@@ -40,20 +43,20 @@
   --secondary: oklch(0.955 0 0);
   --secondary-foreground: oklch(0.145 0 0);
   --muted: oklch(0 0 0 / 4%);
-  --muted-foreground: oklch(0.556 0 0);
+  --muted-foreground: oklch(0.51 0 0);
   --hover: oklch(0 0 0 / 5%);
   --accent: oklch(0.955 0 0);
   --accent-foreground: oklch(0.145 0 0);
-  --destructive: oklch(0.599 0.194 23.4);
+  --destructive: oklch(0.56 0.194 23.4);
   --destructive-foreground: oklch(0.985 0 0);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --stroke: oklch(0.145 0 0 / 6%);
   --ring: oklch(0.711 0.007 286.2);
   --surface: oklch(1 0 0);
-  --subtle: oklch(0 0 0 / 54%);
+  --subtle: oklch(0 0 0 / 56%);
   --switch-off: oklch(0.92 0 0);
-  --brand: oklch(0.569 0.202 259.7);
+  --brand: oklch(0.55 0.202 259.7);
   --brand-foreground: oklch(0.985 0 0);
   --brand-strong: oklch(0.501 0.165 258.7);
   --brand-subtle: oklch(0.955 0.019 255.5);
@@ -63,7 +66,7 @@
   --warning: oklch(0.784 0.159 73);
   --warning-strong: oklch(0.501 0.113 64.2);
   --warning-subtle: oklch(0.964 0.029 82.6);
-  --danger: oklch(0.599 0.194 23.4);
+  --danger: oklch(0.56 0.194 23.4);
   --danger-strong: oklch(0.502 0.18 25.3);
   --danger-subtle: oklch(0.957 0.018 17.5);
   --info: oklch(0.569 0.202 259.7);
