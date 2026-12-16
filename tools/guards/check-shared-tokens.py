@@ -18,7 +18,7 @@ LEGACY_NAMES = (
     r"|secondary-(?:subtle|deeper)"
 )
 LEGACY_UTILITY = re.compile(
-    r"\b(?:bg|text|border|ring|fill|stroke|from|to|via|outline|divide)-(?:"
+    r"\b(?:bg|text|border|ring-offset|ring|fill|stroke|from|to|via|outline|divide|shadow|decoration|accent|caret)-(?:"
     + LEGACY_NAMES
     + r")\b"
 )

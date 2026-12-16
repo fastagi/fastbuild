@@ -186,7 +186,7 @@ export default async function HomePage() {
               asChild
               size="lg"
               variant="secondary"
-              className="h-12 px-8 gap-2 bg-secondary text-secondary-foreground hover:bg-secondary/90 focus-visible:ring-primary-foreground! focus-visible:ring-offset-2! focus-visible:ring-offset-brand-panel!"
+              className="h-12 px-8 gap-2 bg-secondary text-secondary-foreground hover:bg-secondary/90 focus-visible:ring-primary-foreground! focus-visible:ring-offset-2! focus-visible:ring-offset-primary!"
             >
               <Link href="/register">
                 {t('hero.primaryAction')}

@@ -326,7 +326,7 @@ export function LoginForm({ demoCredentials }: LoginFormProps) {
         {t.auth('noAccount')}
         <Link
           href="/register"
-          className="font-medium text-primary hover:underline hover:text-primary-deep transition-colors"
+          className="font-medium text-primary hover:underline hover:text-brand-strong transition-colors"
         >
           {t.auth('signUp')}
         </Link>

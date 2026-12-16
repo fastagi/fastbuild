@@ -116,7 +116,7 @@ export function RegisterForm({ legalLinks }: RegisterFormProps) {
   };
 
   const legalLinkClassName =
-    'rounded-sm text-primary underline underline-offset-2 transition-colors hover:text-primary-deep focus-ring';
+    'rounded-sm text-primary underline underline-offset-2 transition-colors hover:text-brand-strong focus-ring';
 
   return (
     <Card className="border-none shadow-none bg-transparent">
@@ -268,7 +268,7 @@ export function RegisterForm({ legalLinks }: RegisterFormProps) {
         {t.auth('hasAccount')}
         <Link
           href="/login"
-          className="font-medium text-primary hover:underline hover:text-primary-deep transition-colors"
+          className="font-medium text-primary hover:underline hover:text-brand-strong transition-colors"
         >
           {t.auth('signIn')}
         </Link>
