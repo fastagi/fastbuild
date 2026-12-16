@@ -92,8 +92,8 @@ const brandLogoSizes = {
 const brandLogoTones = {
   default: { tile: 'bg-primary text-primary-foreground', wordmark: '' },
   panel: {
-    tile: 'bg-primary-foreground text-primary',
-    wordmark: 'text-primary-foreground',
+    tile: 'bg-primary-foreground text-primary dark:bg-foreground dark:text-background',
+    wordmark: 'text-primary-foreground dark:text-foreground',
   },
 } as const;
 

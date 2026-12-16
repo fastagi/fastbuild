@@ -1,16 +1,18 @@
 /*
  * FastBuild shared design tokens: the Soft Neutral contract.
  *
- * Zero-chroma neutral surfaces (:root light, .dark dark) layered background < panel < card,
- * with Rhine blue brand, a charcoal primary gradient, and seven soft tone pairs. Only brand,
- * status, tone, ring, and the primary gradient stops carry chroma.
+ * Neutral surfaces (:root light, .dark dark) layered background < panel < card, with Rhine blue
+ * brand, a charcoal primary gradient, and seven soft tone pairs. Light surfaces and text are
+ * zero-chroma; chroma appears in brand, status, tone, ring, and the primary gradient (the light
+ * charcoal primary and the dark gradient end), and the dark borders, input, and switch-off carry
+ * a slight cool tint.
  *
  * This file is plain unlayered CSS on purpose: packages/ui maps these names into Tailwind with
  * `@theme inline`, which emits `--x: var(--x)` inside a layer, and the unlayered declarations
  * here must win. Never wrap it in `@layer` or `@theme`.
  *
- * Light-mode muted-foreground, subtle, destructive, danger, and brand are adjusted from the
- * canvas for WCAG AA (4.5:1) on their surfaces.
+ * Light-mode muted-foreground, subtle, destructive, danger, brand, ring, and info are adjusted
+ * from the canvas for WCAG AA on their surfaces (4.5:1 for text, 3:1 for ring).
  */
 
 :root {
@@ -94,6 +96,11 @@
   --tone-violet-fg: oklch(0.469 0.211 284.1);
   --tone-red-bg: oklch(0.957 0.018 17.5);
   --tone-red-fg: oklch(0.502 0.18 25.3);
+  --chart-1: oklch(0.55 0.202 259.7);
+  --chart-2: oklch(0.491 0.121 149.8);
+  --chart-3: oklch(0.501 0.113 64.2);
+  --chart-4: oklch(0.469 0.211 284.1);
+  --chart-5: oklch(0.506 0.186 357.2);
 
   /* Shadows (card sits on a panel, pop floats, sheet slides over the page) */
   --shadow-card: 0 1px 1.5px #0000000a, inset 0 -1px 0 #0000000f;
@@ -178,6 +185,11 @@
   --tone-violet-fg: oklch(0.799 0.111 293);
   --tone-red-bg: oklch(0.502 0.18 25.3 / 15%);
   --tone-red-fg: oklch(0.792 0.12 20.1);
+  --chart-1: oklch(0.695 0.161 258.6);
+  --chart-2: oklch(0.822 0.115 154.2);
+  --chart-3: oklch(0.848 0.113 79.9);
+  --chart-4: oklch(0.799 0.111 293);
+  --chart-5: oklch(0.818 0.119 352.4);
 
   --shadow-card: inset 0 1px 0 #ffffff0a, 0 1px 2px #00000080;
   --shadow-pop: 0 8px 40px #00000099, 0 0 0 1px #ffffff14;

@@ -25,7 +25,7 @@ FastBuild is an AI-era scaffold, not a product application:
   `expo-secure-store` native auth.
 - `packages/`: shared workspace packages — `contracts/` (OpenAPI + fragments),
   `contract-types/` (TypeScript types generated from the contract),
-  `config/` (tsconfig/prettier), `tokens/` (zero-chroma obsidian/alabaster CSS +
+  `config/` (tsconfig/prettier), `tokens/` (Soft Neutral token contract: neutral surfaces, Rhine blue brand, tone pairs; CSS +
   RN theme + Modular Stack F brand mark), `core/` (errors, validation, i18n),
   `api-client/` (cookie + native rotating refresh client), and `ui/` (shared
   React 19 + Tailwind 4 web primitives).

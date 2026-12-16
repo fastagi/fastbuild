@@ -12,5 +12,5 @@ Platform-neutral design tokens, Modular Stack "F" SVG geometry, CSS variables, a
 ## Rules
 
 1. Stay 100% platform-neutral: never import `react`, `react-dom`, `next/*`, `electron`, or `react-native`.
-2. Keep neutral surfaces zero-chroma (`oklch(L 0 0)`).
+2. Keep neutral surfaces and text zero-chroma (`oklch(L 0 0)`). Only brand, status, tone, ring, the primary gradient, and the dark borders, input, and switch-off may carry chroma (slight and cool for the neutrals).
 3. Run `node --test src/tokens.test.ts` after edits.

@@ -167,18 +167,18 @@ export default async function HomePage() {
       </section>
 
       {/* CTA Section - Using primary gradient like Auth */}
-      <section className="relative overflow-hidden bg-linear-to-br from-primary-from to-primary-to py-20 md:py-28">
+      <section className="relative overflow-hidden bg-linear-to-br from-primary-from to-primary-to py-20 dark:from-card dark:to-panel md:py-28">
         {/* Background decorations */}
         <div className="absolute inset-0 pointer-events-none">
-          <div className="absolute top-[-20%] right-[-10%] w-[40%] h-[40%] rounded-full bg-primary-foreground/10 blur-3xl" />
-          <div className="absolute bottom-[-20%] left-[-10%] w-[30%] h-[30%] rounded-full bg-primary/30 blur-2xl" />
+          <div className="absolute top-[-20%] right-[-10%] w-[40%] h-[40%] rounded-full bg-primary-foreground/10 dark:bg-foreground/5 blur-3xl" />
+          <div className="absolute bottom-[-20%] left-[-10%] w-[30%] h-[30%] rounded-full bg-primary/30 dark:bg-brand/15 blur-2xl" />
         </div>
 
-        <div className="container relative text-center text-primary-foreground">
+        <div className="container relative text-center text-primary-foreground dark:text-foreground">
           <h2 className="text-3xl font-bold tracking-tight md:text-4xl lg:text-5xl">
             {t('cta.title')}
           </h2>
-          <p className="mt-4 text-primary-foreground/85 max-w-xl mx-auto md:text-lg">
+          <p className="mt-4 text-primary-foreground/85 dark:text-muted-foreground max-w-xl mx-auto md:text-lg">
             {t('cta.description')}
           </p>
           <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
@@ -186,7 +186,7 @@ export default async function HomePage() {
               asChild
               size="lg"
               variant="secondary"
-              className="h-12 px-8 gap-2 bg-secondary text-secondary-foreground hover:bg-secondary/90 focus-visible:ring-primary-foreground! focus-visible:ring-offset-2! focus-visible:ring-offset-primary!"
+              className="h-12 px-8 gap-2 bg-secondary text-secondary-foreground hover:bg-secondary/90 focus-visible:ring-primary-foreground! focus-visible:ring-offset-2! focus-visible:ring-offset-primary! dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90 dark:focus-visible:ring-foreground! dark:focus-visible:ring-offset-card!"
             >
               <Link href="/register">
                 {t('hero.primaryAction')}
@@ -197,7 +197,7 @@ export default async function HomePage() {
               asChild
               size="lg"
               variant="outline"
-              className="h-12 px-8 bg-transparent border-primary-foreground/40 text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground dark:bg-transparent dark:border-primary-foreground/40 dark:hover:bg-primary-foreground/10 focus-visible:ring-primary-foreground!"
+              className="h-12 px-8 bg-transparent border-primary-foreground/40 text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground dark:bg-transparent dark:border-border dark:text-foreground dark:hover:bg-foreground/10 dark:hover:text-foreground focus-visible:ring-primary-foreground! dark:focus-visible:ring-foreground!"
             >
               <a
                 href="https://github.com/fastagi/fastbuild"

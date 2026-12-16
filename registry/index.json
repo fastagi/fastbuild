@@ -36,7 +36,7 @@
     {
       "name": "block-dashboard-stats",
       "kind": "block",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "summary": "KPI cards with values, accessible trends, icons, and a loading state for dashboards.",
       "description": "A Web block that renders a responsive grid of KPI cards: label, value, optional icon, an optional trend whose color follows whether the change is good news, a secondary line, and skeleton cards while loading. Built from the Card and Skeleton primitives and theme tokens; all copy arrives through props and it fetches nothing.",
       "keywords": [
@@ -60,7 +60,7 @@
         "the builder asks for KPI, metric, or stat cards with a trend",
         "a console home page should summarize usage, revenue, or activity"
       ],
-      "fastbuild": "0.25.0",
+      "fastbuild": "0.28.0",
       "requires": {},
       "files": {
         "apps/web/src/components/blocks/dashboard-stats/dashboard-stats.test.tsx": "8e2685b364dc1663c19fed245a8ea17ce0d9700941c9715c460137a4bf406f67",
@@ -104,7 +104,7 @@
     {
       "name": "block-empty-state",
       "kind": "block",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "summary": "Empty, no-results, error, and no-access state panels with recovery actions.",
       "description": "A Web block for the moments a page has nothing to show: empty collections, empty search results, failed loads (announced as an alert, with an optional request id), and missing access. Each variant has its own decorative icon and tone; title, description, and actions arrive through props, and a bare mode fits inside cards and table cells. Built from theme tokens and lucide-react icons; it fetches nothing.",
       "keywords": [
@@ -127,7 +127,7 @@
         "a page needs a consistent error or no-access panel with a retry action",
         "the builder asks for empty, error, or permission states"
       ],
-      "fastbuild": "0.25.0",
+      "fastbuild": "0.28.0",
       "requires": {},
       "files": {
         "apps/web/src/components/blocks/empty-state/empty-state.test.tsx": "f771a57c1b97fd641887d89907e43e70877469129d902b344b53cd92a1b9a059",
@@ -170,7 +170,7 @@
     {
       "name": "block-onboarding-steps",
       "kind": "block",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "summary": "Onboarding checklist with a progress bar, step states, and an action on the current step.",
       "description": "A Web block that renders an onboarding checklist: a progress bar with an accessible label, an ordered list of complete, current, and upcoming steps announced in words, aria-current on the current step, and an action slot on that step. Step status comes from the caller; built from the Card primitives, theme tokens, and lucide-react icons; all copy arrives through props and it fetches nothing.",
       "keywords": [
@@ -194,7 +194,7 @@
         "the builder asks for a getting-started checklist or stepper",
         "a console home page needs setup progress until the account is ready"
       ],
-      "fastbuild": "0.25.0",
+      "fastbuild": "0.28.0",
       "requires": {},
       "files": {
         "apps/web/src/components/blocks/onboarding-steps/index.tsx": "ed9d69302e03e36c2de97d4231f92ef04cb586ed54dc08cc560f1e9620c9bb2b",
@@ -204,7 +204,7 @@
     {
       "name": "block-pricing-table",
       "kind": "block",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "summary": "Pricing plans with feature lists, a highlighted plan, and call-to-action slots.",
       "description": "A Web block that renders plan cards: name, description, a preformatted price and period, a feature list that announces included and missing features in words, a call-to-action slot, and one highlighted plan with a badge. Built from the Card and Badge primitives and theme tokens; prices and copy arrive through props and it fetches nothing.",
       "keywords": [
@@ -227,7 +227,7 @@
         "the builder asks for a pricing table or plan comparison",
         "one plan should be recommended with a highlight"
       ],
-      "fastbuild": "0.25.0",
+      "fastbuild": "0.28.0",
       "requires": {},
       "files": {
         "apps/web/src/components/blocks/pricing-table/index.tsx": "15ce142e6fcc8cba5cea8f000203b9be99db06d1b0cbbd3455021d72d7c60eff",
@@ -237,7 +237,7 @@
     {
       "name": "block-settings-page",
       "kind": "block",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "summary": "Sectioned settings layout with page header, section navigation, and framed sections with footers.",
       "description": "A Web block that lays out a settings page: a heading with optional actions, a section navigation that is a sticky sidebar on wide screens and a horizontal strip on phones, and one labelled card per section with an optional action footer and a danger tone for irreversible settings. Built from the Card primitives and theme tokens; forms and copy arrive through props and it fetches nothing.",
       "keywords": [
@@ -260,7 +260,7 @@
         "several groups of preferences should share one page with navigation",
         "the builder asks for a settings layout with a danger zone"
       ],
-      "fastbuild": "0.25.0",
+      "fastbuild": "0.28.0",
       "requires": {},
       "files": {
         "apps/web/src/components/blocks/settings-page/index.tsx": "7f99ef6eafa86cc5b24496c3009d50fce543bbb5177b8b93fc401479afc22f0c",
@@ -371,7 +371,7 @@
     },
     {
       "name": "knowledge-base",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "summary": "Organization knowledge articles with full-text and substring search.",
       "description": "Adds a knowledge starter: organization owners and admins write Markdown articles, every member reads and searches them. Search ranks full-text matches and also finds substrings, so it works for languages written without spaces, such as Chinese. The Web console gets a Knowledge page to list, search, read, and edit articles. Writes use optimistic concurrency (If-Match) and record audit changes without article text.",
       "keywords": [
@@ -394,7 +394,7 @@
         "members must search shared documents, including Chinese text",
         "a later AI feature needs a store of organization documents to answer from"
       ],
-      "fastbuild": "0.25.0",
+      "fastbuild": "0.28.0",
       "requires": {
         "starters": [
           "organization"
@@ -732,8 +732,8 @@
         }
       ],
       "files": {
-        "apps/admin/src/styles/themes/enterprise.css": "6fd212dfbd74fa6cea4e946978a3484a57eb1e392d6b45edb96230d060c73687",
-        "apps/web/src/themes/presets/enterprise.css": "465c8f85995d1a069707ba2f421689de721aecfaf5d61487df75406bff9ce177"
+        "apps/admin/src/styles/themes/enterprise.css": "bb79bd55eb53a0311087d326f4b69cc8b0c6fff71447bf5c7a193c46aa5fa66c",
+        "apps/web/src/themes/presets/enterprise.css": "0ecefb159ef78d2da41eeb53233afc45c4aaa8f5f7533c23874a569c273d0f5c"
       }
     },
     {
@@ -779,8 +779,8 @@
         }
       ],
       "files": {
-        "apps/admin/src/styles/themes/midnight.css": "ca2f384f3ca20030f5d1bd33aed257bf8beafde6c169b746cfe5ff7ca84f811d",
-        "apps/web/src/themes/presets/midnight.css": "3b7925aa760f5482a9686df424836b23a68b0ea0e82c60b2e7dfecc2fc415653"
+        "apps/admin/src/styles/themes/midnight.css": "e1b41c3c9257442b9ed07a6b5f7694fc62da080833deb66d72da02e25929cee3",
+        "apps/web/src/themes/presets/midnight.css": "8cbf3ed3f4c27fbe4f951bea5b3d2fdd6248c5fe2abe3490a30961c4b5b74f7e"
       }
     },
     {
@@ -826,8 +826,8 @@
         }
       ],
       "files": {
-        "apps/admin/src/styles/themes/warm.css": "5442637a5f133896ec16bad1172ab780ec5561f9dcffbb7978edc3e7664410ca",
-        "apps/web/src/themes/presets/warm.css": "9a01229ca74fb200707b12fc937670e592cc9e226bd8acb12dea04a9e8800a94"
+        "apps/admin/src/styles/themes/warm.css": "c2ef97f9cd4043987cd0924214a3b6efaea483ab427903aea0d0d41e18b0e567",
+        "apps/web/src/themes/presets/warm.css": "caa6a6aec950231e9f1949319f9bd1baf5a7a5cdca3ef5326dd9cb214a745a79"
       }
     }
   ]

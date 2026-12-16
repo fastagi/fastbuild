@@ -70,12 +70,15 @@ presets. The groups, for illustration:
   `warning-subtle`, `danger`, `danger-strong`, `danger-subtle`, `info`, `info-subtle`,
   `destructive`.
 - Tones: `--tone-{gray,blue,green,amber,pink,violet,red}-bg` and `-fg`.
+- Charts: `--chart-1` through `--chart-5` (utilities `bg-chart-1`, ...).
 - Gradient and switch: `--primary-from`, `--primary-to`, `--primary-ring`, `--switch-off`.
 - Radii (`:root` only): `--radius`, `--radius-panel`, `--radius-card`, `--radius-control`,
   `--radius-pill`.
 - Shadows: `--shadow-card`, `--shadow-pop`, `--shadow-sheet`.
 
 `theme-midnight`, `theme-enterprise`, and `theme-warm` are 0.2.0 (fastbuild 0.28.0); upgrade them.
+
+`block-dashboard-stats`, `block-empty-state`, `block-onboarding-steps`, `block-pricing-table`, `block-settings-page`, and `knowledge-base` also moved to 0.2.0 (fastbuild 0.28.0) because their files use the new tokens; update installed copies with `plugin:update`.
 
 ### Medium — Admin uses `zod/mini`; Inter is self-hosted
 

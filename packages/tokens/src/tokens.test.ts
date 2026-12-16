@@ -88,6 +88,33 @@ describe('@fastbuild/tokens', () => {
     }
   });
 
+  it('keeps tokens.ts values equal to the CSS custom properties', () => {
+    const squash = (v: string): string => v.replace(/\s+/g, ' ').trim();
+    const kebab = (k: string): string => k.replace(/([A-Z]|\d+)/g, '-$1').toLowerCase();
+    for (const [mode, tokens, selector] of [
+      ['light', lightTokens, ':root'],
+      ['dark', darkTokens, '.dark'],
+    ] as const) {
+      const props = names(block(selector));
+      for (const [key, value] of Object.entries(tokens)) {
+        if (key === 'tones') {
+          for (const [tone, pair] of Object.entries(value as Record<string, { bg: string; fg: string }>)) {
+            for (const part of ['bg', 'fg'] as const) {
+              const name = `--tone-${tone}-${part}`;
+              assert.equal(squash(pair[part]), squash(props.get(name) ?? ''), `${mode} ${name}`);
+            }
+          }
+          continue;
+        }
+        const name = `--${kebab(key)}`;
+        const css = props.get(name);
+        assert.ok(css !== undefined, `${mode} ${name} is missing from CSS`);
+        if (/^var\(/.test(css)) continue;
+        assert.equal(squash(value as string), squash(css), `${mode} ${name}`);
+      }
+    }
+  });
+
   it('pins the CJK-safe font stack', () => {
     const font = names(block(':root')).get('--font-sans') ?? '';
     assert.ok(font.startsWith('"Inter Variable", Inter,'), font);

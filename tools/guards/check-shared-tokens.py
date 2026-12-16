@@ -54,6 +54,8 @@ THEME_PRESET_DIRS = ("files/apps/web/src/themes/presets", "files/apps/admin/src/
 LEGACY_PROPERTY = re.compile(r"(?<![\w-])--(?:" + LEGACY_NAMES + r")\s*:")
 OPTIONAL_TOKEN = re.compile(r"^(?:font-|ease-|motion-)")
 ALIAS_VALUE = re.compile(r"^var\(--[\w-]+\)$")
+# The retired green brand; the contract's brand is neutral.
+RETIRED_COLORS = ("0.52 0.12 178", "0.68 0.11 178")
 GLOBALS = ("apps/web/src/app/globals.css", "apps/admin/src/styles/globals.css")
 
 
@@ -143,6 +145,13 @@ def main() -> int:
                         f"{path.relative_to(ROOT)}:{number}: legacy token {match.group(0)!r}"
                     )
 
+    tokens_css = ROOT / TOKENS_CSS
+    if tokens_css.exists():
+        tokens_source = tokens_css.read_text(encoding="utf-8")
+        for retired in RETIRED_COLORS:
+            if retired in tokens_source:
+                failures.append(f"{TOKENS_CSS}: retired color {retired!r} must not return")
+
     if (ROOT / "apps/admin/src/styles/tokens.css").exists():
         failures.append(
             "apps/admin/src/styles/tokens.css must not exist; import @fastbuild/tokens/tokens.css"
@@ -150,6 +159,9 @@ def main() -> int:
 
     for relative in GLOBALS:
         path = ROOT / relative
+        # An app is removable: skip its check when the whole app directory is gone.
+        if not (ROOT / Path(relative).parents[2]).is_dir():
+            continue
         if not path.exists():
             failures.append(f"{relative} is missing")
         elif "@fastbuild/ui/theme.css" not in path.read_text(encoding="utf-8"):

@@ -10,7 +10,7 @@ import {
 } from './theme';
 
 describe('Mobile theme & tokens integration', () => {
-  it('exposes obsidian dark and alabaster light palettes from @fastbuild/tokens', () => {
+  it('exposes the Soft Neutral dark and light palettes from @fastbuild/tokens', () => {
     expect(getRnTheme('dark')).toEqual(rnDarkTheme);
     expect(getRnTheme('light')).toEqual(rnLightTheme);
     expect(rnDarkTheme.colors.background).toBe('#0c0c0c');

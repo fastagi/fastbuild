@@ -30,22 +30,22 @@ export default async function AuthLayout({ children }: PropsWithChildren) {
   return (
     <div className="flex min-h-svh bg-background">
       {/* Decorative Left Panel */}
-      <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden bg-linear-to-br from-primary-from to-primary-to">
+      <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden bg-linear-to-br from-primary-from to-primary-to dark:from-card dark:to-panel">
         {/* Background Elements */}
         <div className="absolute inset-0">
           {/* Large gradient orbs */}
-          <div className="absolute top-[-10%] left-[-5%] w-[50%] h-[50%] rounded-full bg-primary-foreground/10 blur-3xl" />
-          <div className="absolute bottom-[-20%] right-[-10%] w-[60%] h-[60%] rounded-full bg-primary/30 blur-3xl" />
-          <div className="absolute top-[40%] left-[30%] w-[40%] h-[40%] rounded-full bg-primary-foreground/5 blur-2xl" />
+          <div className="absolute top-[-10%] left-[-5%] w-[50%] h-[50%] rounded-full bg-primary-foreground/10 dark:bg-foreground/10 blur-3xl" />
+          <div className="absolute bottom-[-20%] right-[-10%] w-[60%] h-[60%] rounded-full bg-primary/30 dark:bg-brand/15 blur-3xl" />
+          <div className="absolute top-[40%] left-[30%] w-[40%] h-[40%] rounded-full bg-primary-foreground/5 dark:bg-foreground/5 blur-2xl" />
 
           {/* Decorative circles */}
-          <div className="absolute top-[15%] right-[20%] w-32 h-32 rounded-full border border-primary-foreground/10" />
-          <div className="absolute top-[18%] right-[22%] w-24 h-24 rounded-full border border-primary-foreground/5" />
-          <div className="absolute bottom-[25%] left-[10%] w-48 h-48 rounded-full border border-primary-foreground/10" />
-          <div className="absolute bottom-[28%] left-[12%] w-40 h-40 rounded-full border border-primary-foreground/5" />
+          <div className="absolute top-[15%] right-[20%] w-32 h-32 rounded-full border border-primary-foreground/10 dark:border-foreground/10" />
+          <div className="absolute top-[18%] right-[22%] w-24 h-24 rounded-full border border-primary-foreground/5 dark:border-foreground/5" />
+          <div className="absolute bottom-[25%] left-[10%] w-48 h-48 rounded-full border border-primary-foreground/10 dark:border-foreground/10" />
+          <div className="absolute bottom-[28%] left-[12%] w-40 h-40 rounded-full border border-primary-foreground/5 dark:border-foreground/5" />
 
           {/* Floating dots */}
-          <div className="absolute top-[30%] right-[15%] w-2 h-2 rounded-full bg-primary-foreground/30" />
+          <div className="absolute top-[30%] right-[15%] w-2 h-2 rounded-full bg-primary-foreground/30 dark:bg-foreground/30" />
         </div>
 
         {/* Grid Pattern Overlay */}
@@ -58,7 +58,7 @@ export default async function AuthLayout({ children }: PropsWithChildren) {
         />
 
         {/* Content Container - Vertically centered */}
-        <div className="relative z-10 flex flex-col justify-center h-full px-10 xl:px-16 text-primary-foreground">
+        <div className="relative z-10 flex flex-col justify-center h-full px-10 xl:px-16 text-primary-foreground dark:text-foreground">
           <BrandLogo size="lg" tone="panel" className="mb-10" />
 
           {/* Hero Text */}
@@ -66,7 +66,7 @@ export default async function AuthLayout({ children }: PropsWithChildren) {
             <h1 className="text-3xl xl:text-4xl font-bold leading-tight">
               {t('heroTitle')}
             </h1>
-            <p className="text-base xl:text-lg text-primary-foreground/85 max-w-md leading-relaxed">
+            <p className="text-base xl:text-lg text-primary-foreground/85 dark:text-muted-foreground max-w-md leading-relaxed">
               {t('heroSubtitle')}
             </p>
           </div>
@@ -78,9 +78,9 @@ export default async function AuthLayout({ children }: PropsWithChildren) {
               return (
                 <div
                   key={feature.key}
-                  className="flex items-center gap-2.5 p-3 rounded-xl bg-primary-foreground/10 border border-primary-foreground/10"
+                  className="flex items-center gap-2.5 p-3 rounded-xl bg-primary-foreground/10 dark:bg-foreground/10 border border-primary-foreground/10 dark:border-foreground/10"
                 >
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-foreground/15">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-foreground/15 dark:bg-foreground/15">
                     <IconComponent className="h-4 w-4" />
                   </div>
                   <span className="text-sm font-medium leading-tight">

@@ -27,7 +27,7 @@ product-neutral. Use `accessibility-audit` for a dedicated WCAG 2.2 AA audit.
   `@fastbuild/ui/theme.css`; `src/themes/index.css` only holds the `web.theme` slot for
   theme plugins. Never reference raw color values in components.
 - Use `text-danger` for readable error copy; reserve `destructive` for destructive
-  action surfaces and borders. Update light and dark mappings together.
+  action surfaces and borders. Token values live in `packages/tokens`; set light and dark together there.
 - `src/components/ui/` owns shadcn primitives; `src/features/<feature>/components/`
   owns feature UI; `src/components/features/` owns cross-feature UI;
   `src/components/common/` stays generic and product-neutral.

@@ -64,7 +64,7 @@ export default function I18nTestPage() {
           <CardHeader className="bg-info/10 border-b border-info/10">
              <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <div className="p-2 bg-info rounded-lg text-info shadow-lg shadow-info/20">
+                <div className="p-2 bg-info rounded-lg text-primary-foreground shadow-lg shadow-info/20">
                   <Layers className="w-5 h-5" />
                 </div>
                 <CardTitle className="text-xl">Scope: <code className="text-info font-bold">test...level2</code></CardTitle>

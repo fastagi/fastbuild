@@ -62,6 +62,11 @@ export interface SemanticColorTokens {
   readonly dangerSubtle: string;
   readonly info: string;
   readonly infoSubtle: string;
+  readonly chart1: string;
+  readonly chart2: string;
+  readonly chart3: string;
+  readonly chart4: string;
+  readonly chart5: string;
   readonly sidebar: string;
   readonly sidebarForeground: string;
   readonly sidebarBorder: string;
@@ -114,6 +119,11 @@ export const lightTokens: SemanticColorTokens = {
   dangerSubtle: 'oklch(0.957 0.018 17.5)',
   info: 'oklch(0.549 0.202 259.7)',
   infoSubtle: 'oklch(0.955 0.019 255.5)',
+  chart1: 'oklch(0.55 0.202 259.7)',
+  chart2: 'oklch(0.491 0.121 149.8)',
+  chart3: 'oklch(0.501 0.113 64.2)',
+  chart4: 'oklch(0.469 0.211 284.1)',
+  chart5: 'oklch(0.506 0.186 357.2)',
   sidebar: 'oklch(0.991 0 0)',
   sidebarForeground: 'oklch(0.145 0 0)',
   sidebarBorder: 'oklch(0.922 0 0)',
@@ -174,6 +184,11 @@ export const darkTokens: SemanticColorTokens = {
   dangerSubtle: 'oklch(0.502 0.18 25.3 / 15%)',
   info: 'oklch(0.695 0.161 258.6)',
   infoSubtle: 'oklch(0.501 0.165 258.7 / 15%)',
+  chart1: 'oklch(0.695 0.161 258.6)',
+  chart2: 'oklch(0.822 0.115 154.2)',
+  chart3: 'oklch(0.848 0.113 79.9)',
+  chart4: 'oklch(0.799 0.111 293)',
+  chart5: 'oklch(0.818 0.119 352.4)',
   sidebar: 'oklch(0.183 0 0)',
   sidebarForeground: 'oklch(0.946 0 0)',
   sidebarBorder: 'oklch(0.286 0.005 286.1)',
