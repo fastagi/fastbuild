@@ -17,6 +17,10 @@ Shared React 19 + Tailwind 4 web UI primitives reusable by Web, Admin, and Deskt
 2. Never import from `apps/*`.
 3. Style exclusively with semantic token classes (`bg-primary`, `text-muted-foreground`, `border-border`) so light/dark themes work identically everywhere.
 
+## Peer Dependencies
+
+Each phase adds a peer dependency (`@ui-sdk/*`, `sonner`, `vaul`, and so on) only when its first subpath imports it.
+
 ## Import Rule
 
 Consumers import from subpaths (`@fastbuild/ui/button`, `@fastbuild/ui/theme.css`), never from deep `src/` paths, so internal moves do not break apps.
