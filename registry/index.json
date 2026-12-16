@@ -692,9 +692,9 @@
     {
       "name": "theme-enterprise",
       "kind": "theme",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "summary": "Calm blue enterprise theme for Web and Admin: denser spacing, smaller radius, crisp borders.",
-      "description": "Restyles the Web application and the Admin Console through design tokens only: a calm blue primary and brand, cool neutral surfaces, opaque crisp borders, a 0.375rem radius, a 4% denser Tailwind spacing unit, and less translucent Admin material. Light and dark mode are both covered and every checked readable pair meets WCAG AA 4.5:1. No component changes; remove the plugin to return to the default tokens.",
+      "description": "Restyles the Web application and the Admin Console through design tokens only: a calm blue primary and brand, cool neutral surfaces, opaque crisp borders, a 0.375rem radius, a 4% denser Tailwind spacing unit, and less translucent material. Light and dark mode are both covered and every checked readable pair meets WCAG AA 4.5:1. No component changes; remove the plugin to return to the default tokens.",
       "keywords": [
         "theme",
         "enterprise",
@@ -715,7 +715,7 @@
         "the builder asks for a corporate, enterprise, or blue look",
         "tables and dashboards need slightly tighter spacing without changing components"
       ],
-      "fastbuild": "0.25.0",
+      "fastbuild": "0.28.0",
       "requires": {},
       "wiring": [
         {
@@ -732,14 +732,14 @@
         }
       ],
       "files": {
-        "apps/admin/src/styles/themes/enterprise.css": "acd7500a7b5b3b464bb18e12338d391c0ec34ff90808d4e580f3f41750f3d006",
-        "apps/web/src/themes/presets/enterprise.css": "90f343176af630dc0d8b638f6a7c850a4f27a280a1c5d7ddcbae863732a6bb31"
+        "apps/admin/src/styles/themes/enterprise.css": "6fd212dfbd74fa6cea4e946978a3484a57eb1e392d6b45edb96230d060c73687",
+        "apps/web/src/themes/presets/enterprise.css": "465c8f85995d1a069707ba2f421689de721aecfaf5d61487df75406bff9ce177"
       }
     },
     {
       "name": "theme-midnight",
       "kind": "theme",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "summary": "Dark-leaning, high-contrast theme for Web and Admin: near-black navy and a vivid violet accent.",
       "description": "Restyles the Web application and the Admin Console through design tokens only: near-black navy surfaces, bright high-contrast text, clearly visible borders, and a vivid violet accent in dark mode; light mode keeps the identity with midnight-navy controls and deep ink text. Every checked readable pair meets WCAG AA 4.5:1 in both modes. No component changes; remove the plugin to return to the default tokens.",
       "keywords": [
@@ -762,7 +762,7 @@
         "the builder asks for a dark, midnight, neon, or high-contrast look",
         "the brand needs a vivid accent that stays readable on dark surfaces"
       ],
-      "fastbuild": "0.25.0",
+      "fastbuild": "0.28.0",
       "requires": {},
       "wiring": [
         {
@@ -779,14 +779,14 @@
         }
       ],
       "files": {
-        "apps/admin/src/styles/themes/midnight.css": "4e724366a092b59f19d1ca8d01b02e5d4be18538548045bf1d2f626fb9b3b294",
-        "apps/web/src/themes/presets/midnight.css": "085c9773c7986fdd9818b684e7e297e1b246a62329f6422a5467c77625c123a4"
+        "apps/admin/src/styles/themes/midnight.css": "ca2f384f3ca20030f5d1bd33aed257bf8beafde6c169b746cfe5ff7ca84f811d",
+        "apps/web/src/themes/presets/midnight.css": "3b7925aa760f5482a9686df424836b23a68b0ea0e82c60b2e7dfecc2fc415653"
       }
     },
     {
       "name": "theme-warm",
       "kind": "theme",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "summary": "Content-first warm theme for Web and Admin: paper neutrals, ink text, terracotta accent, soft radius.",
       "description": "Restyles the Web application and the Admin Console through design tokens only: warm paper-like neutrals, ink-like text, a terracotta brand accent, and a softer radius suited to long-form reading such as documentation, knowledge bases, and content sites. Light and dark mode are both covered and every checked readable pair meets WCAG AA 4.5:1. No component changes; remove the plugin to return to the default tokens.",
       "keywords": [
@@ -809,7 +809,7 @@
         "the builder asks for a warm, friendly, soft, or editorial look",
         "long text should be comfortable to read in light and dark mode"
       ],
-      "fastbuild": "0.25.0",
+      "fastbuild": "0.28.0",
       "requires": {},
       "wiring": [
         {
@@ -826,8 +826,8 @@
         }
       ],
       "files": {
-        "apps/admin/src/styles/themes/warm.css": "da4caef8689352e67829c475fc59e104248d7190e070df7298b2cb12207aff89",
-        "apps/web/src/themes/presets/warm.css": "7063b03af3b554256475572783910afe6f948705e13511f9127339642b828557"
+        "apps/admin/src/styles/themes/warm.css": "5442637a5f133896ec16bad1172ab780ec5561f9dcffbb7978edc3e7664410ca",
+        "apps/web/src/themes/presets/warm.css": "9a01229ca74fb200707b12fc937670e592cc9e226bd8acb12dea04a9e8800a94"
       }
     }
   ]

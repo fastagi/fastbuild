@@ -36,6 +36,13 @@ const checks = [
   ['success-strong', 'success-subtle'],
   ['warning-strong', 'warning-subtle'],
   ['danger-strong', 'danger-subtle'],
+  // Primary buttons paint a gradient between these stops; tone badges pair fg on bg.
+  ['primary-foreground', 'primary-from'],
+  ['primary-foreground', 'primary-to'],
+  ...['gray', 'blue', 'green', 'amber', 'pink', 'violet', 'red'].map((tone) => [
+    `tone-${tone}-fg`,
+    `tone-${tone}-bg`,
+  ]),
 ];
 
 // Focus rings are non-text indicators: WCAG 1.4.11 asks for 3:1 against what they touch.

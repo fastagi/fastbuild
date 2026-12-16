@@ -49,6 +49,13 @@ const checks = [
   ['destructive-foreground', 'destructive'],
   ['primary', 'background'],
   ['brand-strong', 'background'],
+  // Primary buttons paint a gradient between these stops; tone badges pair fg on bg.
+  ['primary-foreground', 'primary-from'],
+  ['primary-foreground', 'primary-to'],
+  ...['gray', 'blue', 'green', 'amber', 'pink', 'violet', 'red'].map(tone => [
+    `tone-${tone}-fg`,
+    `tone-${tone}-bg`,
+  ]),
 ];
 
 // Text drawn at reduced opacity on a surface that also carries a translucent wash of the same

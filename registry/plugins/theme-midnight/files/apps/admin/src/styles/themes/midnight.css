@@ -1,33 +1,102 @@
-/* FastBuild theme: Midnight (theme-midnight plugin). Dark-leaning and high contrast: near-black
-   navy surfaces, bright text, visible borders, and a vivid violet accent; light mode keeps the
-   identity with midnight-navy controls. Overrides tokens.css only; every token set on :root that
-   tokens.css also sets on .dark is set again on .dark. */
+/*
+ * FastBuild theme: Midnight (theme-midnight plugin).
+ * Dark-leaning and high contrast: near-black navy surfaces, bright text, visible borders,
+ * and a vivid violet accent. Light mode keeps the identity with midnight-navy controls,
+ * a navy-to-indigo primary gradient, and deep ink text.
+ *
+ * Layering: apps/admin/src/styles/globals.css imports @fastbuild/tokens/tokens.css and
+ * @fastbuild/ui/theme.css, then this file at the admin.theme slot. Its unlayered :root and
+ * .dark values therefore replace the Soft Neutral defaults.
+ * Every color, radius, and shadow token of the shared contract is set on :root, and every
+ * mode-dependent one (colors and shadows) again on .dark, so nothing falls back to the
+ * defaults (tools/guards/check-shared-tokens.py). Edit Web and Admin presets together.
+ */
 
 :root {
+  /* Radius */
   --radius: 0.5rem;
+  --radius-panel: 16px;
+  --radius-card: 12px;
+  --radius-control: 8px;
+  --radius-pill: 999px;
+
+  /* Surfaces and text */
   --background: oklch(0.96 0.01 275);
   --foreground: oklch(0.13 0.03 275);
+  --panel: oklch(0.985 0.005 275);
   --card: oklch(0.995 0.003 275);
+  --sunken: oklch(0.975 0.008 275);
   --card-foreground: oklch(0.13 0.03 275);
   --popover: oklch(0.995 0.003 275);
   --popover-foreground: oklch(0.13 0.03 275);
-  --primary: oklch(0.22 0.06 275);
-  --primary-foreground: oklch(0.98 0.005 275);
-  --secondary: oklch(0.93 0.018 275);
-  --secondary-foreground: oklch(0.22 0.06 275);
-  --muted: oklch(0.93 0.018 275);
-  --muted-foreground: oklch(0.4 0.04 275);
-  --accent: oklch(0.93 0.03 300);
-  --accent-foreground: oklch(0.22 0.06 275);
   --border: oklch(0.84 0.025 275);
   --input: oklch(0.8 0.03 275);
-  --sidebar: oklch(0.97 0.012 275 / 92%);
-  --sidebar-foreground: oklch(0.13 0.03 275);
-  --sidebar-border: oklch(0.84 0.025 275);
+  --stroke: oklch(0.13 0.03 275 / 10%);
+  --surface: oklch(0.995 0.003 275);
+  --subtle: oklch(0.13 0.03 275 / 68%);
+  --switch-off: oklch(0.86 0.025 275);
+
+  /* Controls */
+  --primary: oklch(0.22 0.06 275);
+  --primary-foreground: oklch(0.98 0.005 275);
+  --primary-from: oklch(0.32 0.09 285);
+  --primary-to: oklch(0.22 0.06 275);
+  --primary-ring: oklch(0.13 0.03 275);
+  --secondary: oklch(0.93 0.018 275);
+  --secondary-foreground: oklch(0.22 0.06 275);
+  --muted: oklch(0.13 0.03 275 / 5%);
+  --muted-foreground: oklch(0.4 0.04 275);
+  --hover: oklch(0.13 0.03 275 / 6%);
+  --accent: oklch(0.93 0.03 300);
+  --accent-foreground: oklch(0.22 0.06 275);
+  --destructive: oklch(0.5 0.2 27);
+  --destructive-foreground: oklch(0.98 0.005 275);
+  --ring: oklch(0.55 0.25 300);
+
+  /* Brand and status */
   --brand: oklch(0.52 0.25 300);
   --brand-foreground: oklch(0.98 0.005 275);
   --brand-strong: oklch(0.42 0.22 300);
   --brand-subtle: oklch(0.95 0.03 300);
+  --success: oklch(0.641 0.133 157.7);
+  --success-strong: oklch(0.491 0.121 149.8);
+  --success-subtle: oklch(0.956 0.021 156.8);
+  --warning: oklch(0.784 0.159 73);
+  --warning-strong: oklch(0.501 0.113 64.2);
+  --warning-subtle: oklch(0.964 0.029 82.6);
+  --danger: oklch(0.56 0.194 23.4);
+  --danger-strong: oklch(0.502 0.18 25.3);
+  --danger-subtle: oklch(0.957 0.018 17.5);
+  --info: oklch(0.5 0.2 265);
+  --info-subtle: oklch(0.95 0.025 265);
+
+  /* Sidebar */
+  --sidebar: oklch(0.985 0.005 275);
+  --sidebar-foreground: oklch(0.13 0.03 275);
+  --sidebar-border: oklch(0.84 0.025 275);
+
+  /* Tones */
+  --tone-gray-bg: oklch(0.94 0.012 275);
+  --tone-gray-fg: oklch(0.4 0.04 275);
+  --tone-blue-bg: oklch(0.955 0.019 255.5);
+  --tone-blue-fg: oklch(0.501 0.165 258.7);
+  --tone-green-bg: oklch(0.956 0.021 156.8);
+  --tone-green-fg: oklch(0.491 0.121 149.8);
+  --tone-amber-bg: oklch(0.964 0.029 82.6);
+  --tone-amber-fg: oklch(0.501 0.113 64.2);
+  --tone-pink-bg: oklch(0.957 0.022 348.7);
+  --tone-pink-fg: oklch(0.506 0.186 357.2);
+  --tone-violet-bg: oklch(0.95 0.03 300);
+  --tone-violet-fg: oklch(0.42 0.22 300);
+  --tone-red-bg: oklch(0.957 0.018 17.5);
+  --tone-red-fg: oklch(0.502 0.18 25.3);
+
+  /* Shadows */
+  --shadow-card: 0 1px 1.5px oklch(0.13 0.03 275 / 6%), inset 0 -1px 0 oklch(0.13 0.03 275 / 8%);
+  --shadow-pop: 0 4px 42px oklch(0.13 0.03 275 / 8%), 0 2px 6px oklch(0.13 0.03 275 / 6%), 0 0 0 1px oklch(0.13 0.03 275 / 8%);
+  --shadow-sheet: 0 -8px 40px oklch(0.13 0.03 275 / 14%), 0 0 0 1px oklch(0.13 0.03 275 / 8%);
+
+  /* Materials */
   --material: oklch(0.995 0.003 275 / 92%);
   --material-strong: oklch(0.995 0.003 275 / 97%);
   --material-edge: oklch(1 0 0 / 80%);
@@ -35,29 +104,83 @@
 }
 
 .dark {
+  /* Surfaces and text */
   --background: oklch(0.11 0.025 275);
   --foreground: oklch(0.985 0.005 275);
+  --panel: oklch(0.14 0.03 275);
   --card: oklch(0.17 0.035 275);
+  --sunken: oklch(0.2 0.04 275);
   --card-foreground: oklch(0.985 0.005 275);
   --popover: oklch(0.17 0.035 275);
   --popover-foreground: oklch(0.985 0.005 275);
-  --primary: oklch(0.8 0.15 300);
-  --primary-foreground: oklch(0.13 0.03 275);
-  --secondary: oklch(0.22 0.04 275);
-  --secondary-foreground: oklch(0.97 0.01 275);
-  --muted: oklch(0.22 0.04 275);
-  --muted-foreground: oklch(0.8 0.025 275);
-  --accent: oklch(0.25 0.06 295);
-  --accent-foreground: oklch(0.97 0.01 275);
   --border: oklch(0.36 0.05 275);
   --input: oklch(0.4 0.055 275);
-  --sidebar: oklch(0.14 0.03 275 / 94%);
-  --sidebar-foreground: oklch(0.985 0.005 275);
-  --sidebar-border: oklch(0.36 0.05 275);
+  --stroke: oklch(1 0 0 / 10%);
+  --surface: oklch(0.17 0.035 275);
+  --subtle: oklch(1 0 0 / 64%);
+  --switch-off: oklch(0.32 0.05 275);
+
+  /* Controls */
+  --primary: oklch(0.8 0.15 300);
+  --primary-foreground: oklch(0.13 0.03 275);
+  --primary-from: oklch(0.84 0.13 300);
+  --primary-to: oklch(0.76 0.16 295);
+  --primary-ring: oklch(0.92 0.06 300);
+  --secondary: oklch(0.22 0.04 275);
+  --secondary-foreground: oklch(0.97 0.01 275);
+  --muted: oklch(1 0 0 / 6%);
+  --muted-foreground: oklch(0.8 0.025 275);
+  --hover: oklch(1 0 0 / 9%);
+  --accent: oklch(0.25 0.06 295);
+  --accent-foreground: oklch(0.97 0.01 275);
+  --destructive: oklch(0.68 0.19 22);
+  --destructive-foreground: oklch(0.13 0.03 275);
+  --ring: oklch(0.75 0.18 300);
+
+  /* Brand and status */
   --brand: oklch(0.74 0.18 300);
   --brand-foreground: oklch(0.13 0.03 275);
   --brand-strong: oklch(0.88 0.08 300);
-  --brand-subtle: oklch(0.27 0.07 295);
+  --brand-subtle: oklch(0.52 0.25 300 / 18%);
+  --success: oklch(0.641 0.133 157.7);
+  --success-strong: oklch(0.822 0.115 154.2);
+  --success-subtle: oklch(0.491 0.121 149.8 / 15%);
+  --warning: oklch(0.784 0.159 73);
+  --warning-strong: oklch(0.848 0.113 79.9);
+  --warning-subtle: oklch(0.501 0.113 64.2 / 15%);
+  --danger: oklch(0.665 0.184 21.7);
+  --danger-strong: oklch(0.792 0.12 20.1);
+  --danger-subtle: oklch(0.502 0.18 25.3 / 15%);
+  --info: oklch(0.74 0.14 265);
+  --info-subtle: oklch(0.5 0.2 265 / 18%);
+
+  /* Sidebar */
+  --sidebar: oklch(0.14 0.03 275);
+  --sidebar-foreground: oklch(0.985 0.005 275);
+  --sidebar-border: oklch(0.36 0.05 275);
+
+  /* Tones */
+  --tone-gray-bg: oklch(1 0 0 / 8%);
+  --tone-gray-fg: oklch(0.84 0.025 275);
+  --tone-blue-bg: oklch(0.501 0.165 258.7 / 15%);
+  --tone-blue-fg: oklch(0.811 0.095 258.8);
+  --tone-green-bg: oklch(0.491 0.121 149.8 / 15%);
+  --tone-green-fg: oklch(0.822 0.115 154.2);
+  --tone-amber-bg: oklch(0.501 0.113 64.2 / 15%);
+  --tone-amber-fg: oklch(0.848 0.113 79.9);
+  --tone-pink-bg: oklch(0.506 0.186 357.2 / 15%);
+  --tone-pink-fg: oklch(0.818 0.119 352.4);
+  --tone-violet-bg: oklch(0.52 0.25 300 / 18%);
+  --tone-violet-fg: oklch(0.86 0.1 300);
+  --tone-red-bg: oklch(0.502 0.18 25.3 / 15%);
+  --tone-red-fg: oklch(0.792 0.12 20.1);
+
+  /* Shadows */
+  --shadow-card: inset 0 1px 0 oklch(1 0 0 / 5%), 0 1px 2px oklch(0 0 0 / 55%);
+  --shadow-pop: 0 8px 40px oklch(0 0 0 / 65%), 0 0 0 1px oklch(0.8 0.05 275 / 12%);
+  --shadow-sheet: 0 -8px 40px oklch(0 0 0 / 72%), 0 0 0 1px oklch(0.8 0.05 275 / 12%);
+
+  /* Materials */
   --material: oklch(0.17 0.035 275 / 90%);
   --material-strong: oklch(0.19 0.035 275 / 96%);
   --material-edge: oklch(1 0 0 / 10%);
