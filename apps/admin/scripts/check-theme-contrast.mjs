@@ -56,12 +56,17 @@ function readBlocks(file) {
   return blocks;
 }
 
-// Local stylesheets imported by a stylesheet, in order (package imports are skipped).
+// Stylesheets imported by a stylesheet, in order: local files plus the shared token contract
+// (@fastbuild/tokens/tokens.css). Other package imports declare no tokens and are skipped.
+const sharedTokens = resolve(adminRoot, '../../packages/tokens/css/tokens.css');
 function localImports(file) {
   const source = stripComments(readFileSync(file, 'utf8'));
-  return [...source.matchAll(/@import\s+['"](\.[^'"]+)['"]/g)].map((match) =>
-    resolve(dirname(file), match[1]),
-  );
+  return [...source.matchAll(/@import\s+['"]([^'"]+)['"]/g)].flatMap((match) => {
+    if (match[1].startsWith('.')) {
+      return [resolve(dirname(file), match[1])];
+    }
+    return match[1] === '@fastbuild/tokens/tokens.css' ? [sharedTokens] : [];
+  });
 }
 
 // Token values for one mode after the cascade of the given stylesheets.
