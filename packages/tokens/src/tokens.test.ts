@@ -101,4 +101,14 @@ describe('@fastbuild/tokens', () => {
     assert.equal(root.get('--radius-panel'), '18px');
     assert.equal(root.get('--ease-soft'), 'cubic-bezier(0.22, 1, 0.36, 1)');
   });
+
+  it('keeps all nine sidebar names in both modes', () => {
+    const sidebar = ['', '-foreground', '-primary', '-primary-foreground', '-accent', '-accent-foreground', '-border', '-ring', '-muted'];
+    const root = names(block(':root'));
+    const dark = names(block('.dark'));
+    for (const suffix of sidebar) {
+      assert.ok(root.has(`--sidebar${suffix}`), `--sidebar${suffix} missing from :root`);
+      assert.ok(dark.has(`--sidebar${suffix}`), `--sidebar${suffix} missing from .dark`);
+    }
+  });
 });
