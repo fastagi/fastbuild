@@ -38,6 +38,18 @@ const checks = [
   ['danger-strong', 'danger-subtle'],
 ];
 
+// Focus rings are non-text indicators: WCAG 1.4.11 asks for 3:1 against what they touch.
+const minimumNonTextContrast = 3;
+const nonTextChecks = [
+  ['ring', 'background'],
+  ['ring', 'card'],
+  ['ring', 'popover'],
+  ['ring', 'sunken'],
+  ['ring', 'secondary'],
+  ['ring', 'muted'],
+  ['ring', 'accent'],
+];
+
 function stripComments(source) {
   return source.replace(/\/\*[\s\S]*?\*\//g, '');
 }
@@ -159,13 +171,17 @@ let checked = 0;
 function checkLayers(label, files) {
   for (const mode of ['light', 'dark']) {
     const tokens = cascade(files, mode);
-    for (const [foreground, background] of checks) {
+    const pairs = [
+      ...checks.map((pair) => [...pair, minimumTextContrast]),
+      ...nonTextChecks.map((pair) => [...pair, minimumNonTextContrast]),
+    ];
+    for (const [foreground, background, minimum] of pairs) {
       checked += 1;
       try {
         const ratio = contrast(foreground, background, tokens);
-        if (ratio < minimumTextContrast) {
+        if (ratio < minimum) {
           failures.push(
-            `${label} ${mode}: --${foreground} on --${background} is ${ratio.toFixed(2)}:1`,
+            `${label} ${mode}: --${foreground} on --${background} is ${ratio.toFixed(2)}:1, needs ${minimum}:1`,
           );
         }
       } catch (error) {

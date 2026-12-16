@@ -167,7 +167,7 @@ export default async function HomePage() {
       </section>
 
       {/* CTA Section - Using primary gradient like Auth */}
-      <section className="relative overflow-hidden bg-linear-to-br from-primary to-primary py-20 md:py-28">
+      <section className="relative overflow-hidden bg-linear-to-br from-primary-from to-primary-to py-20 md:py-28">
         {/* Background decorations */}
         <div className="absolute inset-0 pointer-events-none">
           <div className="absolute top-[-20%] right-[-10%] w-[40%] h-[40%] rounded-full bg-primary-foreground/10 blur-3xl" />

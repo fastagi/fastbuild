@@ -30,7 +30,7 @@ export default async function AuthLayout({ children }: PropsWithChildren) {
   return (
     <div className="flex min-h-svh bg-background">
       {/* Decorative Left Panel */}
-      <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden bg-linear-to-br from-primary to-primary">
+      <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden bg-linear-to-br from-primary-from to-primary-to">
         {/* Background Elements */}
         <div className="absolute inset-0">
           {/* Large gradient orbs */}
