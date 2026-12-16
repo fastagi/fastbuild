@@ -17,7 +17,13 @@
   },
   "peerDependencies": {
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "@ui-sdk/react": "0.1.0-beta.14",
+    "@ui-sdk/core": "0.1.0-beta.14",
+    "sonner": "*",
+    "vaul": "*",
+    "react-day-picker": "*",
+    "recharts": "*"
   },
   "exports": {
     ".": "./src/index.ts",
@@ -41,9 +47,33 @@
     "./switch": "./src/switch.tsx",
     "./table": "./src/table.tsx",
     "./tabs": "./src/tabs.tsx",
-    "./textarea": "./src/textarea.tsx"
+    "./textarea": "./src/textarea.tsx",
+    "./theme.css": "./src/styles/theme.css"
   },
   "files": [
     "src"
-  ]
+  ],
+  "scripts": {
+    "test": "node --test src/styles/theme.test.ts"
+  },
+  "peerDependenciesMeta": {
+    "@ui-sdk/react": {
+      "optional": true
+    },
+    "@ui-sdk/core": {
+      "optional": true
+    },
+    "sonner": {
+      "optional": true
+    },
+    "vaul": {
+      "optional": true
+    },
+    "react-day-picker": {
+      "optional": true
+    },
+    "recharts": {
+      "optional": true
+    }
+  }
 }
