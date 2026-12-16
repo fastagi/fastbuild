@@ -97,22 +97,22 @@ export function LoadingShowcase() {
 
       {/* Inline Loading States */}
       <div className="space-y-4">
-        <h3 className="text-sm font-medium text-text-muted uppercase tracking-wider">Inline Variations</h3>
+        <h3 className="text-sm font-medium text-muted-foreground uppercase tracking-wider">Inline Variations</h3>
         <div className="flex flex-wrap gap-6 p-6 border rounded-xl bg-card">
           <div className="space-y-2">
-            <span className="text-xs text-text-muted">Button</span>
+            <span className="text-xs text-muted-foreground">Button</span>
             <Skeleton className="h-9 w-24 rounded-lg" />
           </div>
           <div className="space-y-2">
-            <span className="text-xs text-text-muted">Input</span>
+            <span className="text-xs text-muted-foreground">Input</span>
             <Skeleton className="h-9 w-48 rounded-lg" />
           </div>
           <div className="space-y-2">
-            <span className="text-xs text-text-muted">Badge</span>
+            <span className="text-xs text-muted-foreground">Badge</span>
             <Skeleton className="h-5 w-16 rounded-full" />
           </div>
           <div className="space-y-2">
-            <span className="text-xs text-text-muted">Avatar</span>
+            <span className="text-xs text-muted-foreground">Avatar</span>
             <Skeleton className="size-8 rounded-full" />
           </div>
         </div>

@@ -46,18 +46,18 @@ export default function ConsoleError({ error, retry }: ConsoleErrorProps) {
       role="alert"
       aria-live="assertive"
     >
-      <h1 className="text-2xl font-semibold text-text-main">
+      <h1 className="text-2xl font-semibold text-foreground">
         {t('console.boundary.errorTitle')}
       </h1>
-      <p className="mt-3 text-sm leading-6 text-text-subtle">
+      <p className="mt-3 text-sm leading-6 text-muted-foreground">
         {t('console.boundary.errorDescription')}
       </p>
       {requestId ? (
-        <p className="mt-2 font-mono text-xs text-text-muted">
+        <p className="mt-2 font-mono text-xs text-muted-foreground">
           {t('console.boundary.requestId', { requestId })}
         </p>
       ) : error.digest ? (
-        <p className="mt-2 font-mono text-xs text-text-muted">
+        <p className="mt-2 font-mono text-xs text-muted-foreground">
           {t('console.boundary.errorDigest', { digest: error.digest })}
         </p>
       ) : null}

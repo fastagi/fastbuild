@@ -63,8 +63,8 @@
       "fastbuild": "0.25.0",
       "requires": {},
       "files": {
-        "apps/web/src/components/blocks/dashboard-stats/dashboard-stats.test.tsx": "66ff2f18644e46198634594ecbe1081a99926d0bb2f98a76db08ba307c6bf6f2",
-        "apps/web/src/components/blocks/dashboard-stats/index.tsx": "51bb500c029a0aaa5fab52bd2333d94aa6f40f7641fa2cacbe1edeae35de2fce"
+        "apps/web/src/components/blocks/dashboard-stats/dashboard-stats.test.tsx": "8e2685b364dc1663c19fed245a8ea17ce0d9700941c9715c460137a4bf406f67",
+        "apps/web/src/components/blocks/dashboard-stats/index.tsx": "ab6351a85d6f3097e51545efdbc062ccdd74b10d12504cc9453c34f3e20ca6c1"
       }
     },
     {
@@ -131,7 +131,7 @@
       "requires": {},
       "files": {
         "apps/web/src/components/blocks/empty-state/empty-state.test.tsx": "f771a57c1b97fd641887d89907e43e70877469129d902b344b53cd92a1b9a059",
-        "apps/web/src/components/blocks/empty-state/index.tsx": "397994bfe1ff5beaca31dfe125d2bf6dbcba31430aa4a2d63dba83a6cd6212e3"
+        "apps/web/src/components/blocks/empty-state/index.tsx": "5f9abda18d2477cbcbbdfcdd5b77981c714c5cbded1b718cd581354162ba0055"
       }
     },
     {
@@ -197,7 +197,7 @@
       "fastbuild": "0.25.0",
       "requires": {},
       "files": {
-        "apps/web/src/components/blocks/onboarding-steps/index.tsx": "b8cbbc384799d0bb84044f563a17c3de2017e6f43f3417e808fe49d3e2fa3cce",
+        "apps/web/src/components/blocks/onboarding-steps/index.tsx": "ed9d69302e03e36c2de97d4231f92ef04cb586ed54dc08cc560f1e9620c9bb2b",
         "apps/web/src/components/blocks/onboarding-steps/onboarding-steps.test.tsx": "09002e80944cb17ca97b1ee4cb23dae672ea2f4b9cb3509ebe026d28fcb86d03"
       }
     },
@@ -230,7 +230,7 @@
       "fastbuild": "0.25.0",
       "requires": {},
       "files": {
-        "apps/web/src/components/blocks/pricing-table/index.tsx": "99ee357955f28897e40a72e1878af329ab9c397dad09c4d7f94634cf4f1169bb",
+        "apps/web/src/components/blocks/pricing-table/index.tsx": "15ce142e6fcc8cba5cea8f000203b9be99db06d1b0cbbd3455021d72d7c60eff",
         "apps/web/src/components/blocks/pricing-table/pricing-table.test.tsx": "cb7d7c8b97a35122fcefa4c9fc7254f2479fdbcc595115cfa7ff786f30274f1a"
       }
     },
@@ -263,8 +263,8 @@
       "fastbuild": "0.25.0",
       "requires": {},
       "files": {
-        "apps/web/src/components/blocks/settings-page/index.tsx": "766ace710e194b93d703b4cb517487b1c4818f735507baa25f0f1f13606e4a64",
-        "apps/web/src/components/blocks/settings-page/settings-page.test.tsx": "68b0f20c5afd04a76cb184424b48b9c6d59d0674ec028dc3f2f0d57e3839a0b5"
+        "apps/web/src/components/blocks/settings-page/index.tsx": "7f99ef6eafa86cc5b24496c3009d50fce543bbb5177b8b93fc401479afc22f0c",
+        "apps/web/src/components/blocks/settings-page/settings-page.test.tsx": "275a7a8275906ba18e6e0969f3380753e58d550bf76576717bc6be2256bd234e"
       }
     },
     {
@@ -529,7 +529,7 @@
         "apps/web/src/app/api/knowledge-articles/[id]/route.ts": "654f00365d79a673a95967dc2d24981eba28712522ae6fdfc272f5f8d7e79792",
         "apps/web/src/app/api/knowledge-articles/route.ts": "78fbff48575942621a6fd5df647e2b30e6cca1c84eded345f80caf7a1c0d4688",
         "apps/web/src/app/api/knowledge-search/route.ts": "f332b7b5ab61ad7bddf506652001f8458cda1ed44d28358f0e519193f54e5f4b",
-        "apps/web/src/features/knowledge/components/knowledge-workspace.tsx": "244447610b3e29583104998d5c8debdb948fde65e6b972a6497cc8637999dfd7",
+        "apps/web/src/features/knowledge/components/knowledge-workspace.tsx": "bcac3665c6f619efe4d45bd6e89b12e71b29d7003b85eac911514c31d2caf05d",
         "apps/web/src/features/knowledge/hooks/use-knowledge.ts": "223a4ff2e4a39a53e0cc9239771b4c9bb2b287001ce09e2f86f6b2773484a196",
         "apps/web/src/features/knowledge/index.ts": "edb4a8ff50a05751a062859ad9e52a05f8710070587b542b6c2720ba712d13ef",
         "apps/web/src/features/knowledge/schemas.ts": "18f5bd27437885b1e5a3a41b5d0ac581ec2a567f9fdece55a911bc0ad2aca81e",

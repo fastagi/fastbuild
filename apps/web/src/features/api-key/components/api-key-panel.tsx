@@ -301,7 +301,7 @@ export function ApiKeyPanel() {
                   />
                 </div>
                 {formError ? (
-                  <p role="alert" className="text-sm text-error">
+                  <p role="alert" className="text-sm text-danger">
                     {formError}
                   </p>
                 ) : null}

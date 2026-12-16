@@ -51,7 +51,7 @@ export function DataDisplayShowcase() {
                       {row.status}
                     </Badge>
                   </TableCell>
-                  <TableCell className="text-text-muted">{row.date}</TableCell>
+                  <TableCell className="text-muted-foreground">{row.date}</TableCell>
                   <TableCell className="text-right font-medium">{row.value}</TableCell>
                 </TableRow>
               ))}
@@ -77,7 +77,7 @@ export function DataDisplayShowcase() {
             <CardDescription>Using the new --shadow-premium token.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <p className="text-sm text-text-subtle">
+            <p className="text-sm text-muted-foreground">
               Elevated shadows provide better visual hierarchy than standard borders alone.
             </p>
             <Separator />
@@ -92,7 +92,7 @@ export function DataDisplayShowcase() {
                 </Avatar>
               </div>
               <Separator orientation="vertical" />
-              <div className="text-text-muted text-xs">Collaborators</div>
+              <div className="text-muted-foreground text-xs">Collaborators</div>
             </div>
           </CardContent>
         </Card>

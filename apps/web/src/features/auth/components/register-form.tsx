@@ -145,7 +145,7 @@ export function RegisterForm({ legalLinks }: RegisterFormProps) {
               required
               disabled={isPending}
               root
-              className="bg-bg-canvas"
+              className="bg-background"
               value={name}
               errorText={nameError}
               onChange={event => {
@@ -165,7 +165,7 @@ export function RegisterForm({ legalLinks }: RegisterFormProps) {
               required
               disabled={isPending}
               root
-              className="bg-bg-canvas"
+              className="bg-background"
               value={email}
               errorText={emailError}
               onChange={event => {
@@ -186,7 +186,7 @@ export function RegisterForm({ legalLinks }: RegisterFormProps) {
               aria-describedby={passwordError ? undefined : 'password-hint'}
               disabled={isPending}
               root
-              className="bg-bg-canvas"
+              className="bg-background"
               value={password}
               errorText={passwordError}
               onChange={event => {

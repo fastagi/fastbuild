@@ -172,7 +172,7 @@ export function LoginForm({ demoCredentials }: LoginFormProps) {
                 required
                 disabled={verifyMfa.isPending}
                 root
-                className="bg-bg-canvas font-mono tracking-wider"
+                className="bg-background font-mono tracking-wider"
                 value={mfaCode}
                 errorText={mfaCodeError}
                 onChange={event => {
@@ -245,7 +245,7 @@ export function LoginForm({ demoCredentials }: LoginFormProps) {
               required
               disabled={isPending}
               root
-              className="bg-bg-canvas"
+              className="bg-background"
               value={email}
               errorText={emailError}
               onChange={event => {
@@ -258,7 +258,7 @@ export function LoginForm({ demoCredentials }: LoginFormProps) {
             <div className="flex items-center justify-between">
               <Label htmlFor="password">{t.auth('password')}</Label>
               {demoCredentials && (
-                <span className="text-sm text-text-muted">
+                <span className="text-sm text-muted-foreground">
                   {t.auth('demoCredentialsHint')}
                 </span>
               )}
@@ -271,7 +271,7 @@ export function LoginForm({ demoCredentials }: LoginFormProps) {
               required
               disabled={isPending}
               root
-              className="bg-bg-canvas"
+              className="bg-background"
               value={password}
               errorText={passwordError}
               onChange={event => {
@@ -289,7 +289,7 @@ export function LoginForm({ demoCredentials }: LoginFormProps) {
           <div className="mt-5 space-y-3">
             <div className="relative flex items-center justify-center">
               <span className="w-full border-t border-border" aria-hidden="true" />
-              <span className="bg-bg-canvas px-2 text-xs uppercase tracking-wider text-text-muted whitespace-nowrap">
+              <span className="bg-background px-2 text-xs uppercase tracking-wider text-muted-foreground whitespace-nowrap">
                 {t.auth('orContinueWith')}
               </span>
               <span className="w-full border-t border-border" aria-hidden="true" />
@@ -314,8 +314,8 @@ export function LoginForm({ demoCredentials }: LoginFormProps) {
         )}
 
         {demoCredentials && (
-          <div className="mt-4 rounded-lg border border-border/60 bg-bg-surface/80 p-3 text-sm text-text-subtle">
-            <p className="font-medium text-text-main">{t.auth('demoCredentials')}</p>
+          <div className="mt-4 rounded-lg border border-border/60 bg-card/80 p-3 text-sm text-muted-foreground">
+            <p className="font-medium text-foreground">{t.auth('demoCredentials')}</p>
             <p>
               {demoCredentials.email} / {demoCredentials.password}
             </p>

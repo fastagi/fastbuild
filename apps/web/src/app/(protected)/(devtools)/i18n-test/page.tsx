@@ -47,7 +47,7 @@ export default function I18nTestPage() {
           </CardHeader>
           <CardContent className="pt-6 space-y-4">
             <div className="flex items-center gap-3 p-3 rounded-lg bg-background/50 border border-border/50 group-hover:border-primary/20 transition-colors">
-              <CheckCircle2 className="w-5 h-5 text-success" />
+              <CheckCircle2 className="w-5 h-5 text-success-strong" />
               <div className="flex-1">
                 <p className="text-sm font-semibold text-muted-foreground mb-1 uppercase tracking-wider">t(&apos;title&apos;)</p>
                 <p className="text-xl font-medium">{tLevel1('title')}</p>

@@ -23,9 +23,10 @@ product-neutral. Use `accessibility-audit` for a dedicated WCAG 2.2 AA audit.
 
 ## Tokens & Component Ownership
 
-- Use semantic classes backed by `src/themes/light.css` and `src/themes/dark.css`;
-  never consume primitives from `src/themes/primitives.css` directly in components.
-- Use `text-error` for readable error copy; reserve `destructive` for destructive
+- Use semantic classes backed by `@fastbuild/tokens/tokens.css` and the shared theme in
+  `@fastbuild/ui/theme.css`; `src/themes/index.css` only holds the `web.theme` slot for
+  theme plugins. Never reference raw color values in components.
+- Use `text-danger` for readable error copy; reserve `destructive` for destructive
   action surfaces and borders. Update light and dark mappings together.
 - `src/components/ui/` owns shadcn primitives; `src/features/<feature>/components/`
   owns feature UI; `src/components/features/` owns cross-feature UI;

@@ -85,6 +85,7 @@ governance: agent-check
 	PYTHONDONTWRITEBYTECODE=1 python3 tools/guards/check-web-performance-boundary.py
 	PYTHONDONTWRITEBYTECODE=1 python3 tools/guards/check-web-security-boundary.py
 	PYTHONDONTWRITEBYTECODE=1 python3 tools/guards/check-web-ui-primitive-boundary.py
+	PYTHONDONTWRITEBYTECODE=1 python3 tools/guards/check-shared-tokens.py
 	node apps/admin/scripts/check-architecture.mjs
 	PYTHONDONTWRITEBYTECODE=1 python3 tools/guards/check-api-key-boundary.py
 	PYTHONDONTWRITEBYTECODE=1 python3 tools/guards/check-audit-boundary.py

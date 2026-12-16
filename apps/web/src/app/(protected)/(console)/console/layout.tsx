@@ -120,9 +120,9 @@ export default function ConsoleLayout({ children }: { children: React.ReactNode 
   ];
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-bg-canvas text-text-main">
+    <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
       {/* Fixed Header */}
-      <header className="flex h-16 shrink-0 items-center justify-between border-b bg-bg-surface px-4 md:px-6 shadow-sm z-30">
+      <header className="flex h-16 shrink-0 items-center justify-between border-b bg-card px-4 md:px-6 shadow-sm z-30">
         <div className="flex min-w-0 items-center gap-2 sm:gap-4">
           <ConsoleMobileNav mainItems={mainNavItems} secondaryItems={secondaryNavItems} />
           <Link href={ROUTES.SITE.HOME} className="flex items-center gap-2.5 group">
@@ -150,7 +150,7 @@ export default function ConsoleLayout({ children }: { children: React.ReactNode 
             <Suspense
               fallback={
                 <Button variant="ghost" isIcon className="h-9 w-9 rounded-full" disabled>
-                  <Bell className="h-4 w-4 text-text-muted" />
+                  <Bell className="h-4 w-4 text-muted-foreground" />
                   <span className="sr-only">{t('console.notifications')}</span>
                 </Button>
               }
@@ -175,7 +175,7 @@ export default function ConsoleLayout({ children }: { children: React.ReactNode 
               <DropdownMenuLabel className="min-w-0">
                 <span className="block truncate">{user?.name || t('nav.profile')}</span>
                 {user?.email ? (
-                  <span className="block truncate text-xs font-normal text-text-muted">
+                  <span className="block truncate text-xs font-normal text-muted-foreground">
                     {user.email}
                   </span>
                 ) : null}
@@ -186,7 +186,7 @@ export default function ConsoleLayout({ children }: { children: React.ReactNode 
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
-                className="rounded-lg cursor-pointer text-error focus:bg-destructive/10"
+                className="rounded-lg cursor-pointer text-danger focus:bg-destructive/10"
                 onSelect={event => {
                   event.preventDefault();
                   logout();
@@ -259,7 +259,7 @@ function ConsoleNavList({
             onClick={onNavigate}
             className={cn(
               'flex items-center gap-3 rounded-lg px-3 py-2 transition-all hover:text-primary pointer-coarse:min-h-11',
-              isActive ? 'bg-muted text-primary' : 'text-text-subtle hover:bg-muted/50'
+              isActive ? 'bg-muted text-primary' : 'text-muted-foreground hover:bg-muted/50'
             )}
           >
             <IconComponent aria-hidden="true" className="h-4.5 w-4.5" />
@@ -315,7 +315,7 @@ function ConsoleMobileNav({
         </div>
         <div className="flex flex-col gap-1 border-t p-2">
           {isLocaleSwitcherEnabled ? (
-            <div className="flex items-center justify-between gap-3 py-1 pl-3 text-sm text-text-subtle">
+            <div className="flex items-center justify-between gap-3 py-1 pl-3 text-sm text-muted-foreground">
               {t('common.selectLanguage')}
               <LanguageSwitcher />
             </div>
@@ -323,7 +323,7 @@ function ConsoleMobileNav({
           <Link
             href={ROUTES.SITE.HOME}
             onClick={close}
-            className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-text-subtle transition-all hover:bg-muted/50 hover:text-primary pointer-coarse:min-h-11"
+            className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-all hover:bg-muted/50 hover:text-primary pointer-coarse:min-h-11"
           >
             <ArrowUpRight aria-hidden="true" className="h-4.5 w-4.5" />
             {t('console.returnToSite')}

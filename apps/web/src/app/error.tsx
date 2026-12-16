@@ -25,10 +25,10 @@ export default function AppError({ error, reset }: AppErrorProps) {
       aria-live="assertive"
     >
       <div className="max-w-md">
-        <h1 className="text-2xl font-semibold text-text-main">
+        <h1 className="text-2xl font-semibold text-foreground">
           {t.errors('serverError')}
         </h1>
-        <p className="mt-3 text-sm leading-6 text-text-subtle">
+        <p className="mt-3 text-sm leading-6 text-muted-foreground">
           {t.common('retryLater')}
         </p>
         <button
