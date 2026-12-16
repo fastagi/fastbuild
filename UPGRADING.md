@@ -43,18 +43,38 @@ deleted; `apps/web/src/themes/index.css` keeps only the `web.theme` slot. Rename
 | `secondary-subtle` | `muted` |
 | `secondary-deeper` | `border` |
 
+The rename applies to the legacy `text-text-subtle` and `text-text-muted` utilities; the new
+`text-subtle` utility (the `--subtle` token) is valid and is not flagged.
+
 `text-success` and `text-warning` become `text-success-strong` and `text-warning-strong` so text
 meets WCAG AA. `tools/guards/check-shared-tokens.py` (in `make governance`) fails on any legacy name.
 
 ### High — Custom themes must set the new tokens
 
-A fork theme (or an older theme plugin) must set every shared token in `:root` and `.dark`, or it
-looks half-themed. The groups: surfaces `background`, `panel`, `card`, `sunken`; text `foreground`,
-`muted-foreground`, `subtle`; lines `border`, `stroke`, `hover`; `brand*`; status `success`,
-`warning`, `danger`, `info` with `-strong` and `-subtle`; tones `--tone-{gray,blue,green,amber,pink,violet,red}-bg`
-and `-fg`; gradient `--primary-from`, `--primary-to`, `--primary-ring`; `--switch-off`; radii
-`--radius`, `--radius-panel`, `--radius-card`, `--radius-control`, `--radius-pill`; shadows
-`--shadow-card`, `--shadow-pop`, `--shadow-sheet`. The guard checks this for plugin presets.
+A fork theme (or an older theme plugin) must set, in `:root` and `.dark`, every color and shadow
+token defined on `:root` in `packages/tokens/css/tokens.css`, and every radius token in `:root`.
+Font, ease, and motion tokens, and tokens whose value is a plain `var(--x)` alias such as
+`--sidebar-primary`, are optional. Otherwise the app looks half-themed. The guard
+(`check_theme_presets` in `tools/guards/check-shared-tokens.py`) enforces exactly this for plugin
+presets. The groups, for illustration:
+
+- Surfaces: `background`, `panel`, `card`, `sunken`, `surface`, `popover`, `muted`, `accent`,
+  `secondary`, `primary`, `sidebar`, `material`, `material-strong`, `material-edge`,
+  `material-shadow`.
+- Text: `foreground`, `muted-foreground`, `subtle`, `card-foreground`, `popover-foreground`,
+  `accent-foreground`, `secondary-foreground`, `primary-foreground`, `brand-foreground`,
+  `destructive-foreground`, `sidebar-foreground`.
+- Lines and focus: `border`, `stroke`, `hover`, `input`, `ring`, `sidebar-border`.
+- Brand: `brand`, `brand-strong`, `brand-subtle`.
+- Status: `success`, `success-strong`, `success-subtle`, `warning`, `warning-strong`,
+  `warning-subtle`, `danger`, `danger-strong`, `danger-subtle`, `info`, `info-subtle`,
+  `destructive`.
+- Tones: `--tone-{gray,blue,green,amber,pink,violet,red}-bg` and `-fg`.
+- Gradient and switch: `--primary-from`, `--primary-to`, `--primary-ring`, `--switch-off`.
+- Radii (`:root` only): `--radius`, `--radius-panel`, `--radius-card`, `--radius-control`,
+  `--radius-pill`.
+- Shadows: `--shadow-card`, `--shadow-pop`, `--shadow-sheet`.
+
 `theme-midnight`, `theme-enterprise`, and `theme-warm` are 0.2.0 (fastbuild 0.28.0); upgrade them.
 
 ### Medium — Admin uses `zod/mini`; Inter is self-hosted
