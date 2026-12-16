@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import {
   BRAND_IDENTIFIER,
@@ -25,10 +26,10 @@ describe('@fastbuild/tokens', () => {
   });
 
   it('uses pure zero-chroma OKLCH neutrals for light and dark surfaces', () => {
-    const neutralKeys = ['background', 'foreground', 'card', 'primary', 'secondary', 'muted'] as const;
+    const neutralKeys = ['background', 'foreground', 'card', 'panel', 'sunken', 'secondary', 'muted'] as const;
     for (const key of neutralKeys) {
-      assert.match(lightTokens[key], /^oklch\([\d.]+ 0 0\)$/);
-      assert.match(darkTokens[key], /^oklch\([\d.]+ 0 0\)$/);
+      assert.match(lightTokens[key], /^oklch\([\d.]+ 0 0( \/ [\d.]+%)?\)$/);
+      assert.match(darkTokens[key], /^oklch\([\d.]+ 0 0( \/ [\d.]+%)?\)$/);
     }
     assert.equal(designTokens.colors.light, lightTokens);
     assert.equal(designTokens.colors.dark, darkTokens);
@@ -40,5 +41,64 @@ describe('@fastbuild/tokens', () => {
     assert.deepEqual(Object.keys(rnDarkTheme.colors).sort(), tokenKeys);
     assert.equal(getRnTheme('light'), rnLightTheme);
     assert.equal(getRnTheme('dark'), rnDarkTheme);
+  });
+
+  it('pins Soft Neutral surfaces', () => {
+    assert.equal(lightTokens.background, 'oklch(0.97 0 0)');
+    assert.equal(lightTokens.panel, 'oklch(0.991 0 0)');
+    assert.equal(lightTokens.card, 'oklch(1 0 0)');
+    assert.equal(lightTokens.sunken, 'oklch(0.985 0 0)');
+    assert.equal(darkTokens.background, 'oklch(0.155 0 0)');
+    assert.equal(darkTokens.panel, 'oklch(0.183 0 0)');
+    assert.equal(darkTokens.card, 'oklch(0.214 0 0)');
+    assert.equal(darkTokens.sunken, 'oklch(0.24 0 0)');
+  });
+
+  it('pins tone pairs and mirrors them in React Native', () => {
+    assert.deepEqual(lightTokens.tones.blue, {
+      bg: 'oklch(0.955 0.019 255.5)',
+      fg: 'oklch(0.501 0.165 258.7)',
+    });
+    assert.equal(darkTokens.tones.gray.bg, 'oklch(1 0 0 / 7%)');
+    for (const name of ['gray', 'blue', 'green', 'amber', 'pink', 'violet', 'red'] as const) {
+      assert.deepEqual(Object.keys(rnLightTheme.colors.tones[name]).sort(), ['bg', 'fg']);
+      assert.deepEqual(Object.keys(rnDarkTheme.colors.tones[name]).sort(), ['bg', 'fg']);
+    }
+  });
+
+  const css = readFileSync(new URL('../css/tokens.css', import.meta.url), 'utf8');
+  const block = (selector: string): string => {
+    const start = css.indexOf(`${selector} {`);
+    assert.ok(start >= 0, `missing ${selector} block`);
+    return css.slice(start, css.indexOf('\n}', start));
+  };
+  const names = (body: string): Map<string, string> =>
+    new Map([...body.matchAll(/^\s*(--[\w-]+):\s*([^;]+);/gm)].map((m) => [m[1]!, m[2]!.trim()]));
+
+  it('defines every CSS color token in both modes', () => {
+    const root = names(block(':root'));
+    const dark = names(block('.dark'));
+    const colorValued = [...root].filter(([name, v]) => /^(oklch|#|rgb)/.test(v) || (/^var\(--/.test(v) && !/motion|ease|font/.test(name)));
+    for (const [name] of colorValued) {
+      if (name === '--theme-color') continue;
+      assert.ok(dark.has(name), `${name} is missing from .dark`);
+    }
+    for (const tone of ['gray', 'blue', 'green', 'amber', 'pink', 'violet', 'red']) {
+      assert.ok(dark.has(`--tone-${tone}-bg`) && dark.has(`--tone-${tone}-fg`), tone);
+    }
+  });
+
+  it('pins the CJK-safe font stack', () => {
+    const font = names(block(':root')).get('--font-sans') ?? '';
+    assert.ok(font.startsWith('"Inter Variable", Inter,'), font);
+    assert.ok(font.includes('"PingFang SC"') && font.includes('"Microsoft YaHei"'), font);
+  });
+
+  it('keeps theme tokens plain unlayered CSS', () => {
+    const code = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.ok(!code.includes('@layer') && !code.includes('@theme'));
+    const root = names(block(':root'));
+    assert.equal(root.get('--radius-panel'), '18px');
+    assert.equal(root.get('--ease-soft'), 'cubic-bezier(0.22, 1, 0.36, 1)');
   });
 });
