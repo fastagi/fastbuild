@@ -26,6 +26,17 @@ export default tseslint.config(
     rules: {
       ...jsxA11y.flatConfigs.recommended.rules,
       ...reactHooks.configs.flat.recommended.rules,
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'zod',
+              message: "Import from 'zod/mini' to stay within the bundle budget.",
+            },
+          ],
+        },
+      ],
       'react-refresh/only-export-components': [
         'warn',
         {

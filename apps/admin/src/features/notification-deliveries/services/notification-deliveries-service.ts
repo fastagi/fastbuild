@@ -1,4 +1,4 @@
-import type { z } from 'zod';
+import type { z } from 'zod/mini';
 import { assertContract, type Accepts, type ContractResponse } from '@/http/contract';
 import { http } from '@/http/client';
 import {
@@ -40,4 +40,9 @@ export const notificationDeliveriesService = {
 };
 
 // Fails type-check when packages/contracts/openapi.yaml allows a body these schemas would reject.
-assertContract<Accepts<z.input<typeof notificationDeliveryPageSchema>, ContractResponse<'listOperatorNotificationDeliveries', 200>>>();
+assertContract<
+  Accepts<
+    z.input<typeof notificationDeliveryPageSchema>,
+    ContractResponse<'listOperatorNotificationDeliveries', 200>
+  >
+>();
