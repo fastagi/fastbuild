@@ -40,7 +40,7 @@ src/components/blocks/   registry blocks installed with plugin:add; copy arrives
 src/http/                transport, envelopes, and error parsing
 src/providers/           application provider composition
 src/i18n/                locale routing and messages
-src/themes/              global tokens and theme styles
+src/themes/              web.theme slot only; tokens come from @fastbuild/tokens + @fastbuild/ui/theme.css
 src/test/                shared test setup and contract tests
 ```
 
@@ -114,7 +114,7 @@ status, error, session, or pagination behavior changes.
 
 - Use shadcn primitives and existing variants before creating a new control. Their behavior
   layer is `@ui-sdk/react`; do not add `@radix-ui/*` packages.
-- Use theme tokens from `src/themes/`; do not hardcode parallel design systems.
+- Use the shared tokens (`@fastbuild/tokens/tokens.css`) through `@fastbuild/ui/theme.css`; do not hardcode parallel design systems. The legacy names (`text-main`, `bg-surface`, `surface-*`, `brand-panel*`, `error`, `highlight`, ...) are gone; `tools/guards/check-shared-tokens.py` rejects them. Use `text-success-strong` / `text-warning-strong` for status text.
 - Keep controls keyboard accessible, visibly focused, responsive, and stable
   during loading/error/empty states.
 - Keep cards for actual repeated or framed units, not every page section.

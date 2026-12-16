@@ -11,7 +11,56 @@ has an impact level:
 Newest changes come first. Merge the upstream branch, run `make check`, then work through the
 entries in order.
 
-## Unreleased — Desktop client choice
+## Unreleased — Desktop client choice and shared token contract
+
+### High — Web legacy design tokens are renamed
+
+Web, Admin, Desktop, and Desktop (Wails) now share `@fastbuild/tokens/tokens.css` (Soft Neutral
+contract) and `@fastbuild/ui/theme.css` (the single Tailwind `@theme inline` mapping). Web's
+`themes/primitives.css`, `light.css`, and `dark.css` and Admin's `src/styles/tokens.css` are
+deleted; `apps/web/src/themes/index.css` keeps only the `web.theme` slot. Rename utilities (and
+`var(--name)`) in fork code; the prefix (`bg-`, `text-`, `border-`, `ring-`, ...) stays:
+
+| Old | New |
+|---|---|
+| `bg-canvas`, `surface-1` | `background` |
+| `bg-surface`, `surface-2` | `card` |
+| `bg-subtle`, `surface-3` | `sunken` |
+| `text-main` | `foreground` |
+| `text-subtle`, `text-muted` | `muted-foreground` |
+| `text-on-brand` | `primary-foreground` |
+| `border-main` | `border` |
+| `border-subtle` | `stroke` |
+| `border-strong` | `input` |
+| `brand-panel`, `brand-panel-deep` | `primary` |
+| `brand-panel-foreground` | `primary-foreground` |
+| `brand-panel-action` | `secondary` |
+| `brand-panel-action-foreground` | `secondary-foreground` |
+| `error`, `error-subtle` | `danger`, `danger-subtle` |
+| `highlight`, `highlight-subtle` | `brand`, `brand-subtle` |
+| `primary-subtle` | `brand-subtle` |
+| `primary-strong`, `primary-deeper` | `brand-strong` |
+| `secondary-subtle` | `muted` |
+| `secondary-deeper` | `border` |
+
+`text-success` and `text-warning` become `text-success-strong` and `text-warning-strong` so text
+meets WCAG AA. `tools/guards/check-shared-tokens.py` (in `make governance`) fails on any legacy name.
+
+### High — Custom themes must set the new tokens
+
+A fork theme (or an older theme plugin) must set every shared token in `:root` and `.dark`, or it
+looks half-themed. The groups: surfaces `background`, `panel`, `card`, `sunken`; text `foreground`,
+`muted-foreground`, `subtle`; lines `border`, `stroke`, `hover`; `brand*`; status `success`,
+`warning`, `danger`, `info` with `-strong` and `-subtle`; tones `--tone-{gray,blue,green,amber,pink,violet,red}-bg`
+and `-fg`; gradient `--primary-from`, `--primary-to`, `--primary-ring`; `--switch-off`; radii
+`--radius`, `--radius-panel`, `--radius-card`, `--radius-control`, `--radius-pill`; shadows
+`--shadow-card`, `--shadow-pop`, `--shadow-sheet`. The guard checks this for plugin presets.
+`theme-midnight`, `theme-enterprise`, and `theme-warm` are 0.2.0 (fastbuild 0.28.0); upgrade them.
+
+### Medium — Admin uses `zod/mini`; Inter is self-hosted
+
+Admin imports `zod/mini` instead of classic `zod` (a lint rule enforces it). Web and Admin add
+`@fontsource-variable/inter` and import it in their entry; Desktop keeps the system font stack.
 
 ### Low — Projects choose a desktop client
 

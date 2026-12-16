@@ -1,6 +1,6 @@
 # Shared UI Package and Soft Neutral Restyle
 
-Status: Proposed (2026-12-16). Answers section 1 of
+Status: Proposed (2026-12-16); phase 0 (token contract, shared theme, budget recovery) implemented. Answers section 1 of
 [frontend-shared-code-decisions.md](frontend-shared-code-decisions.md) with "yes", and adds the
 visual redesign that motivated it. Visual reference: the FastBuild UI redesign preview canvas (claude.ai artifact 6dkq6R3719KCFdPZwyPGRY)
 (components, Web pages, Admin pages, light and dark).
