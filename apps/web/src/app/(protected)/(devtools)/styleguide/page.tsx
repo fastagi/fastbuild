@@ -17,7 +17,7 @@ export default function StyleguidePage() {
           <h1 className="text-5xl font-extrabold tracking-tight bg-clip-text text-transparent bg-linear-to-r from-primary to-purple-600">
             UI Styleguide
           </h1>
-          <p className="text-xl text-text-subtle max-w-2xl font-medium">
+          <p className="text-xl text-muted-foreground max-w-2xl font-medium">
             A premium component library powered by Tailwind v4, Spring animations, and an advanced elevation system.
           </p>
         </div>
@@ -35,9 +35,9 @@ export default function StyleguidePage() {
       <OverlayShowcase />
 
       {/* Footer Info */}
-      <footer className="pt-20 border-t flex flex-col md:flex-row justify-between gap-8 text-text-muted">
+      <footer className="pt-20 border-t flex flex-col md:flex-row justify-between gap-8 text-muted-foreground">
         <div className="space-y-2">
-          <p className="font-semibold text-text-main">Design Tokens</p>
+          <p className="font-semibold text-foreground">Design Tokens</p>
           <ul className="text-sm space-y-1">
             <li>Easing: <code className="bg-muted px-1 rounded text-xs">--ease-spring</code></li>
             <li>Shadows: <code className="bg-muted px-1 rounded text-xs">--shadow-premium</code></li>

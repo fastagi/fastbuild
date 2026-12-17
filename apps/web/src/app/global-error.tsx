@@ -21,7 +21,7 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
       <head>
         <title>FastBuild | Application error</title>
       </head>
-      <body className="min-h-screen bg-bg-canvas text-text-main antialiased">
+      <body className="min-h-screen bg-background text-foreground antialiased">
         <main
           className="flex min-h-screen items-center justify-center px-6 py-16 text-center"
           role="alert"
@@ -29,7 +29,7 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
         >
           <div className="max-w-md">
             <h1 className="text-2xl font-semibold">Application error</h1>
-            <p className="mt-3 text-sm leading-6 text-text-subtle">
+            <p className="mt-3 text-sm leading-6 text-muted-foreground">
               The application could not be loaded. Retry the request.
             </p>
             <button

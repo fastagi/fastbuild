@@ -37,7 +37,7 @@ export function FeedbackShowcase() {
               </AlertDescription>
             </Alert>
             <div className="pt-4 border-t space-y-4">
-              <h4 className="text-xs font-semibold text-text-muted uppercase tracking-wider">Semantic Notifications (Sonner)</h4>
+              <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Semantic Notifications (Sonner)</h4>
               <div className="grid grid-cols-2 gap-3">
                 <Button 
                   variant="outline" 
@@ -47,7 +47,7 @@ export function FeedbackShowcase() {
                     description: "Your files have been successfully optimized.",
                   })}
                 >
-                  <BellIcon className="mr-2 size-3 text-success" />
+                  <BellIcon className="mr-2 size-3 text-success-strong" />
                   Success Toast
                 </Button>
                 <Button 
@@ -58,7 +58,7 @@ export function FeedbackShowcase() {
                     description: "Server responded with a 500 error.",
                   })}
                 >
-                  <BellIcon className="mr-2 size-3 text-error" />
+                  <BellIcon className="mr-2 size-3 text-danger" />
                   Error Toast
                 </Button>
                 <Button 
@@ -69,7 +69,7 @@ export function FeedbackShowcase() {
                     description: "You have less than 1GB remaining.",
                   })}
                 >
-                  <BellIcon className="mr-2 size-3 text-warning" />
+                  <BellIcon className="mr-2 size-3 text-warning-strong" />
                   Warning Toast
                 </Button>
                 <Button 

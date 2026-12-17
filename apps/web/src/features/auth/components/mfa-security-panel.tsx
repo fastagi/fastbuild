@@ -152,21 +152,21 @@ export function MfaSecurityPanel() {
 
         <CardContent className="space-y-5">
           {status.enabled ? (
-            <dl className="grid gap-3 rounded-lg border border-border bg-bg-surface/60 p-4 text-sm sm:grid-cols-3">
+            <dl className="grid gap-3 rounded-lg border border-border bg-card/60 p-4 text-sm sm:grid-cols-3">
               <div>
-                <dt className="text-text-muted">{t('methodLabel')}</dt>
-                <dd className="mt-1 font-medium text-text-main">{t('methodTotp')}</dd>
+                <dt className="text-muted-foreground">{t('methodLabel')}</dt>
+                <dd className="mt-1 font-medium text-foreground">{t('methodTotp')}</dd>
               </div>
               <div>
-                <dt className="text-text-muted">{t('remainingCodesLabel')}</dt>
-                <dd className="mt-1 font-medium text-text-main">
+                <dt className="text-muted-foreground">{t('remainingCodesLabel')}</dt>
+                <dd className="mt-1 font-medium text-foreground">
                   {status.remaining_recovery_codes}
                 </dd>
               </div>
               {status.enrolled_at ? (
                 <div>
-                  <dt className="text-text-muted">{t('enrolledAtLabel')}</dt>
-                  <dd className="mt-1 font-medium text-text-main">
+                  <dt className="text-muted-foreground">{t('enrolledAtLabel')}</dt>
+                  <dd className="mt-1 font-medium text-foreground">
                     {dateFormatter.format(new Date(status.enrolled_at))}
                   </dd>
                 </div>
@@ -175,10 +175,10 @@ export function MfaSecurityPanel() {
           ) : null}
 
           {recoveryCodes && (
-            <div className="space-y-4 rounded-lg border border-border bg-bg-surface p-4">
+            <div className="space-y-4 rounded-lg border border-border bg-card p-4">
               <div className="space-y-1">
-                <h3 className="text-base font-semibold text-text-main">{t('recoveryTitle')}</h3>
-                <p className="text-sm text-text-muted">{t('recoveryDescription')}</p>
+                <h3 className="text-base font-semibold text-foreground">{t('recoveryTitle')}</h3>
+                <p className="text-sm text-muted-foreground">{t('recoveryDescription')}</p>
               </div>
 
               <Alert>
@@ -188,7 +188,7 @@ export function MfaSecurityPanel() {
               </Alert>
 
               <div
-                className="grid grid-cols-2 gap-2 rounded-md border border-border bg-bg-canvas p-3 font-mono text-sm"
+                className="grid grid-cols-2 gap-2 rounded-md border border-border bg-background p-3 font-mono text-sm"
                 data-testid="mfa-recovery-codes"
               >
                 {recoveryCodes.map(code => (
@@ -228,8 +228,8 @@ export function MfaSecurityPanel() {
           )}
 
           {!status.enabled && enrollment && (
-            <div className="space-y-4 rounded-lg border border-border bg-bg-surface/60 p-4">
-              <p className="text-sm text-text-muted">{t('setupInstructions')}</p>
+            <div className="space-y-4 rounded-lg border border-border bg-card/60 p-4">
+              <p className="text-sm text-muted-foreground">{t('setupInstructions')}</p>
 
               <div className="space-y-2">
                 <Label htmlFor="mfa-otpauth-uri">{t('otpauthUriLabel')}</Label>
@@ -315,12 +315,12 @@ export function MfaSecurityPanel() {
           {status.enabled && (
             <form
               onSubmit={handleDisable}
-              className="space-y-4 rounded-lg border border-border bg-bg-surface/60 p-4"
+              className="space-y-4 rounded-lg border border-border bg-card/60 p-4"
               noValidate
             >
               <div className="space-y-1">
-                <h3 className="text-sm font-semibold text-text-main">{t('disableTitle')}</h3>
-                <p className="text-sm text-text-muted">{t('disableDescription')}</p>
+                <h3 className="text-sm font-semibold text-foreground">{t('disableTitle')}</h3>
+                <p className="text-sm text-muted-foreground">{t('disableDescription')}</p>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="mfa-disable-code">{t('disableCodeLabel')}</Label>

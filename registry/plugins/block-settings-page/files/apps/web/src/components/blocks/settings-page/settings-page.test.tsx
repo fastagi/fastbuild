@@ -25,7 +25,7 @@ describe('SettingsPage block', () => {
     expect(within(profile).getByText('How others see you')).toBeInTheDocument();
     expect(within(profile).getByRole('button', { name: 'Save profile' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Delete account' })).toHaveClass(
-      'text-error'
+      'text-danger'
     );
   });
 

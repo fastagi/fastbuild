@@ -10,9 +10,11 @@ import (
 )
 
 type fakeAuthenticationSessionMaintainer struct {
-	batch int
-	count int64
-	err   error
+	batch      int
+	count      int64
+	stateBatch int
+	stateCount int64
+	err        error
 }
 
 func (f *fakeAuthenticationSessionMaintainer) PruneAuthenticationSessions(
@@ -21,6 +23,14 @@ func (f *fakeAuthenticationSessionMaintainer) PruneAuthenticationSessions(
 ) (int64, error) {
 	f.batch = batch
 	return f.count, f.err
+}
+
+func (f *fakeAuthenticationSessionMaintainer) PruneExpiredSignInState(
+	_ context.Context,
+	batch int,
+) (int64, error) {
+	f.stateBatch = batch
+	return f.stateCount, f.err
 }
 
 func TestParseAuthenticationSessionPruneArgs(t *testing.T) {
@@ -39,19 +49,21 @@ func TestParseAuthenticationSessionPruneArgs(t *testing.T) {
 }
 
 func TestRunAuthenticationSessionPrune(t *testing.T) {
-	maintainer := &fakeAuthenticationSessionMaintainer{count: 7}
-	count, err := runAuthenticationSessionPrune(context.Background(), maintainer, 250)
+	maintainer := &fakeAuthenticationSessionMaintainer{count: 7, stateCount: 2}
+	sessions, signInState, err := runAuthenticationSessionPrune(context.Background(), maintainer, 250)
 	require.NoError(t, err)
-	assert.Equal(t, int64(7), count)
+	assert.Equal(t, int64(7), sessions)
+	assert.Equal(t, int64(2), signInState)
 	assert.Equal(t, 250, maintainer.batch)
+	assert.Equal(t, 250, maintainer.stateBatch)
 
 	want := errors.New("database unavailable")
-	_, err = runAuthenticationSessionPrune(
+	_, _, err = runAuthenticationSessionPrune(
 		context.Background(),
 		&fakeAuthenticationSessionMaintainer{err: want},
 		10,
 	)
 	assert.ErrorIs(t, err, want)
-	_, err = runAuthenticationSessionPrune(context.Background(), nil, 10)
+	_, _, err = runAuthenticationSessionPrune(context.Background(), nil, 10)
 	assert.ErrorIs(t, err, errAuthenticationSessionMaintainerUnavailable)
 }

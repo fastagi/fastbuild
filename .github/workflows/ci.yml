@@ -57,8 +57,8 @@ jobs:
           }
           flag api '^(api/|Makefile)'
           flag contracts '^(packages/contracts/|api/)'
-          flag web '^(apps/web/|packages/contracts/|packages/contract-types/)'
-          flag admin '^(apps/admin/|packages/contracts/|packages/contract-types/)'
+          flag web '^(apps/web/|packages/(contracts|contract-types|tokens|ui)/)'
+          flag admin '^(apps/admin/|packages/(contracts|contract-types|tokens|ui)/)'
           [ ! -d apps/desktop ] || flag desktop '^(apps/desktop/|packages/)'
           [ ! -d apps/desktop-wails ] || flag desktop_wails '^(apps/desktop-wails/|packages/(ui|tokens|core)/)'
           flag mobile '^(apps/mobile/|packages/)'

@@ -1,6 +1,6 @@
 {
   "name": "knowledge-base",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "summary": "Organization knowledge articles with full-text and substring search.",
   "description": "Adds a knowledge starter: organization owners and admins write Markdown articles, every member reads and searches them. Search ranks full-text matches and also finds substrings, so it works for languages written without spaces, such as Chinese. The Web console gets a Knowledge page to list, search, read, and edit articles. Writes use optimistic concurrency (If-Match) and record audit changes without article text.",
   "keywords": [
@@ -23,7 +23,7 @@
     "members must search shared documents, including Chinese text",
     "a later AI feature needs a store of organization documents to answer from"
   ],
-  "fastbuild": "0.25.0",
+  "fastbuild": "0.28.0",
   "requires": {
     "starters": [
       "organization"

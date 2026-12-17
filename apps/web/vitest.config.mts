@@ -6,6 +6,8 @@ export default defineConfig({
     plugins: [react()],
     test: {
         environment: 'happy-dom',
+        // Node.js 25+ defines a global localStorage that is undefined without --localstorage-file and shadows the DOM environment's; the flag also exists on Node.js 22 and 24.
+        execArgv: ['--no-experimental-webstorage'],
         globals: true,
         setupFiles: './src/test/setup.ts',
         alias: {

@@ -244,7 +244,7 @@ function WidgetList({
         ))}
       </ul>
       {widgets.error ? (
-        <p role="alert" className="text-sm text-error">
+        <p role="alert" className="text-sm text-danger">
           {t(resolveWidgetErrorKey(widgets.error))}
         </p>
       ) : null}

@@ -106,7 +106,7 @@ const messages = {
   mfaTitle: 'Two-factor verification',
   mfaDescription: 'Enter the 6-digit code from your authenticator app or a one-time recovery code.',
   mfaCodeLabel: 'Verification or recovery code',
-  mfaCodePlaceholder: '000000 or XXXX-XXXX',
+  mfaCodePlaceholder: '000000 or XXXXX-XXXXX',
   mfaCodeRequired: 'Verification code is required',
   mfaVerifySubmit: 'Verify & Sign In',
   mfaInvalidCode: 'The verification or recovery code is invalid.',

@@ -134,7 +134,7 @@ export function PricingTable({
                       >
                         {feature.included ? (
                           <Check
-                            className="mt-0.5 size-4 shrink-0 text-success"
+                            className="mt-0.5 size-4 shrink-0 text-success-strong"
                             aria-hidden="true"
                           />
                         ) : (

@@ -12,6 +12,40 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   credential store, a tray, and a loopback server, built on the shared UI packages.
   `make init-project DESKTOP=electron|wails|none` selects the client a project keeps.
 
+### Changed
+
+- **`make dev` starts on a busy machine.** An unset port falls forward from its default to the next
+  free one and the chosen URLs are printed; a port set through `FASTBUILD_*_PORT` must still be
+  free. A database container that is already running keeps its port.
+- `make dev` runs `fastbuild work` next to the API with `SCHEDULER_ENABLED=true`, so queue jobs,
+  durable workflow runs, schedules, and webhook and notification deliveries are processed locally.
+  It also sets a local-only `AUTH_MFA_ENCRYPTION_KEY`, so TOTP enrollment works out of the box.
+
+### Fixed
+
+- **Expired sign-in state is pruned.** `auth-session:prune`, the command and the hourly schedule,
+  also deletes expired `mfa_challenges` and `sso_oidc_states` rows, up to one batch of each. They
+  are single-use and cannot be redeemed once expired. `AuthenticationSessionMaintainer` gains
+  `PruneExpiredSignInState`; a downstream implementation of that interface must add it.
+- The recovery-code placeholder in Web, the Admin Console, and the desktop client shows the issued
+  format, `XXXXX-XXXXX`, instead of `XXXX-XXXX`.
+- `fastbuild doctor` no longer prints "Database initialization skipped (DB_ENABLED=false)" while
+  the database is enabled; the line came from the offline copy assembled for validation.
+- Admin Console, Web, and desktop unit tests pass on Node.js 25 and later. Those versions define a
+  global `localStorage` that is `undefined` without `--localstorage-file` and hid the test DOM's
+  storage; Vitest now starts workers with `--no-experimental-webstorage`. `make dev` says when Node.js
+  is outside the supported 22 and 24 LTS lines.
+- `make dev` no longer fails with `corepack: command not found` on Node.js 25 and later, which ship
+  without Corepack; it uses the `pnpm` on `PATH`.
+
+### Security
+
+- **Go 1.26.12 and `golang.org/x/net` 0.64.0.** `api/go.mod`, `apps/desktop-wails/go.mod`, the API
+  builder image, and its pinned digest move from 1.26.11 (GO-2026-7037, GO-2026-7039, GO-2026-7049,
+  GO-2026-7051, GO-2026-7052). `golang.org/x/net` moves from 0.62.0 (GO-2026-7052).
+- **vite and semver.** Admin resolves vite 8.3.7 and Web vite 7.3.8 (GHSA-p4f5-76q4-ffq7). Both
+  apps override `semver` to 6.3.2 and 7.8.6 (GHSA-rfgr-cjwv-66j6).
+
 ## v0.27.2 — 2026-12-07
 
 The v0.27.0 and v0.27.1 tags exist, but neither release was published: the release workflow

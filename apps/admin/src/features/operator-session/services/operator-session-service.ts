@@ -1,5 +1,11 @@
-import { z } from 'zod';
-import { assertContract, type Accepts, type ContractData, type ContractRequest, type Sends } from '@/http/contract';
+import * as z from 'zod/mini';
+import {
+  assertContract,
+  type Accepts,
+  type ContractData,
+  type ContractRequest,
+  type Sends,
+} from '@/http/contract';
 import { http } from '@/http/client';
 import {
   mfaStatusSchema,
@@ -40,18 +46,30 @@ export const operatorSessionService = {
     });
   },
   verifyMfaTotp(code: string): Promise<MfaTotpVerify> {
-    return http.post('/v1/auth/mfa/totp/verify', { code }, {
-      schema: mfaTotpVerifySchema,
-    });
+    return http.post(
+      '/v1/auth/mfa/totp/verify',
+      { code },
+      {
+        schema: mfaTotpVerifySchema,
+      },
+    );
   },
   disableMfaTotp(code: string): Promise<MfaTotpDisable> {
-    return http.post('/v1/auth/mfa/totp/disable', { code }, {
-      schema: mfaTotpDisableSchema,
-    });
+    return http.post(
+      '/v1/auth/mfa/totp/disable',
+      { code },
+      {
+        schema: mfaTotpDisableSchema,
+      },
+    );
   },
 };
 
 // Fails type-check when packages/contracts/openapi.yaml and these schemas disagree.
-assertContract<Accepts<z.input<typeof operatorSessionSchema>, ContractData<'getOperatorSession', 200>>>();
-assertContract<Accepts<z.input<typeof operatorSessionSchema>, ContractData<'signInOperator', 200>>>();
+assertContract<
+  Accepts<z.input<typeof operatorSessionSchema>, ContractData<'getOperatorSession', 200>>
+>();
+assertContract<
+  Accepts<z.input<typeof operatorSessionSchema>, ContractData<'signInOperator', 200>>
+>();
 assertContract<Sends<SignInInput, ContractRequest<'signInOperator'>>>();

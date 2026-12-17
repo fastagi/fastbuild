@@ -1,7 +1,9 @@
 // Web theme contrast guard.
 //
 // Resolves the design tokens the way the browser cascades them: every stylesheet imported by
-// src/themes/index.css, in order, where :root applies in both modes and .dark only in dark mode.
+// src/app/globals.css (including the shared @fastbuild/tokens/tokens.css contract and, through
+// src/themes/index.css, any theme preset), in order, where :root applies in both modes and .dark
+// only in dark mode. Translucent tokens are composited over their surface before measuring.
 // Readable text/surface pairs must meet WCAG AA 4.5:1 and focus rings 3:1 in light and dark mode.
 // When the repository registry is present, every registry theme's Web preset is also layered on the
 // core tokens and checked, so a theme plugin cannot ship unreadable pairs or leak light values into
@@ -13,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { converter, parse, wcagContrast } from 'culori';
 
 const webRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const globalsFile = join(webRoot, 'src/app/globals.css');
 const themeRoot = join(webRoot, 'src/themes');
 const presetRoot = join(themeRoot, 'presets');
 const sourceRoot = join(webRoot, 'src');
@@ -26,43 +29,42 @@ const checks = [
   ['primary-foreground', 'primary'],
   ['secondary-foreground', 'secondary'],
   ['accent-foreground', 'accent'],
-  ['text-main', 'bg-canvas'],
-  ['text-main', 'bg-surface'],
-  ['text-subtle', 'bg-canvas'],
-  ['text-subtle', 'bg-surface'],
-  ['text-muted', 'bg-canvas'],
-  ['text-muted', 'bg-surface'],
-  ['text-muted', 'bg-subtle'],
+  ['foreground', 'card'],
+  ['muted-foreground', 'background'],
+  ['muted-foreground', 'card'],
+  ['muted-foreground', 'sunken'],
   ['muted-foreground', 'muted'],
-  ['error', 'bg-canvas'],
-  ['error', 'bg-surface'],
-  ['error', 'bg-subtle'],
-  ['success', 'bg-canvas'],
-  ['success', 'bg-surface'],
-  ['success', 'bg-subtle'],
-  ['warning', 'bg-canvas'],
-  ['warning', 'bg-surface'],
-  ['warning', 'bg-subtle'],
-  ['info', 'bg-canvas'],
-  ['info', 'bg-surface'],
-  ['info', 'bg-subtle'],
+  ['danger', 'background'],
+  ['danger', 'card'],
+  ['danger', 'sunken'],
+  ['success-strong', 'background'],
+  ['success-strong', 'card'],
+  ['success-strong', 'sunken'],
+  ['warning-strong', 'background'],
+  ['warning-strong', 'card'],
+  ['warning-strong', 'sunken'],
+  ['info', 'background'],
+  ['info', 'card'],
+  ['info', 'sunken'],
   ['destructive-foreground', 'destructive'],
-  ['primary', 'bg-canvas'],
-  ['primary-deeper', 'bg-canvas'],
-  ['brand-panel-foreground', 'brand-panel'],
-  ['brand-panel-foreground', 'brand-panel-deep'],
-  ['brand-panel-action-foreground', 'brand-panel-action'],
+  ['primary', 'background'],
+  ['brand-strong', 'background'],
+  // Primary buttons paint a gradient between these stops; tone badges pair fg on bg.
+  ['primary-foreground', 'primary-from'],
+  ['primary-foreground', 'primary-to'],
+  ...['gray', 'blue', 'green', 'amber', 'pink', 'violet', 'red'].map(tone => [
+    `tone-${tone}-fg`,
+    `tone-${tone}-bg`,
+  ]),
 ];
 
 // Text drawn at reduced opacity on a surface that also carries a translucent wash of the same
 // foreground, as the brand panels do. The blended result must still meet the text minimum.
 const blendedChecks = [
   // Panel copy over the blurred glow orb.
-  { foreground: 'brand-panel-foreground', textAlpha: 0.85, washAlpha: 0.1, background: 'brand-panel' },
-  { foreground: 'brand-panel-foreground', textAlpha: 0.85, washAlpha: 0.1, background: 'brand-panel-deep' },
+  { foreground: 'primary-foreground', textAlpha: 0.85, washAlpha: 0.1, background: 'primary' },
   // Auth feature tile over the glow orb.
-  { foreground: 'brand-panel-foreground', textAlpha: 1, washAlpha: 0.2, background: 'brand-panel' },
-  { foreground: 'brand-panel-foreground', textAlpha: 1, washAlpha: 0.2, background: 'brand-panel-deep' },
+  { foreground: 'primary-foreground', textAlpha: 1, washAlpha: 0.2, background: 'primary' },
 ];
 
 // Focus indicators and panel controls are non-text: WCAG 1.4.11 asks for 3:1 against what they touch.
@@ -71,14 +73,11 @@ const nonTextChecks = [
   ['ring', 'background'],
   ['ring', 'card'],
   ['ring', 'popover'],
-  ['ring', 'bg-canvas'],
-  ['ring', 'bg-surface'],
-  ['ring', 'bg-subtle'],
+  ['ring', 'sunken'],
   ['ring', 'secondary'],
   ['ring', 'muted'],
   ['ring', 'accent'],
-  ['brand-panel-action', 'brand-panel'],
-  ['brand-panel-action', 'brand-panel-deep'],
+  ['secondary', 'primary'],
 ];
 
 // Fill states must be distinguishable from the surface they sit on. A menu highlight or a skeleton
@@ -110,12 +109,21 @@ function readBlocks(file) {
   return blocks;
 }
 
-// Local stylesheets imported by a stylesheet, in order.
-function localImports(file) {
+// Stylesheets a stylesheet pulls in, in cascade order (imports precede the importer's own rules):
+// local files, followed recursively, plus the shared token contract (@fastbuild/tokens/tokens.css).
+// Other package imports declare no tokens and are skipped.
+const sharedTokens = resolve(webRoot, '../../packages/tokens/css/tokens.css');
+function importChain(file) {
   const source = stripComments(readFileSync(file, 'utf8'));
-  return [...source.matchAll(/@import\s+['"](\.[^'"]+)['"]/g)].map(match =>
-    resolve(dirname(file), match[1])
-  );
+  const chain = [];
+  for (const match of source.matchAll(/@import\s+['"]([^'"]+)['"]/g)) {
+    if (match[1].startsWith('.')) {
+      chain.push(...importChain(resolve(dirname(file), match[1])));
+    } else if (match[1] === '@fastbuild/tokens/tokens.css') {
+      chain.push(sharedTokens);
+    }
+  }
+  return [...chain, file];
 }
 
 // Token values for one mode after the cascade of the given stylesheets.
@@ -133,7 +141,7 @@ function cascade(files, mode) {
   return tokens;
 }
 
-function resolveColor(token, tokens, seen = new Set()) {
+function parseToken(token, tokens, seen = new Set()) {
   if (seen.has(token)) {
     throw new Error(`Circular color token: --${token}`);
   }
@@ -145,15 +153,12 @@ function resolveColor(token, tokens, seen = new Set()) {
 
   const reference = /^var\(--([a-z0-9-]+)\)$/i.exec(value)?.[1];
   if (reference) {
-    return resolveColor(reference, tokens, new Set([...seen, token]));
+    return parseToken(reference, tokens, new Set([...seen, token]));
   }
 
   const color = parse(value);
   if (!color) {
     throw new Error(`Unsupported color value for --${token}: ${value}`);
-  }
-  if (color.alpha !== undefined && color.alpha < 1) {
-    throw new Error(`--${token} is translucent (${value}); readable pairs need opaque colors`);
   }
 
   return color;
@@ -170,6 +175,20 @@ function blend(color, alpha, base) {
   const bottom = toRgb(base);
   const channel = name => top[name] * alpha + bottom[name] * (1 - alpha);
   return { mode: 'rgb', r: channel('r'), g: channel('g'), b: channel('b') };
+}
+
+// Opaque color of a token: a translucent token is composited over the backdrop.
+function resolveColor(token, tokens, backdrop) {
+  const color = parseToken(token, tokens);
+  return color.alpha !== undefined && color.alpha < 1 ? blend(color, color.alpha, backdrop) : color;
+}
+
+// The page background is the final backdrop for translucent surfaces; a translucent foreground is
+// composited over its pair's (already composited) surface.
+function contrastOf(foreground, background, tokens) {
+  const page = resolveColor('background', tokens, { mode: 'rgb', r: 1, g: 1, b: 1 });
+  const surface = resolveColor(background, tokens, page);
+  return wcagContrast(resolveColor(foreground, tokens, surface), surface);
 }
 
 function checkLayers(label, files) {
@@ -190,7 +209,7 @@ function checkLayers(label, files) {
     };
     const pair = (foreground, background, minimum) =>
       measure(`--${foreground} on --${background}`, minimum, () =>
-        wcagContrast(resolveColor(foreground, tokens), resolveColor(background, tokens))
+        contrastOf(foreground, background, tokens)
       );
 
     for (const [foreground, background] of checks) {
@@ -207,8 +226,9 @@ function checkLayers(label, files) {
         `--${foreground} at ${textAlpha} on --${background} under a ${washAlpha} wash`,
         minimumTextContrast,
         () => {
-          const text = resolveColor(foreground, tokens);
-          const surface = blend(text, washAlpha, resolveColor(background, tokens));
+          const page = resolveColor('background', tokens, { mode: 'rgb', r: 1, g: 1, b: 1 });
+          const text = resolveColor(foreground, tokens, page);
+          const surface = blend(text, washAlpha, resolveColor(background, tokens, page));
           return wcagContrast(blend(text, textAlpha, surface), surface);
         }
       );
@@ -248,7 +268,7 @@ function checkPresetShape(label, presetFile, coreFiles) {
   }
 }
 
-const imported = localImports(join(themeRoot, 'index.css'));
+const imported = importChain(globalsFile);
 const coreFiles = imported.filter(file => !file.startsWith(presetRoot + '/'));
 checkLayers('web', imported);
 for (const file of imported.filter(candidate => candidate.startsWith(presetRoot + '/'))) {
@@ -292,26 +312,9 @@ for (const file of sourceFiles(sourceRoot)) {
   for (const match of source.matchAll(/text-destructive/g)) {
     const line = source.slice(0, match.index).split('\n').length;
     failures.push(
-      `${relative(webRoot, file)}:${line}: use text-error for readable copy; destructive is a surface/border token`
+      `${relative(webRoot, file)}:${line}: use text-danger for readable copy; destructive is a surface/border token`
     );
   }
-
-  const lines = source.split('\n');
-  const panelFile = lines.some(line => /\bfrom-brand-panel\b/.test(line));
-  lines.forEach((line, index) => {
-    // --primary is light in dark mode, so a primary gradient surface has no fixed text color.
-    // Gradient text (bg-clip-text) is fine; it is covered by the primary pairs above.
-    if (/\bfrom-primary\b/.test(line) && !line.includes('bg-clip-text')) {
-      failures.push(
-        `${relative(webRoot, file)}:${index + 1}: use from-brand-panel for gradient surfaces; primary flips lightness in dark mode`
-      );
-    }
-    if (panelFile && /\b(?:text|border|bg)-white\b/.test(line)) {
-      failures.push(
-        `${relative(webRoot, file)}:${index + 1}: use brand-panel-foreground on brand panels; white is unreadable when the panel is light`
-      );
-    }
-  });
 }
 
 if (failures.length > 0) {
@@ -320,5 +323,5 @@ if (failures.length > 0) {
 }
 
 console.log(
-  `Theme contrast guard passed: ${checked} checks (text ${minimumTextContrast}:1, focus rings and controls ${minimumNonTextContrast}:1, fill separation ${minimumFillSeparation}:1) across the installed tokens and ${registryThemes} registry theme preset(s); gradient surfaces use brand panel tokens; readable copy avoids the destructive surface token.`
+  `Theme contrast guard passed: ${checked} checks (text ${minimumTextContrast}:1, focus rings and controls ${minimumNonTextContrast}:1, fill separation ${minimumFillSeparation}:1) across the installed tokens and ${registryThemes} registry theme preset(s); readable copy avoids the destructive surface token.`
 );

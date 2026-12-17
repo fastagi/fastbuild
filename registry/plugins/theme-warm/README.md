@@ -10,10 +10,10 @@ cd api && go run ./cmd/fastbuild plugin:add theme-warm
 
 | Token area | Change |
 |---|---|
-| Color | Warm paper neutrals, ink-like text, terracotta brand and focus ring |
+| Color | Warm paper neutrals, ink-like text, terracotta primary gradient, brand, and focus ring |
 | Borders | Soft, warm borders that recede behind content |
-| Radius | `0.875rem` on Web and `0.75rem` on Admin (defaults `0.625rem` and `0.5rem`) |
-| Status | Error and success text darkened slightly so they stay readable on warm surfaces |
+| Radius | `0.75rem` with 20px panels, 16px cards, 12px controls (default `0.625rem`, 18/14/10px) |
+| Tones | Warm gray, amber, and red tone washes that sit on paper surfaces |
 
 It installs two stylesheets and imports them at the theme slots:
 

@@ -96,7 +96,7 @@ export function AssetPanel() {
       <div className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold">{t('title')}</h1>
-          <p className="mt-1 text-sm text-text-muted">
+          <p className="mt-1 text-sm text-muted-foreground">
             {t('count', { count: assets.data?.meta.total ?? 0 })}
           </p>
         </div>
@@ -142,7 +142,7 @@ export function AssetPanel() {
           <PanelState icon={Loader2} text={t('loading')} spin />
         ) : assets.isError ? (
           <div className="flex min-h-56 flex-col items-center justify-center gap-3 p-6 text-center">
-            <p className="text-sm text-text-muted">{t('loadError')}</p>
+            <p className="text-sm text-muted-foreground">{t('loadError')}</p>
             <Button
               type="button"
               size="sm"
@@ -172,18 +172,18 @@ export function AssetPanel() {
                 <TableRow key={item.id}>
                   <TableCell>
                     <div className="flex max-w-80 items-center gap-2">
-                      <FileText className="size-4 shrink-0 text-text-muted" aria-hidden="true" />
+                      <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                       <span className="truncate font-medium" title={item.original_name}>
                         {item.original_name}
                       </span>
                     </div>
                   </TableCell>
-                  <TableCell className="text-text-muted">{item.media_type}</TableCell>
-                  <TableCell className="text-text-muted">{formatBytes(item.size_bytes)}</TableCell>
+                  <TableCell className="text-muted-foreground">{item.media_type}</TableCell>
+                  <TableCell className="text-muted-foreground">{formatBytes(item.size_bytes)}</TableCell>
                   <TableCell>
                     <AssetStatusBadge status={item.status} />
                   </TableCell>
-                  <TableCell className="text-text-muted">
+                  <TableCell className="text-muted-foreground">
                     {dateFormatter.format(new Date(item.created_at))}
                   </TableCell>
                   <TableCell>
@@ -247,9 +247,9 @@ export function AssetPanel() {
 function AssetStatusBadge({ status }: { status: AssetStatus }) {
   const t = useT('asset.status');
   const classes: Record<AssetStatus, string> = {
-    pending: 'border-warning/40 text-warning',
-    ready: 'border-success/40 text-success',
-    rejected: 'border-error/40 text-error',
+    pending: 'border-warning/40 text-warning-strong',
+    ready: 'border-success/40 text-success-strong',
+    rejected: 'border-danger/40 text-danger',
   };
   return (
     <Badge variant="outline" className={classes[status]}>
@@ -273,7 +273,7 @@ function IconAction({
           size="sm"
           variant="ghost"
           aria-label={label}
-          className={destructive ? 'text-error hover:bg-destructive/10' : undefined}
+          className={destructive ? 'text-danger hover:bg-destructive/10' : undefined}
           {...props}
         >
           {children}
@@ -294,7 +294,7 @@ function PanelState({
   spin?: boolean;
 }) {
   return (
-    <div className="flex min-h-56 flex-col items-center justify-center gap-3 p-6 text-center text-text-muted">
+    <div className="flex min-h-56 flex-col items-center justify-center gap-3 p-6 text-center text-muted-foreground">
       <Icon className={`size-7${spin ? ' animate-spin' : ''}`} aria-hidden="true" />
       <p className="text-sm">{text}</p>
     </div>
