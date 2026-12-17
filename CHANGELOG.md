@@ -46,6 +46,14 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   `defaults.go`, `types.go`, and three `validate*.go` files in the same package. Nothing was
   renamed and no behavior changed. Forks that edited the file: see `UPGRADING.md`.
 
+### Security
+
+- **Go 1.26.12 and `golang.org/x/net` 0.64.0.** `api/go.mod`, `apps/desktop-wails/go.mod`, the API
+  builder image, and its pinned digest move from 1.26.11 (GO-2026-7037, GO-2026-7039, GO-2026-7049,
+  GO-2026-7051, GO-2026-7052). `golang.org/x/net` moves from 0.62.0 (GO-2026-7052).
+- **vite and semver.** Admin resolves vite 8.3.7 and Web vite 7.3.8 (GHSA-p4f5-76q4-ffq7). Both
+  apps override `semver` to 6.3.2 and 7.8.6 (GHSA-rfgr-cjwv-66j6).
+
 ## v0.27.2 — 2026-12-07
 
 The v0.27.0 and v0.27.1 tags exist, but neither release was published: the release workflow

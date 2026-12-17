@@ -34,6 +34,14 @@ declaration. Reapply the change in the file that now holds the declaration; sett
 `Load` merge as before. A fork guard that reads `config.go` for a declaration should read the
 package directory instead, as `tools/guards/check-*-boundary.py` now do.
 
+### Medium — Go 1.26.12 is the minimum toolchain
+
+`api/go.mod` and `apps/desktop-wails/go.mod` declare `go 1.26.12`, and `api/Dockerfile` pins the
+matching builder image by digest. Install Go 1.26.12 or newer, or let the Go toolchain download it.
+A fork that pins its own builder image should move it to 1.26.12 and update the digest in
+`tools/guards/check-container-supply-chain.py` and `api/scripts/verify-container.sh`. Admin and Web
+also gain `semver` overrides and patched vite; take the `pnpm-workspace.yaml` lines and reinstall.
+
 ## v0.27.2 — Patched `golang.org/x/net`
 
 Use this release instead of v0.27.0 and v0.27.1, which were tagged but never published. Apply the
