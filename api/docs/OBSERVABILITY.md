@@ -72,6 +72,13 @@ and storage paths contain object keys, so `otelhttp` is intentionally not used b
 spans always export `url.full`. The transport also never injects `traceparent` into requests to
 these third parties. The span ends when response headers arrive, so it excludes body streaming.
 
+Cache stores are traced by wrapping them with `tracing.TraceCache(store, serviceName, system)`. Each
+operation records one client span named `cache.get`, `cache.set`, `cache.set_forever`, `cache.add`,
+`cache.take`, or `cache.delete` with the code-owned `cache.system` label, `cache.hit` on reads,
+`cache.added` on `Add`, and the stable `error.type` on a backend failure. A miss is an outcome, not
+an error. Keys and values are never exported, because keys routinely embed user, organization, or
+token identifiers.
+
 ## Database Metrics
 
 When `METRICS_ENABLED=true`, `database.NewDB` installs a GORM callback plugin and a pool collector:

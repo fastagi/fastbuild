@@ -11,6 +11,7 @@ The capability owns:
 
 - one-shot text generation through `Provider`;
 - optional incremental text delivery through `StreamingProvider`;
+- optional text embeddings through `EmbeddingProvider`;
 - provider selection and request defaults through `Manager`;
 - input, timeout, response, stream-event, redirect, and transport limits;
 - stable Go error categories that do not expose provider response bodies.
@@ -64,6 +65,26 @@ direct adapter call cannot bypass the limits.
 `TextResponse.ProviderResponseID` is explicitly provider-owned. A downstream starter must generate
 its own conversation, message, and run IDs rather than treating the provider identifier as a domain
 identity.
+
+## Embeddings
+
+`Manager.Embed` returns one vector per input text, in input order. The built-in OpenAI adapter
+implements it against the embeddings endpoint; a provider that does not returns
+`ErrEmbeddingUnsupported`.
+
+- `Model` is required. An embedding model is not the text model in `AI_DEFAULT_MODEL`, and the
+  capability does not guess one.
+- `Inputs` holds 1 to 2,048 non-blank texts whose combined size fits `AI_MAX_INPUT_BYTES`. They are
+  sent unchanged, because surrounding whitespace can be meaningful to an embedding.
+- `Dimensions` is optional; zero keeps the model's native size.
+- A response that does not cover every input exactly once, or whose vectors are empty, differ in
+  size, or differ from the requested size, fails with `ErrInvalidProviderResponse` instead of
+  returning misaligned vectors.
+
+The capability does not store vectors or search them. Vectors from different models or sizes are
+not comparable, so a module that persists them must store the model and size beside each vector and
+re-embed its corpus when either changes. `EmbeddingResponse.InputTokens` is the provider's count for
+usage attribution, which stays with the calling module.
 
 ## Transport And Privacy
 

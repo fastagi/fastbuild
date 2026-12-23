@@ -11,6 +11,25 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 - **Offline desktop app.** `apps/desktop-wails/` is a Go and Wails v3 app with SQLite, the OS
   credential store, a tray, and a loopback server, built on the shared UI packages.
   `make init-project DESKTOP=electron|wails|none` selects the client a project keeps.
+- **Embeddings (API).** `ai.Manager.Embed` returns one vector per input text through the optional
+  `EmbeddingProvider` seam, implemented by the built-in OpenAI adapter. The model is always
+  explicit, and a response that does not align with the inputs fails instead of returning
+  misordered vectors. See `api/docs/AI.md`.
+- **Cache tracing (API).** `tracing.TraceCache` wraps any `cache.Store` with one span per operation
+  (`cache.get`, `cache.set`, ...) carrying the adapter label and hit or miss. Keys and values are
+  never exported.
+
+### Security
+
+- **Rate limits count an IPv6 `/64` as one client (API).** The global limit, `ByRoute`, `ByAPIKey`
+  without a key, and the per-IP authentication abuse limits now key on
+  `ratelimit.ClientNetwork(c)`: the address for IPv4, the enclosing `/64` for IPv6. A client could
+  previously get a fresh budget from every address in its own allocation. Custom limits keyed by
+  `c.ClientIP()` should switch to it.
+- **JSON request bodies may nest at most 64 levels (API).** `BodyLimit` stops reading a JSON body,
+  or one with no `Content-Type`, that nests arrays and objects deeper, and the request gets
+  `400 COMMON.INVALID_INPUT`. It applies to every decoder, including handlers that decode the body
+  themselves.
 
 ## v0.27.2 — 2026-12-07
 
