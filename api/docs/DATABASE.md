@@ -69,6 +69,13 @@ GORM automatic ping is disabled. FastBuild applies the finite pool policy first,
 returns an error. The HTTP kernel closes the long-lived shared pool after request draining and trace
 shutdown.
 
+Lost connections need no application retry code. The `pgx` driver pings a pooled connection that has
+been idle for more than one second before handing it out, and `database/sql` discards a connection
+the driver reports as bad and repeats the statement on another one when nothing was sent yet. A
+connection that drops in the middle of a statement returns its error to the caller, and a statement
+inside a transaction is never repeated. Do not add a blanket retry around writes: a write that
+committed before the connection dropped would be applied twice.
+
 Do not enable GORM `PrepareStmt` or `SkipDefaultTransaction` globally without a transaction audit
 and measurements against the deployment's pooler mode. GORM write transactions protect
 consistency; a local latency win is not enough to remove them across all starters.

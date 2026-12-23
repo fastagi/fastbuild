@@ -27,13 +27,14 @@ var errProviderRedirectBlocked = fmt.Errorf("%w: redirect blocked", ErrProviderR
 
 // OpenAIProvider implements text generation with the OpenAI Responses API.
 //
-// Implements both [Provider] (one-shot) and [StreamingProvider] (SSE).
+// Implements [Provider] (one-shot), [StreamingProvider] (SSE), and [EmbeddingProvider].
 type OpenAIProvider struct {
-	apiKey   string
-	endpoint string
-	timeout  time.Duration
-	limits   RequestLimits
-	client   *http.Client
+	apiKey             string
+	endpoint           string
+	embeddingsEndpoint string
+	timeout            time.Duration
+	limits             RequestLimits
+	client             *http.Client
 }
 
 // NewOpenAIProvider creates a new OpenAI-backed provider.
@@ -46,15 +47,16 @@ func NewOpenAIProvider(cfg ProviderConfig, timeout time.Duration, limits Request
 	limits = normalizeRequestLimits(limits)
 
 	return &OpenAIProvider{
-		apiKey:   strings.TrimSpace(cfg.APIKey),
-		endpoint: providerEndpoint(baseURL),
-		timeout:  timeout,
-		limits:   limits,
-		client:   newProviderHTTPClient(timeout),
+		apiKey:             strings.TrimSpace(cfg.APIKey),
+		endpoint:           providerEndpoint(baseURL, "/responses"),
+		embeddingsEndpoint: providerEndpoint(baseURL, "/embeddings"),
+		timeout:            timeout,
+		limits:             limits,
+		client:             newProviderHTTPClient(timeout),
 	}
 }
 
-func providerEndpoint(baseURL string) string {
+func providerEndpoint(baseURL, path string) string {
 	parsed, err := url.Parse(strings.TrimSpace(baseURL))
 	if err != nil || !parsed.IsAbs() || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
 		return ""
@@ -62,7 +64,7 @@ func providerEndpoint(baseURL string) string {
 	if parsed.Scheme != "https" && parsed.Scheme != "http" {
 		return ""
 	}
-	return strings.TrimRight(parsed.String(), "/") + "/responses"
+	return strings.TrimRight(parsed.String(), "/") + path
 }
 
 func newProviderHTTPClient(timeout time.Duration) *http.Client {

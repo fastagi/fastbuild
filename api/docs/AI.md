@@ -11,6 +11,8 @@ The capability owns:
 
 - one-shot text generation through `Provider`;
 - optional incremental text delivery through `StreamingProvider`;
+- optional text embeddings through `EmbeddingProvider`;
+- optional single-turn tool calling through `ToolProvider`;
 - provider selection and request defaults through `Manager`;
 - input, timeout, response, stream-event, redirect, and transport limits;
 - stable Go error categories that do not expose provider response bodies.
@@ -20,6 +22,7 @@ A downstream AI workspace or other product module owns:
 - prompt templates and version history;
 - conversation and message persistence;
 - durable run state, retries, cancellation, and idempotency;
+- running tools, authorizing each call, and limiting how many turns a conversation may take;
 - token and cost attribution, budgets, quotas, and billing;
 - evaluation datasets and results;
 - authorization, audit events, retention, moderation, and user-facing HTTP contracts.
@@ -64,6 +67,65 @@ direct adapter call cannot bypass the limits.
 `TextResponse.ProviderResponseID` is explicitly provider-owned. A downstream starter must generate
 its own conversation, message, and run IDs rather than treating the provider identifier as a domain
 identity.
+
+## Embeddings
+
+`Manager.Embed` returns one vector per input text, in input order. The built-in OpenAI adapter
+implements it against the embeddings endpoint; a provider that does not returns
+`ErrEmbeddingUnsupported`.
+
+- `Model` is required. An embedding model is not the text model in `AI_DEFAULT_MODEL`, and the
+  capability does not guess one.
+- `Inputs` holds 1 to 96 non-blank texts whose combined size fits `AI_MAX_INPUT_BYTES`. They are
+  sent unchanged, because surrounding whitespace can be meaningful to an embedding. The batch limit
+  comes from the response: a vector of 3,072 values is about 34 KiB of JSON, and 96 of them fit the
+  default 4 MiB `AI_MAX_RESPONSE_BYTES`. Embed a large corpus as many batches from a workflow task.
+- `Dimensions` is optional; zero keeps the model's native size. When it is set, a batch whose
+  vectors cannot fit the response limit fails with `ErrTooManyInputs` before the provider is called.
+- A response that does not cover every input exactly once, or whose vectors are empty, differ in
+  size, or differ from the requested size, fails with `ErrInvalidProviderResponse` instead of
+  returning misaligned vectors.
+
+The capability does not store vectors or search them. Vectors from different models or sizes are
+not comparable, so a module that persists them must store the model and size beside each vector and
+re-embed its corpus when either changes. `EmbeddingResponse.InputTokens` is the provider's count for
+usage attribution, which stays with the calling module.
+
+## Tool Calling
+
+`Manager.GenerateWithTools` runs one turn of a conversation in which the model may ask for tools.
+The capability describes the tools to the model and returns what it asked for. It never runs a
+tool and never loops; a provider without the seam returns `ErrToolsUnsupported`.
+
+```go
+resp, err := manager.GenerateWithTools(ctx, &ai.ToolRequest{Input: question, Tools: tools})
+for err == nil && len(resp.Calls) > 0 && turns < maxTurns {
+    results := runAuthorized(ctx, resp.Calls) // the caller's code
+    resp, err = manager.GenerateWithTools(ctx, &ai.ToolRequest{
+        Tools: tools, State: resp.State, Results: results,
+    })
+    turns++
+}
+```
+
+- A `Tool` has a name matching `^[a-zA-Z0-9_-]{1,128}$`, a description, and a JSON Schema object
+  for its arguments. A request offers 1 to 64 uniquely named tools.
+- The first turn sets `Input`. Each later turn sends the previous response's `State` and exactly
+  one `ToolResult` per pending call; skipped, repeated, or unknown call IDs fail with
+  `ErrToolResultsMismatch` before any provider call.
+- `State` is opaque and provider-owned. It contains the conversation so far, so store it with the
+  same care as the conversation, and never accept it from an untrusted client: a client that can
+  edit it can put words in the model's or a tool's mouth.
+- Input, instructions, tool definitions, state, and results together must fit
+  `AI_MAX_INPUT_BYTES`. State grows every turn, so a long conversation ends with
+  `ErrInputTooLarge`; cap the turn count well before that.
+- A response is rejected with `ErrInvalidProviderResponse` when it is incomplete, calls a tool that
+  was not offered, repeats or omits a call ID, or carries arguments that are not a JSON object.
+
+`ToolCall.Arguments` is written by the model, which may have read untrusted text. Passing the
+checks above only means the call is well formed. Before running a tool, validate the arguments
+against the tool's own rules and check that the current user may perform the action; treat a tool
+that changes data as if the user had typed the arguments themselves, or require confirmation.
 
 ## Transport And Privacy
 
