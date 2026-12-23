@@ -13,6 +13,15 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def read(relative_path: str) -> str:
+    # A directory stands for a Go package: its non-test files read as one text, so a check
+    # holds wherever in the package a declaration lives.
+    package_dir = ROOT / relative_path
+    if package_dir.is_dir():
+        return "\n".join(
+            source.read_text(encoding="utf-8")
+            for source in sorted(package_dir.glob("*.go"))
+            if not source.name.endswith("_test.go")
+        )
     path = ROOT / relative_path
     if not path.exists():
         raise FileNotFoundError(relative_path)
@@ -37,7 +46,7 @@ def main() -> int:
 
     require_all(
         failures,
-        "api/internal/infra/config/config.go",
+        "api/internal/infra/config",
         (
             "DefaultAIRequestTimeout = 120 * time.Second",
             "DefaultAIMaxInputBytes = 1024 * 1024",

@@ -3,6 +3,21 @@
 FastBuild uses one typed configuration authority: [`internal/infra/config.Config`](../internal/infra/config/config.go).
 Environment files are inputs to that startup snapshot; they are not a second configuration API.
 
+The package is one authority split across files by role:
+
+| File | Holds |
+|---|---|
+| `config.go` | `Config`, `Load`, and every environment read |
+| `defaults.go` | Default values |
+| `types.go` | The typed section structs |
+| `validate.go` | Startup validation: server, queue, rate limits, email |
+| `validate_auth.go` | Validation for authentication, single sign-on, and operator sign-in |
+| `validate_services.go` | Validation for AI, object storage, assets, and webhooks |
+| `starters.go` | Starter names |
+
+Only `config.go` imports `pkg/env`; a guard enforces it. Add a setting by reading it in `Load`,
+typing it in `types.go`, and validating it in the matching `validate*.go` file.
+
 ## Authority And Lifecycle
 
 1. A process calls `config.Load()` during bootstrap.
