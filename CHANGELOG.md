@@ -13,8 +13,8 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   `make init-project DESKTOP=electron|wails|none` selects the client a project keeps.
 - **Embeddings (API).** `ai.Manager.Embed` returns one vector per input text through the optional
   `EmbeddingProvider` seam, implemented by the built-in OpenAI adapter. The model is always
-  explicit, and a response that does not align with the inputs fails instead of returning
-  misordered vectors. See `api/docs/AI.md`.
+  explicit, a batch holds at most 96 texts so its vectors fit the response limit, and a response
+  that does not align with the inputs fails instead of returning misordered vectors. See `api/docs/AI.md`.
 - **Tool calling (API).** `ai.Manager.GenerateWithTools` runs one turn of a tool conversation through
   the optional `ToolProvider` seam, implemented by the built-in OpenAI adapter. The capability
   never runs a tool: the caller executes and authorizes each call and passes the results back with

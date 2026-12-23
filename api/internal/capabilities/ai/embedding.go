@@ -9,8 +9,13 @@ import (
 	"unicode/utf8"
 )
 
-// MaxEmbeddingInputs bounds how many texts one embedding request may carry.
-const MaxEmbeddingInputs = 2048
+// MaxEmbeddingInputs bounds how many texts one embedding request may carry. The bound comes from
+// the response, not the request: one vector of 3,072 values is about 34 KiB of JSON, so 96 of them
+// fit the default 4 MiB response limit. A larger batch would be billed and then rejected.
+const MaxEmbeddingInputs = 96
+
+// embeddingBytesPerValue is a measured upper estimate of one float in a JSON embedding response.
+const embeddingBytesPerValue = 12
 
 // maxEmbeddingDimensions bounds the requested vector size; no shipping model exceeds it.
 const maxEmbeddingDimensions = 16_384
@@ -18,7 +23,8 @@ const maxEmbeddingDimensions = 16_384
 var (
 	// ErrEmbeddingUnsupported reports a provider that cannot create embeddings.
 	ErrEmbeddingUnsupported = errors.New("ai: provider does not support embeddings")
-	// ErrTooManyInputs reports an embedding request with more than MaxEmbeddingInputs texts.
+	// ErrTooManyInputs reports an embedding request with more than MaxEmbeddingInputs texts, or one
+	// whose vectors cannot fit the response size limit.
 	ErrTooManyInputs = errors.New("ai: too many embedding inputs")
 	// ErrInvalidDimensions reports a negative or implausibly large requested vector size.
 	ErrInvalidDimensions = errors.New("ai: embedding dimensions are invalid")
@@ -86,6 +92,12 @@ func (m *Manager) Embed(ctx context.Context, req *EmbeddingRequest) (*EmbeddingR
 	normalized, err := normalizeEmbeddingRequest(req, m.limits.MaxInputBytes)
 	if err != nil {
 		return nil, err
+	}
+	// With a known vector size the response size is predictable. Refuse a batch that cannot fit
+	// before the provider is called, because the provider bills for it either way.
+	expected := int64(len(normalized.Inputs)) * int64(normalized.Dimensions) * embeddingBytesPerValue
+	if expected > m.limits.MaxResponseBytes {
+		return nil, fmt.Errorf("%w: %d vectors of %d values exceed the response limit", ErrTooManyInputs, len(normalized.Inputs), normalized.Dimensions)
 	}
 	normalized.Provider = providerName
 	return embedder.Embed(ctx, normalized)

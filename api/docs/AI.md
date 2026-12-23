@@ -76,9 +76,12 @@ implements it against the embeddings endpoint; a provider that does not returns
 
 - `Model` is required. An embedding model is not the text model in `AI_DEFAULT_MODEL`, and the
   capability does not guess one.
-- `Inputs` holds 1 to 2,048 non-blank texts whose combined size fits `AI_MAX_INPUT_BYTES`. They are
-  sent unchanged, because surrounding whitespace can be meaningful to an embedding.
-- `Dimensions` is optional; zero keeps the model's native size.
+- `Inputs` holds 1 to 96 non-blank texts whose combined size fits `AI_MAX_INPUT_BYTES`. They are
+  sent unchanged, because surrounding whitespace can be meaningful to an embedding. The batch limit
+  comes from the response: a vector of 3,072 values is about 34 KiB of JSON, and 96 of them fit the
+  default 4 MiB `AI_MAX_RESPONSE_BYTES`. Embed a large corpus as many batches from a workflow task.
+- `Dimensions` is optional; zero keeps the model's native size. When it is set, a batch whose
+  vectors cannot fit the response limit fails with `ErrTooManyInputs` before the provider is called.
 - A response that does not cover every input exactly once, or whose vectors are empty, differ in
   size, or differ from the requested size, fails with `ErrInvalidProviderResponse` instead of
   returning misaligned vectors.
