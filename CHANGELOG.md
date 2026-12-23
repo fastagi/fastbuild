@@ -31,6 +31,10 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   `ratelimit.ClientNetwork(c)`: the address for IPv4, the enclosing `/64` for IPv6. A client could
   previously get a fresh budget from every address in its own allocation. Custom limits keyed by
   `c.ClientIP()` should switch to it.
+- **The default per-network login limit rises from 20 to 60 attempts per 5 minutes (API).** People
+  on one office or campus network share one IPv4 address or one IPv6 `/64`, and so one budget. The
+  per-account limit of 10 attempts per 15 minutes is unchanged. Set `AUTH_RATE_LIMIT_LOGIN_IP_MAX`
+  to keep the old value.
 - **JSON request bodies may nest at most 64 levels (API).** `BodyLimit` stops reading a JSON body,
   or one with no `Content-Type`, that nests arrays and objects deeper, and the request gets
   `400 COMMON.INVALID_INPUT`. It applies to every decoder, including handlers that decode the body

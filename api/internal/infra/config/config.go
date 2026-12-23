@@ -661,7 +661,7 @@ func Load() (*Config, error) {
 				MaxBucketsPerRule: env.GetInt("AUTH_RATE_LIMIT_MAX_BUCKETS_PER_RULE", DefaultRateLimitMaxBuckets),
 				Login: AuthenticationEndpointRateLimitConfig{
 					PerIP: RateLimitRuleConfig{
-						Max:    env.GetInt("AUTH_RATE_LIMIT_LOGIN_IP_MAX", 20),
+						Max:    env.GetInt("AUTH_RATE_LIMIT_LOGIN_IP_MAX", 60),
 						Window: env.GetDuration("AUTH_RATE_LIMIT_LOGIN_IP_WINDOW", 5*time.Minute),
 					},
 					PerSubject: RateLimitRuleConfig{
