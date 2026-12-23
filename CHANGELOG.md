@@ -79,6 +79,9 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   GO-2026-7051, GO-2026-7052). `golang.org/x/net` moves from 0.62.0 (GO-2026-7052).
 - **vite and semver.** Admin resolves vite 8.3.7 and Web vite 7.3.8 (GHSA-p4f5-76q4-ffq7). Both
   apps override `semver` to 6.3.2 and 7.8.6 (GHSA-rfgr-cjwv-66j6).
+- **Web axios, es-toolkit, and parse5.** Web requires `axios` ^1.22.0 (GHSA-26pv-57r2-4g6r,
+  GHSA-6746-99mh-37fc) and overrides `es-toolkit` to 1.53.1 (GHSA-mc5p-3gj7-h877) and `parse5` to
+  8.1.1 (GHSA-wp8c-jm64-5g84).
 
 ## v0.27.2 — 2026-12-07
 
