@@ -1,12 +1,10 @@
 package ai
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 	"unicode/utf8"
 )
@@ -176,31 +174,7 @@ func (p *OpenAIProvider) Embed(ctx context.Context, req *EmbeddingRequest) (*Emb
 		return nil, fmt.Errorf("%w: encode request: %v", ErrProviderRequestFailed, err)
 	}
 
-	reqCtx, cancel := context.WithTimeout(ctx, p.timeout)
-	defer cancel()
-
-	httpReq, err := http.NewRequestWithContext(reqCtx, http.MethodPost, p.embeddingsEndpoint, bytes.NewReader(payload))
-	if err != nil {
-		return nil, fmt.Errorf("%w: build request: %v", ErrProviderRequestFailed, err)
-	}
-	httpReq.Header.Set("Authorization", "Bearer "+p.apiKey)
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Accept", "application/json")
-
-	httpResp, err := p.client.Do(httpReq)
-	if err != nil {
-		if reqCtx.Err() != nil {
-			return nil, providerRequestError(reqCtx.Err())
-		}
-		return nil, providerRequestError(err)
-	}
-	defer httpResp.Body.Close()
-
-	if httpResp.StatusCode < http.StatusOK || httpResp.StatusCode >= http.StatusMultipleChoices {
-		drainProviderErrorBody(httpResp.Body)
-		return nil, newProviderStatusError(httpResp.StatusCode)
-	}
-	respBody, err := readProviderBody(httpResp.Body, p.limits.MaxResponseBytes)
+	respBody, err := p.postJSON(ctx, p.embeddingsEndpoint, payload)
 	if err != nil {
 		return nil, err
 	}

@@ -15,6 +15,11 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   `EmbeddingProvider` seam, implemented by the built-in OpenAI adapter. The model is always
   explicit, and a response that does not align with the inputs fails instead of returning
   misordered vectors. See `api/docs/AI.md`.
+- **Tool calling (API).** `ai.Manager.GenerateWithTools` runs one turn of a tool conversation through
+  the optional `ToolProvider` seam, implemented by the built-in OpenAI adapter. The capability
+  never runs a tool: the caller executes and authorizes each call and passes the results back with
+  the opaque conversation state. Calls to tools that were not offered, or with malformed
+  arguments, are rejected.
 - **Cache tracing (API).** `tracing.TraceCache` wraps any `cache.Store` with one span per operation
   (`cache.get`, `cache.set`, ...) carrying the adapter label and hit or miss. Keys and values are
   never exported.
