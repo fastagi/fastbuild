@@ -42,7 +42,8 @@ func useWireFieldNames() {
 
 // WriteBodyError answers a request body that could not be bound, following the global contract:
 // field validation failures are 422 COMMON.VALIDATION_FAILED with per-field messages, an oversized
-// body is 413 COMMON.REQUEST_TOO_LARGE, and malformed JSON is 400 COMMON.INVALID_INPUT. Handlers
+// body is 413 COMMON.REQUEST_TOO_LARGE, and malformed or too deeply nested JSON is 400
+// COMMON.INVALID_INPUT. Handlers
 // that decode bodies themselves use it for decoder errors.
 func WriteBodyError(c *gin.Context, err error) {
 	var fields validator.ValidationErrors
@@ -53,6 +54,10 @@ func WriteBodyError(c *gin.Context, err error) {
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
 		response.ErrorWithCode(c, http.StatusRequestEntityTooLarge, response.ErrorCodeRequestTooLarge, "Request body too large")
+		return
+	}
+	if errors.Is(err, ErrJSONTooDeep) {
+		response.BadRequest(c, "Request body is nested too deeply", err)
 		return
 	}
 	response.BadRequest(c, "Invalid request body", err)

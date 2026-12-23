@@ -11,7 +11,7 @@ has an impact level:
 Newest changes come first. Merge the upstream branch, run `make check`, then work through the
 entries in order.
 
-## Unreleased — Desktop client choice and shared token contract
+## Unreleased — Desktop client choice, shared token contract, and configuration files
 
 ### High — Web legacy design tokens are renamed
 
@@ -85,6 +85,14 @@ presets. The groups, for illustration:
 Admin imports `zod/mini` instead of classic `zod` (a lint rule enforces it). Web and Admin add
 `@fontsource-variable/inter` and import it in their entry; Desktop keeps the system font stack.
 
+### Medium — Go 1.26.12 is the minimum toolchain
+
+`api/go.mod` and `apps/desktop-wails/go.mod` declare `go 1.26.12`, and `api/Dockerfile` pins the
+matching builder image by digest. Install Go 1.26.12 or newer, or let the Go toolchain download it.
+A fork that pins its own builder image should move it to 1.26.12 and update the digest in
+`tools/guards/check-container-supply-chain.py` and `api/scripts/verify-container.sh`. Admin and Web
+also gain `semver` overrides and patched vite; take the `pnpm-workspace.yaml` lines and reinstall.
+
 ### Low — Projects choose a desktop client
 
 `make init-project` takes `DESKTOP=electron|wails|none` and keeps only that client. Without it a
@@ -94,13 +102,17 @@ has no `desktop` value as an Electron project, so it does not receive `apps/desk
 SQLite is still not allowed for API data. `tools/guards/check-database-boundary.py` now exempts
 `apps/desktop-wails/`, which stores a user's local data.
 
-### Medium — Go 1.26.12 is the minimum toolchain
+### Low — `config.go` is split into files of the same package
 
-`api/go.mod` and `apps/desktop-wails/go.mod` declare `go 1.26.12`, and `api/Dockerfile` pins the
-matching builder image by digest. Install Go 1.26.12 or newer, or let the Go toolchain download it.
-A fork that pins its own builder image should move it to 1.26.12 and update the digest in
-`tools/guards/check-container-supply-chain.py` and `api/scripts/verify-container.sh`. Admin and Web
-also gain `semver` overrides and patched vite; take the `pnpm-workspace.yaml` lines and reinstall.
+`api/internal/infra/config/config.go` keeps `Config`, `Load`, and every environment read. Defaults
+moved to `defaults.go`, section structs to `types.go`, and validation to `validate.go`,
+`validate_auth.go`, and `validate_services.go`. No name, default, or behavior changed, and imports
+of the package are unaffected.
+
+A fork that edited `config.go` will see merge conflicts where its change touched a moved
+declaration. Reapply the change in the file that now holds the declaration; settings added inside
+`Load` merge as before. A fork guard that reads `config.go` for a declaration should read the
+package directory instead, as `tools/guards/check-*-boundary.py` now do.
 
 ## v0.27.2 — Patched `golang.org/x/net`
 

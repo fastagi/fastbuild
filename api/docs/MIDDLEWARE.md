@@ -61,10 +61,10 @@ requests can be rejected by the Go transport before Gin, so they do not use the 
 | Middleware | Default behavior | Contract |
 |---|---|---|
 | `Helmet` | Sends baseline security headers. | Response headers only. |
-| `BodyLimit` | Limits request bodies to `MIDDLEWARE_BODY_LIMIT_MB`, default 10 MB. | `413` + `COMMON.REQUEST_TOO_LARGE`. |
+| `BodyLimit` | Limits request bodies to `MIDDLEWARE_BODY_LIMIT_MB`, default 10 MB. For a JSON body, or one with no `Content-Type`, it also stops reading once arrays and objects nest more than 64 levels deep. | `413` + `COMMON.REQUEST_TOO_LARGE`; `400` + `COMMON.INVALID_INPUT` for nesting. |
 | `Timeout` | Adds a cooperative request context deadline from `MIDDLEWARE_REQUEST_TIMEOUT`, default 180 seconds. | `503` + `COMMON.TIMEOUT` when the handler respects context and has not written a response. |
 | `CORS` | Allows configured browser origins. Production must use explicit origins. | CORS headers and preflight handling. |
-| `RateLimit` | Enabled by default only when `APP_ENV=production`; default `600` requests per minute per client IP, with at most 10,000 active process-local buckets, or one budget shared by every replica with `RATE_LIMIT_STORE=postgres`. | `429` + `COMMON.RATE_LIMITED`, `Retry-After`, and `X-RateLimit-*` headers. |
+| `RateLimit` | Enabled by default only when `APP_ENV=production`; default `600` requests per minute per client network (the address for IPv4, the enclosing `/64` for IPv6, because one IPv6 customer controls a whole `/64`), with at most 10,000 active process-local buckets, or one budget shared by every replica with `RATE_LIMIT_STORE=postgres`. | `429` + `COMMON.RATE_LIMITED`, `Retry-After`, and `X-RateLimit-*` headers. |
 | `Metrics` | Enabled by default outside production and disabled by default in production. Unmatched routes share the bounded `unmatched` path label. | Prometheus text endpoint at `/metrics` when enabled. |
 
 Environment knobs:
@@ -169,7 +169,7 @@ quota diagnostics or a bucket-specific reason.
 ```bash
 AUTH_RATE_LIMIT_ENABLED=true
 AUTH_RATE_LIMIT_MAX_BUCKETS_PER_RULE=10000
-AUTH_RATE_LIMIT_LOGIN_IP_MAX=20
+AUTH_RATE_LIMIT_LOGIN_IP_MAX=60
 AUTH_RATE_LIMIT_LOGIN_IP_WINDOW=5m
 AUTH_RATE_LIMIT_LOGIN_SUBJECT_MAX=10
 AUTH_RATE_LIMIT_LOGIN_SUBJECT_WINDOW=15m
@@ -280,3 +280,10 @@ Before moving middleware between categories:
 5. Run targeted tests and `golangci-lint run ./...`.
 6. Run `make benchmark-http` when the core chain or request metrics change, and report before/after
    timing, bytes, and allocations from the same machine.
+
+## Client Identity For Limits
+
+Key any limit that counts by client address with `ratelimit.ClientNetwork(c)`, not `c.ClientIP()`.
+It returns the IPv4 address unchanged and the `/64` network for IPv6, so a client cannot get a fresh
+budget by rotating through the addresses of its own allocation. The global limit, `ByRoute`,
+`ByAPIKey` (when the header is absent), and the per-IP authentication abuse limits already use it.

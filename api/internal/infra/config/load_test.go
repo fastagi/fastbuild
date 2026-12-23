@@ -422,8 +422,8 @@ func TestLoad_AuthenticationRateLimitDefaultsByEnvironment(t *testing.T) {
 	if got.MaxBucketsPerRule != DefaultRateLimitMaxBuckets {
 		t.Fatalf("authentication max buckets per rule = %d, want %d", got.MaxBucketsPerRule, DefaultRateLimitMaxBuckets)
 	}
-	if got.Login.PerIP.Max != 20 || got.Login.PerIP.Window != 5*time.Minute {
-		t.Fatalf("login per-IP default = %#v, want 20/5m", got.Login.PerIP)
+	if got.Login.PerIP.Max != 60 || got.Login.PerIP.Window != 5*time.Minute {
+		t.Fatalf("login per-IP default = %#v, want 60/5m", got.Login.PerIP)
 	}
 	if got.Login.PerSubject.Max != 10 || got.Login.PerSubject.Window != 15*time.Minute {
 		t.Fatalf("login per-subject default = %#v, want 10/15m", got.Login.PerSubject)

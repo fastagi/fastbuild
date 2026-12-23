@@ -11,6 +11,40 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 - **Offline desktop app.** `apps/desktop-wails/` is a Go and Wails v3 app with SQLite, the OS
   credential store, a tray, and a loopback server, built on the shared UI packages.
   `make init-project DESKTOP=electron|wails|none` selects the client a project keeps.
+- **Embeddings (API).** `ai.Manager.Embed` returns one vector per input text through the optional
+  `EmbeddingProvider` seam, implemented by the built-in OpenAI adapter. The model is always
+  explicit, a batch holds at most 96 texts so its vectors fit the response limit, and a response
+  that does not align with the inputs fails instead of returning misordered vectors. See `api/docs/AI.md`.
+- **Tool calling (API).** `ai.Manager.GenerateWithTools` runs one turn of a tool conversation through
+  the optional `ToolProvider` seam, implemented by the built-in OpenAI adapter. The capability
+  never runs a tool: the caller executes and authorizes each call and passes the results back with
+  the opaque conversation state. Calls to tools that were not offered, or with malformed
+  arguments, are rejected.
+- **Cache tracing (API).** `tracing.TraceCache` wraps any `cache.Store` with one span per operation
+  (`cache.get`, `cache.set`, ...) carrying the adapter label and hit or miss. Keys and values are
+  never exported.
+
+### Security
+
+- **Rate limits count an IPv6 `/64` as one client (API).** The global limit, `ByRoute`, `ByAPIKey`
+  without a key, and the per-IP authentication abuse limits now key on
+  `ratelimit.ClientNetwork(c)`: the address for IPv4, the enclosing `/64` for IPv6. A client could
+  previously get a fresh budget from every address in its own allocation. Custom limits keyed by
+  `c.ClientIP()` should switch to it.
+- **The default per-network login limit rises from 20 to 60 attempts per 5 minutes (API).** People
+  on one office or campus network share one IPv4 address or one IPv6 `/64`, and so one budget. The
+  per-account limit of 10 attempts per 15 minutes is unchanged. Set `AUTH_RATE_LIMIT_LOGIN_IP_MAX`
+  to keep the old value.
+- **JSON request bodies may nest at most 64 levels (API).** `BodyLimit` stops reading a JSON body,
+  or one with no `Content-Type`, that nests arrays and objects deeper, and the request gets
+  `400 COMMON.INVALID_INPUT`. It applies to every decoder, including handlers that decode the body
+  themselves.
+
+### Changed
+
+- **`config.go` is split by role (API).** The 1,600-line file is now `config.go` (loading),
+  `defaults.go`, `types.go`, and three `validate*.go` files in the same package. Nothing was
+  renamed and no behavior changed. Forks that edited the file: see `UPGRADING.md`.
 
 ### Changed
 

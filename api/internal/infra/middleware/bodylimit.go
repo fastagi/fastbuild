@@ -2,11 +2,14 @@ package middleware
 
 import (
 	"errors"
+	"mime"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
+	"github.com/fastagi/fastbuild/api/pkg/handler"
 	"github.com/fastagi/fastbuild/api/pkg/response"
 )
 
@@ -73,6 +76,10 @@ func BodyLimitWithConfig(cfg BodyLimitConfig) gin.HandlerFunc {
 
 		// Wrap the body with a size limiter
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, cfg.MaxSize)
+		if isJSONBody(c.Request) {
+			// Counted while the handler's decoder reads, so every decoder is covered without buffering.
+			c.Request.Body = handler.LimitJSONDepth(c.Request.Body, handler.DefaultMaxJSONDepth)
+		}
 
 		c.Next()
 
@@ -82,4 +89,20 @@ func BodyLimitWithConfig(cfg BodyLimitConfig) gin.HandlerFunc {
 			response.AbortWithCode(c, http.StatusRequestEntityTooLarge, response.ErrorCodeRequestTooLarge, cfg.ErrorMessage)
 		}
 	}
+}
+
+// isJSONBody reports whether the body may reach a JSON decoder: a declared JSON type
+// (application/json or a +json type), or no declared type at all, because the binding helpers decode
+// JSON without checking Content-Type. Declared non-JSON bodies such as uploads are left alone, since
+// brackets in binary data mean nothing.
+func isJSONBody(r *http.Request) bool {
+	contentType := r.Header.Get("Content-Type")
+	if strings.TrimSpace(contentType) == "" {
+		return true
+	}
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		return false
+	}
+	return mediaType == "application/json" || strings.HasSuffix(mediaType, "+json")
 }
