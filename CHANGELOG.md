@@ -40,6 +40,12 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   `400 COMMON.INVALID_INPUT`. It applies to every decoder, including handlers that decode the body
   themselves.
 
+### Changed
+
+- **`config.go` is split by role (API).** The 1,600-line file is now `config.go` (loading),
+  `defaults.go`, `types.go`, and three `validate*.go` files in the same package. Nothing was
+  renamed and no behavior changed. Forks that edited the file: see `UPGRADING.md`.
+
 ## v0.27.2 — 2026-12-07
 
 The v0.27.0 and v0.27.1 tags exist, but neither release was published: the release workflow

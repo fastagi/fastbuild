@@ -11,7 +11,7 @@ has an impact level:
 Newest changes come first. Merge the upstream branch, run `make check`, then work through the
 entries in order.
 
-## Unreleased — Desktop client choice
+## Unreleased — Desktop client choice and configuration files
 
 ### Low — Projects choose a desktop client
 
@@ -21,6 +21,18 @@ has no `desktop` value as an Electron project, so it does not receive `apps/desk
 
 SQLite is still not allowed for API data. `tools/guards/check-database-boundary.py` now exempts
 `apps/desktop-wails/`, which stores a user's local data.
+
+### Low — `config.go` is split into files of the same package
+
+`api/internal/infra/config/config.go` keeps `Config`, `Load`, and every environment read. Defaults
+moved to `defaults.go`, section structs to `types.go`, and validation to `validate.go`,
+`validate_auth.go`, and `validate_services.go`. No name, default, or behavior changed, and imports
+of the package are unaffected.
+
+A fork that edited `config.go` will see merge conflicts where its change touched a moved
+declaration. Reapply the change in the file that now holds the declaration; settings added inside
+`Load` merge as before. A fork guard that reads `config.go` for a declaration should read the
+package directory instead, as `tools/guards/check-*-boundary.py` now do.
 
 ## v0.27.2 — Patched `golang.org/x/net`
 
