@@ -47,6 +47,8 @@ behavior.
    go run ./cmd/fastbuild make:module <Name>
    # organization-owned data: confined to the active organization, with isolation tests
    go run ./cmd/fastbuild make:module <Name> --scope=organization
+   # user-owned data: confined to the signed-in user, with isolation tests
+   go run ./cmd/fastbuild make:module <Name> --scope=user
    ```
 
    The default route-owning shape is a **strictly flat single package** (no
@@ -146,4 +148,6 @@ question. Existing production modules are preferred evidence.
 - Do not infer starter order from imports or silently auto-enable dependencies.
 - Do not authorize organization scope from raw request IDs; use the verified
   organization context described by the contract.
+- Do not take the owner of user-scoped data from the path, query, or body; use
+  `handler.GetUserID(c)` and name `user_id` in every repository predicate.
 - Do not add product-specific behavior to the scaffold.

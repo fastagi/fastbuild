@@ -1,4 +1,4 @@
-import type { z } from 'zod';
+import type * as z from 'zod/mini';
 import { assertContract, type Accepts, type ContractResponse } from '@/http/contract';
 import { http } from '@/http/client';
 import {

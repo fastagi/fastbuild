@@ -1,12 +1,12 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { pageSchema } from '@/http/pagination';
 
 export const operatorOrganizationSchema = z.object({
-  id: z.number().int().positive(),
+  id: z.int().check(z.positive()),
   name: z.string(),
   slug: z.string(),
-  created_by: z.number().int().positive(),
-  member_count: z.number().int().min(0),
+  created_by: z.int().check(z.positive()),
+  member_count: z.int().check(z.minimum(0)),
   created_at: z.string(),
   updated_at: z.string(),
 });
@@ -14,8 +14,8 @@ export const operatorOrganizationSchema = z.object({
 export const organizationRoles = ['owner', 'admin', 'member'] as const;
 
 export const operatorMemberSchema = z.object({
-  id: z.number().int().positive(),
-  user_id: z.number().int().positive(),
+  id: z.int().check(z.positive()),
+  user_id: z.int().check(z.positive()),
   username: z.string(),
   nickname: z.string(),
   email: z.string(),

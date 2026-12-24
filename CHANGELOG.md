@@ -13,6 +13,11 @@ rotation, and patches for the advisories the release scan reported after v0.27.2
 
 ### Added
 
+- **Inner-loop MCP tools.** `fastbuild mcp` adds `context`, `route_list`, `sync_check`, `sync`,
+  `verify_changed`, `make_module`, and `make_feature`, so a coding agent can orient, generate,
+  regenerate derived artifacts, and verify without leaving MCP. `sync`, `make_module`, and
+  `make_feature` write to the project and are not marked read-only. Runs are time- and
+  output-bounded and fail with a structured error. See `api/docs/MCP.md`.
 - **Offline desktop app.** `apps/desktop-wails/` is a Go and Wails v3 app with SQLite, the OS
   credential store, a tray, and a loopback server, built on the shared UI packages.
   `make init-project DESKTOP=electron|wails|none` selects the client a project keeps.

@@ -1,4 +1,4 @@
-import type { ZodType } from 'zod';
+import type { ZodMiniType } from 'zod/mini';
 import { env } from '@/config/env';
 import { ApiErrorCode, ClientErrorCode, HttpStatusErrorCodeMap, isErrorCode } from './codes';
 
@@ -16,7 +16,7 @@ interface ApiSuccessEnvelope<T> {
 interface RequestOptions<T> {
   headers?: HeadersInit;
   responseMode?: ResponseMode;
-  schema?: ZodType<T>;
+  schema?: ZodMiniType<T>;
   signal?: AbortSignal;
 }
 
@@ -168,7 +168,7 @@ async function readJson(response: Response): Promise<unknown> {
 function parseSuccess<T>(
   payload: unknown,
   responseMode: ResponseMode,
-  schema: ZodType<T> | undefined,
+  schema: ZodMiniType<T> | undefined,
 ): T {
   let data = payload;
 

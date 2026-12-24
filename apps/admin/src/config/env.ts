@@ -1,9 +1,8 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
-const publicPathOrUrl = z
-  .string()
-  .min(1)
-  .refine(
+const publicPathOrUrl = z.string().check(
+  z.minLength(1),
+  z.refine(
     (value) => {
       if (value.startsWith('/') && !value.startsWith('//')) {
         return true;
@@ -20,38 +19,43 @@ const publicPathOrUrl = z
     {
       message: 'must be a root-relative path, HTTPS URL, or localhost HTTP URL',
     },
-  );
+  ),
+);
 
 const integerFromString = (fallback: number, minimum: number, maximum: number) =>
-  z.preprocess(
-    (value) => (value === undefined || value === '' ? fallback : Number(value)),
-    z.number().int().min(minimum).max(maximum),
+  z.pipe(
+    z.transform((value) => (value === undefined || value === '' ? fallback : Number(value))),
+    z.int().check(z.minimum(minimum), z.maximum(maximum)),
   );
 
 // Optional features mirror API optional starters and are selected at build time.
 const optionalFeatureNames = ['operator', 'organization', 'webhook', 'notification'] as const;
 export type OptionalFeature = (typeof optionalFeatureNames)[number];
 
-const optionalFeatures = z.string().transform((value, context) => {
-  const names = value
-    .split(',')
-    .map((name) => name.trim())
-    .filter(Boolean);
-  const unknown = names.filter(
-    (name) => !(optionalFeatureNames as readonly string[]).includes(name),
-  );
-  if (unknown.length > 0) {
-    context.addIssue({
-      code: 'custom',
-      message: `unknown optional features: ${unknown.join(', ')}`,
-    });
-    return z.NEVER;
-  }
-  return [...new Set(names)] as OptionalFeature[];
-});
+const optionalFeatures = z.pipe(
+  z.string(),
+  z.transform((value: string, context) => {
+    const names = value
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean);
+    const unknown = names.filter(
+      (name) => !(optionalFeatureNames as readonly string[]).includes(name),
+    );
+    if (unknown.length > 0) {
+      context.issues.push({
+        code: 'custom',
+        input: value,
+        message: `unknown optional features: ${unknown.join(', ')}`,
+      });
+      return z.NEVER;
+    }
+    return [...new Set(names)] as OptionalFeature[];
+  }),
+);
 
 const envSchema = z.object({
-  APP_NAME: z.string().trim().min(1).max(60),
+  APP_NAME: z.string().check(z.trim(), z.minLength(1), z.maxLength(60)),
   API_BASE_URL: publicPathOrUrl,
   API_TIMEOUT_MS: integerFromString(8_000, 1_000, 30_000),
   API_MAX_RESPONSE_BYTES: integerFromString(1_048_576, 16_384, 5_242_880),

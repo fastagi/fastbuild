@@ -1,6 +1,13 @@
-import { resources, type SupportedLocale } from './resources';
+import type { SupportedLocale } from './resources';
 
-export const supportedLocales = Object.keys(resources) as SupportedLocale[];
+// Listed by hand so resolving a locale never loads a message catalog. The mapped type fails
+// type-check when a locale is added to or removed from `resources` without updating this list.
+const localeIds: { [Locale in SupportedLocale]: Locale } = {
+  'en-US': 'en-US',
+  'zh-Hans': 'zh-Hans',
+};
+
+export const supportedLocales = Object.values(localeIds);
 
 export function isSupportedLocale(value: unknown): value is SupportedLocale {
   return typeof value === 'string' && supportedLocales.includes(value as SupportedLocale);

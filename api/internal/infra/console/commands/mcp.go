@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -17,15 +18,18 @@ import (
 )
 
 // MCPCommand serves the project's documents, routes, commands, and plugin registry to coding
-// agents over the Model Context Protocol. Every tool is read-only: agents discover, decide, and
-// preview here, and change the project with the CLI, where the builder sees each step.
+// agents over the Model Context Protocol, plus the inner-loop tools that orient, generate,
+// regenerate derived artifacts, and verify. The document, route, command, and plugin tools are
+// read-only: agents discover, decide, and preview here, and install with the plugin commands,
+// where the builder sees each step. The inner-loop tools that write are not marked read-only, so
+// a client can ask the builder first.
 type MCPCommand struct{ app *console.Application }
 
 func NewMCPCommand() *MCPCommand { return &MCPCommand{} }
 
 func (c *MCPCommand) Name() string { return "mcp" }
 func (c *MCPCommand) Description() string {
-	return "Serve project docs, routes, commands, and the plugin registry to coding agents over MCP (stdio)"
+	return "Serve project docs, routes, commands, the plugin registry, and inner-loop tools to coding agents over MCP (stdio)"
 }
 func (c *MCPCommand) Usage() string { return "mcp" }
 
@@ -41,12 +45,16 @@ const mcpInstructions = `FastBuild project tools. To find the rule or guide for 
 	`for the routes the API registers and command_list for the CLI. Before building a capability, theme, or page section, call ` +
 	`plugin_search with the builder's words; when a plugin's use_when matches, call plugin_info and ` +
 	`plugin_preview, then install it with the CLI: cd api && go run ./cmd/fastbuild plugin:add <name>, ` +
-	`and complete its INTEGRATION.md steps. Call plugin_doctor before declaring integration done.`
+	`and complete its INTEGRATION.md steps. Call plugin_doctor before declaring integration done. ` +
+	`For a change of your own: call context to see what is affected; generate with make_module and ` +
+	`make_feature instead of writing a starter by hand; call sync after generating or after editing ` +
+	`providers, routes, contracts, or migrations; call verify_changed before declaring the work done. ` +
+	`sync, make_module, and make_feature write to the project; every other tool only reads.`
 
 func (c *MCPCommand) Run([]string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	server := mcp.NewServer("fastbuild", currentScaffoldVersion(), mcpInstructions, append(projectTools(c.app), pluginTools()...)...)
+	server := mcp.NewServer("fastbuild", currentScaffoldVersion(), mcpInstructions, mcpTools(c.app)...)
 	return server.Serve(ctx, os.Stdin, os.Stdout)
 }
 
@@ -84,6 +92,12 @@ var (
 	sourceProperty = map[string]any{"type": "string", "description": "Registry source: a path or github:owner/repo@tag. Defaults to the project's registry."}
 	nameProperty   = map[string]any{"type": "string", "description": "Plugin name from plugin_search."}
 )
+
+// mcpTools is every tool the server exposes: project knowledge, the plugin registry, then the
+// inner loop.
+func mcpTools(app *console.Application) []mcp.Tool {
+	return slices.Concat(projectTools(app), pluginTools(), loopTools())
+}
 
 func pluginTools() []mcp.Tool {
 	return []mcp.Tool{

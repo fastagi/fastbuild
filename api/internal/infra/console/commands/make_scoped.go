@@ -784,7 +784,7 @@ func scopeOpenAPIFragment(fragment string) string {
 		"        '400':\n          $ref: '#/components/responses/InvalidInput'\n", invalid,
 		"PageResponse'\n"+unauthorized, "PageResponse'\n"+invalid+unauthorized+forbidden,
 		unauthorized, unauthorized+forbidden,
-		"resources owned by no one yet; add ownership before production use.",
+		unownedFragmentDescription,
 		"resources owned by the active organization; members read, and owners and admins write.",
 	)
 	return replacer.Replace(fragment)

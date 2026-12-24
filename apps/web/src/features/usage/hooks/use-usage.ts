@@ -3,13 +3,9 @@
 import { useQuery } from '@tanstack/react-query';
 
 import { usageService } from '@/features/usage/services/usage-service';
+import { usageKeys } from '@/features/usage/query-keys';
 
-export const usageKeys = {
-  all: ['usage'] as const,
-  user: () => [...usageKeys.all, 'user'] as const,
-  organization: (organizationId: number) =>
-    [...usageKeys.all, 'organization', organizationId] as const,
-};
+export { usageKeys };
 
 export function useUserUsage() {
   return useQuery({
