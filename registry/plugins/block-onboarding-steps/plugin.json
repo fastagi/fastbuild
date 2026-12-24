@@ -10,6 +10,6 @@
     "the builder asks for a getting-started checklist or stepper",
     "a console home page needs setup progress until the account is ready"
   ],
-  "fastbuild": "0.28.0",
+  "fastbuild": "0.29.0",
   "requires": {}
 }

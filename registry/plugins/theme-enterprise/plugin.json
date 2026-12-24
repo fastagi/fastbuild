@@ -10,7 +10,7 @@
     "the builder asks for a corporate, enterprise, or blue look",
     "tables and dashboards need slightly tighter spacing without changing components"
   ],
-  "fastbuild": "0.28.0",
+  "fastbuild": "0.29.0",
   "requires": {},
   "wiring": [
     { "slot": "web.theme", "lines": ["@import \"./presets/enterprise.css\";"] },

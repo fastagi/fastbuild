@@ -10,7 +10,7 @@
     "the builder asks for a warm, friendly, soft, or editorial look",
     "long text should be comfortable to read in light and dark mode"
   ],
-  "fastbuild": "0.28.0",
+  "fastbuild": "0.29.0",
   "requires": {},
   "wiring": [
     { "slot": "web.theme", "lines": ["@import \"./presets/warm.css\";"] },

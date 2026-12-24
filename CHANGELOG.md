@@ -8,43 +8,13 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 
 ### Added
 
-- **Offline desktop app.** `apps/desktop-wails/` is a Go and Wails v3 app with SQLite, the OS
-  credential store, a tray, and a loopback server, built on the shared UI packages.
-  `make init-project DESKTOP=electron|wails|none` selects the client a project keeps.
-- **Embeddings (API).** `ai.Manager.Embed` returns one vector per input text through the optional
-  `EmbeddingProvider` seam, implemented by the built-in OpenAI adapter. The model is always
-  explicit, a batch holds at most 96 texts so its vectors fit the response limit, and a response
-  that does not align with the inputs fails instead of returning misordered vectors. See `api/docs/AI.md`.
-- **Tool calling (API).** `ai.Manager.GenerateWithTools` runs one turn of a tool conversation through
-  the optional `ToolProvider` seam, implemented by the built-in OpenAI adapter. The capability
-  never runs a tool: the caller executes and authorizes each call and passes the results back with
-  the opaque conversation state. Calls to tools that were not offered, or with malformed
-  arguments, are rejected.
-- **Cache tracing (API).** `tracing.TraceCache` wraps any `cache.Store` with one span per operation
-  (`cache.get`, `cache.set`, ...) carrying the adapter label and hit or miss. Keys and values are
-  never exported.
-
-### Security
-
-- **Rate limits count an IPv6 `/64` as one client (API).** The global limit, `ByRoute`, `ByAPIKey`
-  without a key, and the per-IP authentication abuse limits now key on
-  `ratelimit.ClientNetwork(c)`: the address for IPv4, the enclosing `/64` for IPv6. A client could
-  previously get a fresh budget from every address in its own allocation. Custom limits keyed by
-  `c.ClientIP()` should switch to it.
-- **The default per-network login limit rises from 20 to 60 attempts per 5 minutes (API).** People
-  on one office or campus network share one IPv4 address or one IPv6 `/64`, and so one budget. The
-  per-account limit of 10 attempts per 15 minutes is unchanged. Set `AUTH_RATE_LIMIT_LOGIN_IP_MAX`
-  to keep the old value.
-- **JSON request bodies may nest at most 64 levels (API).** `BodyLimit` stops reading a JSON body,
-  or one with no `Content-Type`, that nests arrays and objects deeper, and the request gets
-  `400 COMMON.INVALID_INPUT`. It applies to every decoder, including handlers that decode the body
-  themselves.
-
-### Changed
-
-- **`config.go` is split by role (API).** The 1,600-line file is now `config.go` (loading),
-  `defaults.go`, `types.go`, and three `validate*.go` files in the same package. Nothing was
-  renamed and no behavior changed. Forks that edited the file: see `UPGRADING.md`.
+- **Shared token contract and theme.** `@fastbuild/tokens` defines the Soft Neutral contract
+  (neutral surfaces, Rhine blue brand, tone pairs, radii, shadows, motion, Inter and CJK font stack)
+  in CSS, TypeScript, and React Native form, and `@fastbuild/ui/theme.css` is the one Tailwind
+  `@theme inline` mapping. Web, the Admin Console, and both desktop clients import them; Web's legacy
+  token names are renamed and `tools/guards/check-shared-tokens.py` keeps them out. The three theme
+  plugins and six blocks that use the tokens move to 0.2.0. See `UPGRADING.md`.
+- **Admin Console uses `zod/mini`**, which keeps application JavaScript under its bundle budget.
 
 ### Changed
 
@@ -72,16 +42,58 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 - `make dev` no longer fails with `corepack: command not found` on Node.js 25 and later, which ship
   without Corepack; it uses the `pnpm` on `PATH`.
 
+## v0.28.0 — 2026-12-23
+
+Embeddings and tool calling for the AI capability, rate limits that hold against IPv6 address
+rotation, and patches for the advisories the release scan reported after v0.27.2.
+
+### Added
+
+- **Offline desktop app.** `apps/desktop-wails/` is a Go and Wails v3 app with SQLite, the OS
+  credential store, a tray, and a loopback server, built on the shared UI packages.
+  `make init-project DESKTOP=electron|wails|none` selects the client a project keeps.
+- **Embeddings (API).** `ai.Manager.Embed` returns one vector per input text through the optional
+  `EmbeddingProvider` seam, implemented by the built-in OpenAI adapter. The model is always
+  explicit, a batch holds at most 96 texts so its vectors fit the response limit, and a response
+  that does not align with the inputs fails instead of returning misordered vectors. See `api/docs/AI.md`.
+- **Tool calling (API).** `ai.Manager.GenerateWithTools` runs one turn of a tool conversation through
+  the optional `ToolProvider` seam, implemented by the built-in OpenAI adapter. The capability
+  never runs a tool: the caller executes and authorizes each call and passes the results back with
+  the opaque conversation state. Calls to tools that were not offered, or with malformed
+  arguments, are rejected.
+- **Cache tracing (API).** `tracing.TraceCache` wraps any `cache.Store` with one span per operation
+  (`cache.get`, `cache.set`, ...) carrying the adapter label and hit or miss. Keys and values are
+  never exported.
+
+### Changed
+
+- **`config.go` is split by role (API).** The 1,600-line file is now `config.go` (loading),
+  `defaults.go`, `types.go`, and three `validate*.go` files in the same package. Nothing was
+  renamed and no behavior changed. Forks that edited the file: see `UPGRADING.md`.
+
 ### Security
 
+- **Rate limits count an IPv6 `/64` as one client (API).** The global limit, `ByRoute`, `ByAPIKey`
+  without a key, and the per-IP authentication abuse limits now key on
+  `ratelimit.ClientNetwork(c)`: the address for IPv4, the enclosing `/64` for IPv6. A client could
+  previously get a fresh budget from every address in its own allocation. Custom limits keyed by
+  `c.ClientIP()` should switch to it.
+- **The default per-network login limit rises from 20 to 60 attempts per 5 minutes (API).** People
+  on one office or campus network share one IPv4 address or one IPv6 `/64`, and so one budget. The
+  per-account limit of 10 attempts per 15 minutes is unchanged. Set `AUTH_RATE_LIMIT_LOGIN_IP_MAX`
+  to keep the old value.
+- **JSON request bodies may nest at most 64 levels (API).** `BodyLimit` stops reading a JSON body,
+  or one with no `Content-Type`, that nests arrays and objects deeper, and the request gets
+  `400 COMMON.INVALID_INPUT`. It applies to every decoder, including handlers that decode the body
+  themselves.
 - **Go 1.26.12 and `golang.org/x/net` 0.64.0.** `api/go.mod`, `apps/desktop-wails/go.mod`, the API
   builder image, and its pinned digest move from 1.26.11 (GO-2026-7037, GO-2026-7039, GO-2026-7049,
   GO-2026-7051, GO-2026-7052). `golang.org/x/net` moves from 0.62.0 (GO-2026-7052).
 - **vite and semver.** Admin resolves vite 8.3.7 and Web vite 7.3.8 (GHSA-p4f5-76q4-ffq7). Both
   apps override `semver` to 6.3.2 and 7.8.6 (GHSA-rfgr-cjwv-66j6).
-- **Web axios, es-toolkit, and parse5.** Web requires `axios` ^1.22.0 (GHSA-26pv-57r2-4g6r,
-  GHSA-6746-99mh-37fc) and overrides `es-toolkit` to 1.53.1 (GHSA-mc5p-3gj7-h877) and `parse5` to
-  8.1.1 (GHSA-wp8c-jm64-5g84).
+- **axios, es-toolkit, and parse5 (Web).** axios moves to 1.23.0 (GHSA-26pv-57r2-4g6r,
+  GHSA-6746-99mh-37fc). Overrides pin es-toolkit 1.53.1 (GHSA-mc5p-3gj7-h877) and parse5 8.1.1
+  (GHSA-wp8c-jm64-5g84).
 
 ## v0.27.2 — 2026-12-07
 

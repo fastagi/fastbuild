@@ -10,6 +10,6 @@
     "a page needs a consistent error or no-access panel with a retry action",
     "the builder asks for empty, error, or permission states"
   ],
-  "fastbuild": "0.28.0",
+  "fastbuild": "0.29.0",
   "requires": {}
 }

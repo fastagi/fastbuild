@@ -10,6 +10,6 @@
     "the builder asks for KPI, metric, or stat cards with a trend",
     "a console home page should summarize usage, revenue, or activity"
   ],
-  "fastbuild": "0.28.0",
+  "fastbuild": "0.29.0",
   "requires": {}
 }

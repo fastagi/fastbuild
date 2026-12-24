@@ -10,7 +10,7 @@
     "the builder asks for a dark, midnight, neon, or high-contrast look",
     "the brand needs a vivid accent that stays readable on dark surfaces"
   ],
-  "fastbuild": "0.28.0",
+  "fastbuild": "0.29.0",
   "requires": {},
   "wiring": [
     { "slot": "web.theme", "lines": ["@import \"./presets/midnight.css\";"] },

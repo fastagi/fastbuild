@@ -10,6 +10,6 @@
     "the builder asks for a pricing table or plan comparison",
     "one plan should be recommended with a highlight"
   ],
-  "fastbuild": "0.28.0",
+  "fastbuild": "0.29.0",
   "requires": {}
 }

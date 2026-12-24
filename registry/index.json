@@ -60,7 +60,7 @@
         "the builder asks for KPI, metric, or stat cards with a trend",
         "a console home page should summarize usage, revenue, or activity"
       ],
-      "fastbuild": "0.28.0",
+      "fastbuild": "0.29.0",
       "requires": {},
       "files": {
         "apps/web/src/components/blocks/dashboard-stats/dashboard-stats.test.tsx": "8e2685b364dc1663c19fed245a8ea17ce0d9700941c9715c460137a4bf406f67",
@@ -127,7 +127,7 @@
         "a page needs a consistent error or no-access panel with a retry action",
         "the builder asks for empty, error, or permission states"
       ],
-      "fastbuild": "0.28.0",
+      "fastbuild": "0.29.0",
       "requires": {},
       "files": {
         "apps/web/src/components/blocks/empty-state/empty-state.test.tsx": "f771a57c1b97fd641887d89907e43e70877469129d902b344b53cd92a1b9a059",
@@ -194,7 +194,7 @@
         "the builder asks for a getting-started checklist or stepper",
         "a console home page needs setup progress until the account is ready"
       ],
-      "fastbuild": "0.28.0",
+      "fastbuild": "0.29.0",
       "requires": {},
       "files": {
         "apps/web/src/components/blocks/onboarding-steps/index.tsx": "ed9d69302e03e36c2de97d4231f92ef04cb586ed54dc08cc560f1e9620c9bb2b",
@@ -227,7 +227,7 @@
         "the builder asks for a pricing table or plan comparison",
         "one plan should be recommended with a highlight"
       ],
-      "fastbuild": "0.28.0",
+      "fastbuild": "0.29.0",
       "requires": {},
       "files": {
         "apps/web/src/components/blocks/pricing-table/index.tsx": "15ce142e6fcc8cba5cea8f000203b9be99db06d1b0cbbd3455021d72d7c60eff",
@@ -260,7 +260,7 @@
         "several groups of preferences should share one page with navigation",
         "the builder asks for a settings layout with a danger zone"
       ],
-      "fastbuild": "0.28.0",
+      "fastbuild": "0.29.0",
       "requires": {},
       "files": {
         "apps/web/src/components/blocks/settings-page/index.tsx": "7f99ef6eafa86cc5b24496c3009d50fce543bbb5177b8b93fc401479afc22f0c",
@@ -394,7 +394,7 @@
         "members must search shared documents, including Chinese text",
         "a later AI feature needs a store of organization documents to answer from"
       ],
-      "fastbuild": "0.28.0",
+      "fastbuild": "0.29.0",
       "requires": {
         "starters": [
           "organization"
@@ -715,7 +715,7 @@
         "the builder asks for a corporate, enterprise, or blue look",
         "tables and dashboards need slightly tighter spacing without changing components"
       ],
-      "fastbuild": "0.28.0",
+      "fastbuild": "0.29.0",
       "requires": {},
       "wiring": [
         {
@@ -762,7 +762,7 @@
         "the builder asks for a dark, midnight, neon, or high-contrast look",
         "the brand needs a vivid accent that stays readable on dark surfaces"
       ],
-      "fastbuild": "0.28.0",
+      "fastbuild": "0.29.0",
       "requires": {},
       "wiring": [
         {
@@ -809,7 +809,7 @@
         "the builder asks for a warm, friendly, soft, or editorial look",
         "long text should be comfortable to read in light and dark mode"
       ],
-      "fastbuild": "0.28.0",
+      "fastbuild": "0.29.0",
       "requires": {},
       "wiring": [
         {

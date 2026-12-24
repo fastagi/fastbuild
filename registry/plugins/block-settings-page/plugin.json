@@ -10,6 +10,6 @@
     "several groups of preferences should share one page with navigation",
     "the builder asks for a settings layout with a danger zone"
   ],
-  "fastbuild": "0.28.0",
+  "fastbuild": "0.29.0",
   "requires": {}
 }

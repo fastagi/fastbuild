@@ -11,7 +11,7 @@ has an impact level:
 Newest changes come first. Merge the upstream branch, run `make check`, then work through the
 entries in order.
 
-## Unreleased — Desktop client choice, shared token contract, and configuration files
+## Unreleased — Shared token contract
 
 ### High — Web legacy design tokens are renamed
 
@@ -76,22 +76,34 @@ presets. The groups, for illustration:
   `--radius-pill`.
 - Shadows: `--shadow-card`, `--shadow-pop`, `--shadow-sheet`.
 
-`theme-midnight`, `theme-enterprise`, and `theme-warm` are 0.2.0 (fastbuild 0.28.0); upgrade them.
+`theme-midnight`, `theme-enterprise`, and `theme-warm` are 0.2.0 (fastbuild 0.29.0); upgrade them.
 
-`block-dashboard-stats`, `block-empty-state`, `block-onboarding-steps`, `block-pricing-table`, `block-settings-page`, and `knowledge-base` also moved to 0.2.0 (fastbuild 0.28.0) because their files use the new tokens; update installed copies with `plugin:update`.
+`block-dashboard-stats`, `block-empty-state`, `block-onboarding-steps`, `block-pricing-table`, `block-settings-page`, and `knowledge-base` also moved to 0.2.0 (fastbuild 0.29.0) because their files use the new tokens; update installed copies with `plugin:update`.
 
 ### Medium — Admin uses `zod/mini`; Inter is self-hosted
 
 Admin imports `zod/mini` instead of classic `zod` (a lint rule enforces it). Web and Admin add
 `@fontsource-variable/inter` and import it in their entry; Desktop keeps the system font stack.
 
-### Medium — Go 1.26.12 is the minimum toolchain
+## v0.28.0 — IPv6 rate limits, AI embeddings and tools, patched dependencies
 
-`api/go.mod` and `apps/desktop-wails/go.mod` declare `go 1.26.12`, and `api/Dockerfile` pins the
-matching builder image by digest. Install Go 1.26.12 or newer, or let the Go toolchain download it.
-A fork that pins its own builder image should move it to 1.26.12 and update the digest in
-`tools/guards/check-container-supply-chain.py` and `api/scripts/verify-container.sh`. Admin and Web
-also gain `semver` overrides and patched vite; take the `pnpm-workspace.yaml` lines and reinstall.
+### Medium — Rate limits count an IPv6 `/64` as one client
+
+The global limit, `ByRoute`, `ByAPIKey` without a key, and the per-IP authentication limits key on
+`ratelimit.ClientNetwork(c)`: the address for IPv4, the enclosing `/64` for IPv6. IPv4 clients see
+no change. IPv6 clients on one shared network, such as an office, now share one budget, as clients
+behind one IPv4 address always have.
+
+- A custom limit keyed by `c.ClientIP()` still counts every IPv6 address separately. Switch its
+  key function to `ratelimit.ClientNetwork`.
+- The default per-network login limit rises from 20 to 60 attempts per 5 minutes to allow for
+  shared networks. A fork that sets `AUTH_RATE_LIMIT_LOGIN_IP_MAX` keeps its value. Review other
+  per-network limits you sized for one device per address.
+
+### Low — JSON request bodies may nest at most 64 levels
+
+`BodyLimit` rejects a deeper JSON body with `400 COMMON.INVALID_INPUT`. An endpoint that accepts
+arbitrarily nested documents must take them as a file upload or a non-JSON media type.
 
 ### Low — Projects choose a desktop client
 
@@ -113,6 +125,15 @@ A fork that edited `config.go` will see merge conflicts where its change touched
 declaration. Reapply the change in the file that now holds the declaration; settings added inside
 `Load` merge as before. A fork guard that reads `config.go` for a declaration should read the
 package directory instead, as `tools/guards/check-*-boundary.py` now do.
+
+### Medium — Go 1.26.12 is the minimum toolchain
+
+`api/go.mod` and `apps/desktop-wails/go.mod` declare `go 1.26.12`, and `api/Dockerfile` pins the
+matching builder image by digest. Install Go 1.26.12 or newer, or let the Go toolchain download it.
+A fork that pins its own builder image should move it to 1.26.12 and update the digest in
+`tools/guards/check-container-supply-chain.py` and `api/scripts/verify-container.sh`. Admin and Web
+also gain `semver` overrides and patched vite; take the `pnpm-workspace.yaml` lines and reinstall. Web
+also moves axios to `^1.22.0` and overrides `es-toolkit` and `parse5`.
 
 ## v0.27.2 — Patched `golang.org/x/net`
 
