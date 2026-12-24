@@ -65,6 +65,18 @@ func PruneAuthenticationSessions(
 	return maintainer.PruneAuthenticationSessions(ctx, batch)
 }
 
+// PruneExpiredSignInState removes one bounded batch of expired MFA challenges and OIDC states.
+func PruneExpiredSignInState(
+	ctx context.Context,
+	maintainer domain.AuthenticationSessionMaintainer,
+	batch int,
+) (int64, error) {
+	if maintainer == nil {
+		return 0, ErrAuthenticationSessionMaintainerUnavailable
+	}
+	return maintainer.PruneExpiredSignInState(ctx, batch)
+}
+
 // PruneRateLimitBuckets deletes expired shared rate-limit buckets in bounded batches.
 func PruneRateLimitBuckets(ctx context.Context, db *sql.DB, batch, maxBatches int) (int64, error) {
 	deleted, err := ratelimit.PruneExpiredBuckets(ctx, db, batch, maxBatches)
