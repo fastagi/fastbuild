@@ -6,6 +6,11 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 
 ## Unreleased
 
+## v0.28.0 — 2026-12-23
+
+Embeddings and tool calling for the AI capability, rate limits that hold against IPv6 address
+rotation, and patches for the advisories the release scan reported after v0.27.2.
+
 ### Added
 
 - **Offline desktop app.** `apps/desktop-wails/` is a Go and Wails v3 app with SQLite, the OS
@@ -24,6 +29,12 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   (`cache.get`, `cache.set`, ...) carrying the adapter label and hit or miss. Keys and values are
   never exported.
 
+### Changed
+
+- **`config.go` is split by role (API).** The 1,600-line file is now `config.go` (loading),
+  `defaults.go`, `types.go`, and three `validate*.go` files in the same package. Nothing was
+  renamed and no behavior changed. Forks that edited the file: see `UPGRADING.md`.
+
 ### Security
 
 - **Rate limits count an IPv6 `/64` as one client (API).** The global limit, `ByRoute`, `ByAPIKey`
@@ -39,12 +50,14 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   or one with no `Content-Type`, that nests arrays and objects deeper, and the request gets
   `400 COMMON.INVALID_INPUT`. It applies to every decoder, including handlers that decode the body
   themselves.
-
-### Changed
-
-- **`config.go` is split by role (API).** The 1,600-line file is now `config.go` (loading),
-  `defaults.go`, `types.go`, and three `validate*.go` files in the same package. Nothing was
-  renamed and no behavior changed. Forks that edited the file: see `UPGRADING.md`.
+- **Go 1.26.12 and `golang.org/x/net` 0.64.0.** `api/go.mod`, `apps/desktop-wails/go.mod`, the API
+  builder image, and its pinned digest move from 1.26.11 (GO-2026-7037, GO-2026-7039, GO-2026-7049,
+  GO-2026-7051, GO-2026-7052). `golang.org/x/net` moves from 0.62.0 (GO-2026-7052).
+- **vite and semver.** Admin resolves vite 8.3.7 and Web vite 7.3.8 (GHSA-p4f5-76q4-ffq7). Both
+  apps override `semver` to 6.3.2 and 7.8.6 (GHSA-rfgr-cjwv-66j6).
+- **axios, es-toolkit, and parse5 (Web).** axios moves to 1.23.0 (GHSA-26pv-57r2-4g6r,
+  GHSA-6746-99mh-37fc). Overrides pin es-toolkit 1.53.1 (GHSA-mc5p-3gj7-h877) and parse5 8.1.1
+  (GHSA-wp8c-jm64-5g84).
 
 ## v0.27.2 — 2026-12-07
 
