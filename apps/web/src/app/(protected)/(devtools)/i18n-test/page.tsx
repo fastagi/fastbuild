@@ -47,7 +47,7 @@ export default function I18nTestPage() {
           </CardHeader>
           <CardContent className="pt-6 space-y-4">
             <div className="flex items-center gap-3 p-3 rounded-lg bg-background/50 border border-border/50 group-hover:border-primary/20 transition-colors">
-              <CheckCircle2 className="w-5 h-5 text-success" />
+              <CheckCircle2 className="w-5 h-5 text-success-strong" />
               <div className="flex-1">
                 <p className="text-sm font-semibold text-muted-foreground mb-1 uppercase tracking-wider">t(&apos;title&apos;)</p>
                 <p className="text-xl font-medium">{tLevel1('title')}</p>
@@ -64,7 +64,7 @@ export default function I18nTestPage() {
           <CardHeader className="bg-info/10 border-b border-info/10">
              <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <div className="p-2 bg-info rounded-lg text-info-foreground shadow-lg shadow-info/20">
+                <div className="p-2 bg-info rounded-lg text-primary-foreground shadow-lg shadow-info/20">
                   <Layers className="w-5 h-5" />
                 </div>
                 <CardTitle className="text-xl">Scope: <code className="text-info font-bold">test...level2</code></CardTitle>
@@ -97,10 +97,10 @@ export default function I18nTestPage() {
           <CardHeader className="bg-warning/10 border-b border-warning/10">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <div className="p-2 bg-warning rounded-lg text-warning-foreground shadow-lg shadow-warning/20">
+                <div className="p-2 bg-warning rounded-lg text-warning-strong shadow-lg shadow-warning/20">
                   <Layers className="w-5 h-5" />
                 </div>
-                <CardTitle className="text-xl">Scope: <code className="text-warning-foreground font-mono">level4</code></CardTitle>
+                <CardTitle className="text-xl">Scope: <code className="text-warning-strong font-mono">level4</code></CardTitle>
               </div>
               <Badge variant="outline" className="bg-background/50 border-warning/30">Level 4 Deep</Badge>
             </div>
@@ -108,7 +108,7 @@ export default function I18nTestPage() {
           <CardContent className="pt-6 space-y-6">
             <div className="bg-background/40 p-6 rounded-xl border-2 border-dashed border-warning/20 group-hover:border-warning/40 transition-all">
               <div className="space-y-4">
-                <div className="flex items-center gap-2 text-warning-foreground font-semibold">
+                <div className="flex items-center gap-2 text-warning-strong font-semibold">
                   <span>{tLevel4('title')}</span>
                   <ChevronRight className="w-4 h-4" />
                 </div>

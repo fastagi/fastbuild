@@ -11,6 +11,80 @@ has an impact level:
 Newest changes come first. Merge the upstream branch, run `make check`, then work through the
 entries in order.
 
+## Unreleased — Shared token contract
+
+### High — Web legacy design tokens are renamed
+
+Web, Admin, Desktop, and Desktop (Wails) now share `@fastbuild/tokens/tokens.css` (Soft Neutral
+contract) and `@fastbuild/ui/theme.css` (the single Tailwind `@theme inline` mapping). Web's
+`themes/primitives.css`, `light.css`, and `dark.css` and Admin's `src/styles/tokens.css` are
+deleted; `apps/web/src/themes/index.css` keeps only the `web.theme` slot. Rename utilities (and
+`var(--name)`) in fork code; the prefix (`bg-`, `text-`, `border-`, `ring-`, ...) stays:
+
+| Old | New |
+|---|---|
+| `bg-canvas`, `surface-1` | `background` |
+| `bg-surface`, `surface-2` | `card` |
+| `bg-subtle`, `surface-3` | `sunken` |
+| `text-main` | `foreground` |
+| `text-subtle`, `text-muted` | `muted-foreground` |
+| `text-on-brand` | `primary-foreground` |
+| `border-main` | `border` |
+| `border-subtle` | `stroke` |
+| `border-strong` | `input` |
+| `brand-panel`, `brand-panel-deep` | `primary` |
+| `brand-panel-foreground` | `primary-foreground` |
+| `brand-panel-action` | `secondary` |
+| `brand-panel-action-foreground` | `secondary-foreground` |
+| `error`, `error-subtle` | `danger`, `danger-subtle` |
+| `highlight`, `highlight-subtle` | `brand`, `brand-subtle` |
+| `primary-subtle` | `brand-subtle` |
+| `primary-strong`, `primary-deeper` | `brand-strong` |
+| `secondary-subtle` | `muted` |
+| `secondary-deeper` | `border` |
+
+The rename applies to the legacy `text-text-subtle` and `text-text-muted` utilities; the new
+`text-subtle` utility (the `--subtle` token) is valid and is not flagged.
+
+`text-success` and `text-warning` become `text-success-strong` and `text-warning-strong` so text
+meets WCAG AA. `tools/guards/check-shared-tokens.py` (in `make governance`) fails on any legacy name.
+
+### High — Custom themes must set the new tokens
+
+A fork theme (or an older theme plugin) must set, in `:root` and `.dark`, every color and shadow
+token defined on `:root` in `packages/tokens/css/tokens.css`, and every radius token in `:root`.
+Font, ease, and motion tokens, and tokens whose value is a plain `var(--x)` alias such as
+`--sidebar-primary`, are optional. Otherwise the app looks half-themed. The guard
+(`check_theme_presets` in `tools/guards/check-shared-tokens.py`) enforces exactly this for plugin
+presets. The groups, for illustration:
+
+- Surfaces: `background`, `panel`, `card`, `sunken`, `surface`, `popover`, `muted`, `accent`,
+  `secondary`, `primary`, `sidebar`, `material`, `material-strong`, `material-edge`,
+  `material-shadow`.
+- Text: `foreground`, `muted-foreground`, `subtle`, `card-foreground`, `popover-foreground`,
+  `accent-foreground`, `secondary-foreground`, `primary-foreground`, `brand-foreground`,
+  `destructive-foreground`, `sidebar-foreground`.
+- Lines and focus: `border`, `stroke`, `hover`, `input`, `ring`, `sidebar-border`.
+- Brand: `brand`, `brand-strong`, `brand-subtle`.
+- Status: `success`, `success-strong`, `success-subtle`, `warning`, `warning-strong`,
+  `warning-subtle`, `danger`, `danger-strong`, `danger-subtle`, `info`, `info-subtle`,
+  `destructive`.
+- Tones: `--tone-{gray,blue,green,amber,pink,violet,red}-bg` and `-fg`.
+- Charts: `--chart-1` through `--chart-5` (utilities `bg-chart-1`, ...).
+- Gradient and switch: `--primary-from`, `--primary-to`, `--primary-ring`, `--switch-off`.
+- Radii (`:root` only): `--radius`, `--radius-panel`, `--radius-card`, `--radius-control`,
+  `--radius-pill`.
+- Shadows: `--shadow-card`, `--shadow-pop`, `--shadow-sheet`.
+
+`theme-midnight`, `theme-enterprise`, and `theme-warm` are 0.2.0 (fastbuild 0.29.0); upgrade them.
+
+`block-dashboard-stats`, `block-empty-state`, `block-onboarding-steps`, `block-pricing-table`, `block-settings-page`, and `knowledge-base` also moved to 0.2.0 (fastbuild 0.29.0) because their files use the new tokens; update installed copies with `plugin:update`.
+
+### Medium — Admin uses `zod/mini`; Inter is self-hosted
+
+Admin imports `zod/mini` instead of classic `zod` (a lint rule enforces it). Web and Admin add
+`@fontsource-variable/inter` and import it in their entry; Desktop keeps the system font stack.
+
 ## v0.28.0 — IPv6 rate limits, AI embeddings and tools, patched dependencies
 
 ### Medium — Rate limits count an IPv6 `/64` as one client

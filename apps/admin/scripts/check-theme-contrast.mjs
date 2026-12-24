@@ -36,6 +36,25 @@ const checks = [
   ['success-strong', 'success-subtle'],
   ['warning-strong', 'warning-subtle'],
   ['danger-strong', 'danger-subtle'],
+  // Primary buttons paint a gradient between these stops; tone badges pair fg on bg.
+  ['primary-foreground', 'primary-from'],
+  ['primary-foreground', 'primary-to'],
+  ...['gray', 'blue', 'green', 'amber', 'pink', 'violet', 'red'].map((tone) => [
+    `tone-${tone}-fg`,
+    `tone-${tone}-bg`,
+  ]),
+];
+
+// Focus rings are non-text indicators: WCAG 1.4.11 asks for 3:1 against what they touch.
+const minimumNonTextContrast = 3;
+const nonTextChecks = [
+  ['ring', 'background'],
+  ['ring', 'card'],
+  ['ring', 'popover'],
+  ['ring', 'sunken'],
+  ['ring', 'secondary'],
+  ['ring', 'muted'],
+  ['ring', 'accent'],
 ];
 
 function stripComments(source) {
@@ -56,12 +75,17 @@ function readBlocks(file) {
   return blocks;
 }
 
-// Local stylesheets imported by a stylesheet, in order (package imports are skipped).
+// Stylesheets imported by a stylesheet, in order: local files plus the shared token contract
+// (@fastbuild/tokens/tokens.css). Other package imports declare no tokens and are skipped.
+const sharedTokens = resolve(adminRoot, '../../packages/tokens/css/tokens.css');
 function localImports(file) {
   const source = stripComments(readFileSync(file, 'utf8'));
-  return [...source.matchAll(/@import\s+['"](\.[^'"]+)['"]/g)].map((match) =>
-    resolve(dirname(file), match[1]),
-  );
+  return [...source.matchAll(/@import\s+['"]([^'"]+)['"]/g)].flatMap((match) => {
+    if (match[1].startsWith('.')) {
+      return [resolve(dirname(file), match[1])];
+    }
+    return match[1] === '@fastbuild/tokens/tokens.css' ? [sharedTokens] : [];
+  });
 }
 
 // Token values for one mode after the cascade of the given stylesheets.
@@ -94,7 +118,7 @@ function oklchToLinearSrgb(lightness, chroma, hue) {
   ];
 }
 
-function luminance(token, tokens, seen = new Set()) {
+function parseColor(token, tokens, seen = new Set()) {
   if (seen.has(token)) {
     throw new Error(`Circular color token: --${token}`);
   }
@@ -104,24 +128,45 @@ function luminance(token, tokens, seen = new Set()) {
   }
   const reference = /^var\(--([a-z0-9-]+)\)$/i.exec(value)?.[1];
   if (reference) {
-    return luminance(reference, tokens, new Set([...seen, token]));
+    return parseColor(reference, tokens, new Set([...seen, token]));
   }
   const color =
     /^oklch\(\s*([\d.]+)(%?)\s+([\d.]+)\s+([\d.]+)\s*(?:\/\s*([\d.]+)(%?)\s*)?\)$/i.exec(value);
   if (!color) {
-    throw new Error(`Unsupported color value for --${token}: ${value} (use opaque oklch())`);
+    throw new Error(`Unsupported color value for --${token}: ${value} (use oklch())`);
   }
   const alpha = color[5] === undefined ? 1 : Number(color[5]) / (color[6] ? 100 : 1);
-  if (alpha < 1) {
-    throw new Error(`--${token} is translucent (${value}); readable pairs need opaque colors`);
-  }
   const lightness = Number(color[1]) / (color[2] ? 100 : 1);
-  const [r, g, b] = oklchToLinearSrgb(lightness, Number(color[3]), Number(color[4]));
+  return { rgb: oklchToLinearSrgb(lightness, Number(color[3]), Number(color[4])), alpha };
+}
+
+// Blends a translucent color over an opaque one the way browsers do: per channel in
+// gamma-encoded sRGB, then back to linear light for luminance.
+const encode = (value) => (value <= 0.0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055);
+const decode = (value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+function composite(color, backdrop) {
+  return color.rgb.map((channel, index) =>
+    decode(encode(channel) * color.alpha + encode(backdrop[index]) * (1 - color.alpha)),
+  );
+}
+
+// Opaque linear-sRGB color of a token: translucent tokens are blended over the backdrop.
+function resolveColor(token, tokens, backdrop) {
+  const color = parseColor(token, tokens);
+  return color.alpha < 1 ? composite(color, backdrop) : color.rgb;
+}
+
+function luminanceOf([r, g, b]) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+// The page background is the final backdrop for translucent surfaces; a translucent foreground is
+// blended over its pair's (composited) surface.
 function contrast(foreground, background, tokens) {
-  const [lighter, darker] = [luminance(foreground, tokens), luminance(background, tokens)].sort(
+  const page = resolveColor('background', tokens, [1, 1, 1]);
+  const surface = resolveColor(background, tokens, page);
+  const text = resolveColor(foreground, tokens, surface);
+  const [lighter, darker] = [luminanceOf(text), luminanceOf(surface)].sort(
     (left, right) => right - left,
   );
   return (lighter + 0.05) / (darker + 0.05);
@@ -133,13 +178,17 @@ let checked = 0;
 function checkLayers(label, files) {
   for (const mode of ['light', 'dark']) {
     const tokens = cascade(files, mode);
-    for (const [foreground, background] of checks) {
+    const pairs = [
+      ...checks.map((pair) => [...pair, minimumTextContrast]),
+      ...nonTextChecks.map((pair) => [...pair, minimumNonTextContrast]),
+    ];
+    for (const [foreground, background, minimum] of pairs) {
       checked += 1;
       try {
         const ratio = contrast(foreground, background, tokens);
-        if (ratio < minimumTextContrast) {
+        if (ratio < minimum) {
           failures.push(
-            `${label} ${mode}: --${foreground} on --${background} is ${ratio.toFixed(2)}:1`,
+            `${label} ${mode}: --${foreground} on --${background} is ${ratio.toFixed(2)}:1, needs ${minimum}:1`,
           );
         }
       } catch (error) {

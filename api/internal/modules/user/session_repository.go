@@ -400,6 +400,37 @@ func (r *repository) pruneAuthenticationSessions(ctx context.Context, cutoff tim
 	return result.RowsAffected, nil
 }
 
+// pruneExpiredSignInState deletes up to batch MFA challenges and up to batch OIDC states that
+// expired at or before now, oldest first.
+func (r *repository) pruneExpiredSignInState(ctx context.Context, now time.Time, batch int) (int64, error) {
+	db, err := r.withContext(ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	var deleted int64
+	for _, model := range []any{&MFAChallengePO{}, &SSOOIDCStatePO{}} {
+		var ids []string
+		err = db.Model(model).
+			Where("expires_at <= ?", now).
+			Order("expires_at ASC").
+			Limit(batch).
+			Pluck("id", &ids).Error
+		if err != nil {
+			return deleted, authenticationPersistenceError("select expired sign-in state", err)
+		}
+		if len(ids) == 0 {
+			continue
+		}
+		result := db.Where("id IN ?", ids).Delete(model)
+		if result.Error != nil {
+			return deleted, authenticationPersistenceError("prune expired sign-in state", result.Error)
+		}
+		deleted += result.RowsAffected
+	}
+	return deleted, nil
+}
+
 func revokeUserSessionsDB(db *gorm.DB, userID uint, now time.Time, reason string) error {
 	if userID == 0 {
 		return domain.ErrInvalidInput

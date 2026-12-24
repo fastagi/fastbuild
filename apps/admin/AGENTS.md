@@ -30,7 +30,7 @@ src/config/              validated public environment and feature catalog
 src/http/                transport, envelopes, errors, and response bounds
 src/i18n/                locale resources and browser locale lifecycle
 src/lib/                 generic pure helpers
-src/styles/              tokens and global styles
+src/styles/              global styles and the admin.theme slot; tokens come from @fastbuild/tokens + @fastbuild/ui/theme.css (no local tokens.css)
 src/test/                shared test setup
 scripts/                 deterministic build-output and budget checks
 docs/                    Admin-specific architecture, security, and deployment
@@ -99,6 +99,7 @@ This is a static browser client, not a BFF:
 
 ## UI And Internationalization
 
+- Import `zod/mini`, never classic `zod` (a lint rule enforces it).
 - Use the configured shadcn/ui New York primitives and semantic tokens before
   adding a new visual system.
 - Keep the FastBuild brand accent Rhine blue. Green is reserved for explicit

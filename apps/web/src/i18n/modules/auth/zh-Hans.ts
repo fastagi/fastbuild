@@ -108,7 +108,7 @@ const messages = {
   mfaTitle: '双重验证',
   mfaDescription: '请输入身份验证器中的 6 位动态验证码，或输入一次性恢复码。',
   mfaCodeLabel: '验证码或恢复码',
-  mfaCodePlaceholder: '000000 或 XXXX-XXXX',
+  mfaCodePlaceholder: '000000 或 XXXXX-XXXXX',
   mfaCodeRequired: '请输入验证码',
   mfaVerifySubmit: '验证并登录',
   mfaInvalidCode: '验证码或恢复码无效。',

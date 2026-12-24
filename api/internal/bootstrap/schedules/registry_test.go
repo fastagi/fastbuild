@@ -91,12 +91,18 @@ func TestBuiltinEnablementFollowsStarterSelectionAndDrivers(t *testing.T) {
 }
 
 type fakeSessionMaintainer struct {
-	batches []int
+	batches      []int
+	stateBatches []int
 }
 
 func (f *fakeSessionMaintainer) PruneAuthenticationSessions(_ context.Context, batch int) (int64, error) {
 	f.batches = append(f.batches, batch)
 	return 3, nil
+}
+
+func (f *fakeSessionMaintainer) PruneExpiredSignInState(_ context.Context, batch int) (int64, error) {
+	f.stateBatches = append(f.stateBatches, batch)
+	return 1, nil
 }
 
 type fakeWebhookMaintainer struct {
@@ -174,6 +180,7 @@ func TestBuiltinRunsCallTheCommandOperationsWithCommandDefaults(t *testing.T) {
 
 	require.NoError(t, definitionByName(t, definitions, "auth-session:prune").Run(ctx))
 	assert.Equal(t, []int{DefaultAuthenticationSessionPruneBatch}, sessions.batches)
+	assert.Equal(t, []int{DefaultAuthenticationSessionPruneBatch}, sessions.stateBatches)
 
 	require.NoError(t, definitionByName(t, definitions, "asset:prune").Run(ctx))
 	assert.Equal(t, []int{DefaultAssetPruneBatch}, assets.limits)

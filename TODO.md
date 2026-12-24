@@ -32,8 +32,9 @@ make dev
 
 `make dev` starts PostgreSQL, migrates and seeds it, and runs the API, Web, and Admin Console.
 Seeded accounts (password `secret`): `admin@example.com` is a platform operator,
-`user@example.com` is a regular user. If a port is taken, set `FASTBUILD_DB_PORT`,
-`FASTBUILD_API_PORT`, `FASTBUILD_WEB_PORT`, or `FASTBUILD_ADMIN_PORT`.
+`user@example.com` is a regular user. A taken default port moves to the next free one and the
+chosen URLs are printed; pin one with `FASTBUILD_DB_PORT`, `FASTBUILD_API_PORT`,
+`FASTBUILD_WEB_PORT`, or `FASTBUILD_ADMIN_PORT`.
 
 ## Open Items
 

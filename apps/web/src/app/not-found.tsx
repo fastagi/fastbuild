@@ -17,10 +17,10 @@ export default async function NotFound() {
   const t = await getT('errors');
 
   return (
-    <main className="flex min-h-svh flex-col items-center justify-center bg-bg-canvas px-4 py-12 text-center">
+    <main className="flex min-h-svh flex-col items-center justify-center bg-background px-4 py-12 text-center">
       <span className="font-mono text-sm font-semibold text-primary">404</span>
-      <h1 className="mt-3 text-2xl font-semibold text-text-main">{t('notFound')}</h1>
-      <p className="mt-3 max-w-md text-sm leading-6 text-text-subtle">
+      <h1 className="mt-3 text-2xl font-semibold text-foreground">{t('notFound')}</h1>
+      <p className="mt-3 max-w-md text-sm leading-6 text-muted-foreground">
         {t('notFoundDescription')}
       </p>
       <Button asChild className="mt-6">

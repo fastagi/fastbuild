@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -210,6 +211,51 @@ func TestPasswordSecurityEventsRevokeExistingAuthenticationSessions(t *testing.T
 			assert.ErrorIs(t, err, domain.ErrAuthenticationRequired)
 		})
 	}
+}
+
+func TestPruneExpiredSignInStateDeletesOnlyExpiredRows(t *testing.T) {
+	db := testplatform.OpenPostgres(t, nil, &MFAChallengePO{}, &SSOOIDCStatePO{})
+	now := time.Date(2026, 7, 15, 22, 0, 0, 0, time.UTC)
+	service := NewSessionService(NewRepository(db), &config.Config{})
+	service.now = func() time.Time { return now }
+
+	for index, expiresAt := range []time.Time{now.Add(-2 * time.Hour), now.Add(-time.Minute), now.Add(time.Minute)} {
+		require.NoError(t, db.Create(&MFAChallengePO{
+			ID:        fmt.Sprintf("challenge-%d", index),
+			UserID:    1,
+			TokenHash: fmt.Sprintf("challenge-hash-%d", index),
+			Flow:      "session",
+			ExpiresAt: expiresAt,
+		}).Error)
+		require.NoError(t, db.Create(&SSOOIDCStatePO{
+			ID:           fmt.Sprintf("state-%d", index),
+			ProviderSlug: "okta",
+			StateHash:    fmt.Sprintf("state-hash-%d", index),
+			Nonce:        "nonce",
+			CodeVerifier: "verifier",
+			ExpiresAt:    expiresAt,
+		}).Error)
+	}
+
+	// A batch of one removes the oldest expired row of each kind.
+	count, err := service.PruneExpiredSignInState(context.Background(), 1)
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), count)
+	count, err = service.PruneExpiredSignInState(context.Background(), 10)
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), count)
+	count, err = service.PruneExpiredSignInState(context.Background(), 10)
+	require.NoError(t, err)
+	assert.Zero(t, count)
+
+	var challenges []MFAChallengePO
+	require.NoError(t, db.Find(&challenges).Error)
+	require.Len(t, challenges, 1)
+	assert.Equal(t, "challenge-2", challenges[0].ID)
+	var states []SSOOIDCStatePO
+	require.NoError(t, db.Find(&states).Error)
+	require.Len(t, states, 1)
+	assert.Equal(t, "state-2", states[0].ID)
 }
 
 func newAuthenticationSessionFixture(t *testing.T) (*SessionService, *gorm.DB, *domain.User) {

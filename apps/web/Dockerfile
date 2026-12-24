@@ -21,6 +21,7 @@ WORKDIR /workspace/apps/web
 
 # Install dependencies based on the preferred package manager
 COPY --from=packages tokens/package.json /workspace/packages/tokens/package.json
+COPY --from=packages ui/package.json /workspace/packages/ui/package.json
 COPY --from=packages contract-types/package.json /workspace/packages/contract-types/package.json
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN corepack enable pnpm && pnpm i --frozen-lockfile
@@ -30,6 +31,7 @@ FROM base AS builder
 WORKDIR /workspace/apps/web
 COPY --from=deps /workspace/apps/web/node_modules ./node_modules
 COPY --from=packages tokens /workspace/packages/tokens
+COPY --from=packages ui /workspace/packages/ui
 COPY --from=packages contract-types /workspace/packages/contract-types
 COPY . .
 RUN mkdir -p public

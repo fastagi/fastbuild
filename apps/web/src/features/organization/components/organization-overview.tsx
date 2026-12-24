@@ -150,7 +150,7 @@ function OrganizationSettings({ context }: { context: OrganizationContext }) {
         </div>
         <div className="flex items-center gap-2">
           <RoleBadge role={context.role} />
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-success">
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-success-strong">
             <CheckCircle2 className="size-3.5" aria-hidden="true" />
             {t('contextVerified')}
           </span>

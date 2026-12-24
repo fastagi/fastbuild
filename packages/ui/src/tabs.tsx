@@ -24,7 +24,7 @@ export interface TabsProps extends React.HTMLAttributes<HTMLDivElement> {
   readonly ref?: React.Ref<HTMLDivElement>;
 }
 
-/** Accessible obsidian pill tabs matching FastBuild Web & Admin Settings styling. */
+/** Accessible pill tabs matching FastBuild Web & Admin Settings styling. */
 export function Tabs({
   value: controlledValue,
   defaultValue = '',
