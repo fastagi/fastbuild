@@ -43,7 +43,10 @@ type TaskPO struct {
 	CancelRequestedAt *time.Time
 	CompletedAt       *time.Time
 	FailedAt          *time.Time
-	LastFailureCode   string    `gorm:"size:64;not null;default:''"`
+	LastFailureCode   string `gorm:"size:64;not null;default:''"`
+	// DebounceKey is set only while a debounced task waits; a claim clears it.
+	DebounceKey       *string `gorm:"size:128"`
+	DebounceStartedAt *time.Time
 	CreatedAt         time.Time `gorm:"not null"`
 	UpdatedAt         time.Time `gorm:"not null"`
 }
@@ -183,38 +186,103 @@ func (d *PostgresDriver) PushTaskDelayed(ctx context.Context, queue string, payl
 	return d.insert(ctx, queue, payload, d.now().Add(delay))
 }
 
-func (d *PostgresDriver) insert(ctx context.Context, queue string, payload []byte, availableAt time.Time) (string, error) {
+// prepareTask validates one enqueue request and returns the row every enqueue path starts from.
+func (d *PostgresDriver) prepareTask(queue string, payload []byte, availableAt time.Time) (TaskPO, JobPayload, error) {
 	if err := d.ensureOpen(); err != nil {
-		return "", err
+		return TaskPO{}, JobPayload{}, err
 	}
 	queue = strings.TrimSpace(queue)
 	if queue == "" || len(queue) > 128 {
-		return "", fmt.Errorf("workflow queue name is invalid")
+		return TaskPO{}, JobPayload{}, fmt.Errorf("workflow queue name is invalid")
 	}
 	var envelope JobPayload
 	if err := json.Unmarshal(payload, &envelope); err != nil {
-		return "", fmt.Errorf("decode workflow payload: %w", err)
+		return TaskPO{}, JobPayload{}, fmt.Errorf("decode workflow payload: %w", err)
 	}
 	if envelope.ID == "" {
 		envelope.ID = uuid.NewString()
 		encoded, marshalErr := json.Marshal(envelope)
 		if marshalErr != nil {
-			return "", fmt.Errorf("encode workflow payload: %w", marshalErr)
+			return TaskPO{}, JobPayload{}, fmt.Errorf("encode workflow payload: %w", marshalErr)
 		}
 		payload = encoded
 	}
 	if envelope.MaxRetries < 0 {
-		return "", fmt.Errorf("workflow max retries cannot be negative")
+		return TaskPO{}, JobPayload{}, fmt.Errorf("workflow max retries cannot be negative")
 	}
 	hash, err := taskFingerprint(envelope)
 	if err != nil {
-		return "", err
+		return TaskPO{}, JobPayload{}, err
 	}
-	row := TaskPO{
+	now := d.now()
+	return TaskPO{
 		ID: envelope.ID, Queue: queue, Payload: append([]byte(nil), payload...),
 		PayloadHash: hex.EncodeToString(hash[:]), Status: taskStatusPending,
 		MaxAttempts: max(1, envelope.MaxRetries), AvailableAt: availableAt,
-		CreatedAt: d.now(), UpdatedAt: d.now(),
+		CreatedAt: now, UpdatedAt: now,
+	}, envelope, nil
+}
+
+// debounceUpsert inserts the pending task of a burst or, when one is still waiting, replaces its
+// payload and postpones it. The stored payload keeps the ID of the row it lives in. The conflict
+// target is the partial unique index idx_workflow_tasks_queue_debounce, which covers only pending
+// rows that still hold their debounce key, so a claimed, retried, or finished task never matches.
+const debounceUpsert = `
+INSERT INTO workflow_tasks
+    (id, queue, payload, payload_hash, status, attempts, max_attempts, available_at,
+     debounce_key, debounce_started_at, created_at, updated_at)
+VALUES (?, ?, ?::jsonb, ?, 'pending', 0, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (queue, debounce_key) WHERE debounce_key IS NOT NULL AND status = 'pending'
+DO UPDATE SET
+    payload = jsonb_set(EXCLUDED.payload, '{id}', to_jsonb(workflow_tasks.id::text)),
+    payload_hash = EXCLUDED.payload_hash,
+    max_attempts = EXCLUDED.max_attempts,
+    available_at = CASE
+        WHEN ?::double precision > 0 THEN LEAST(
+            EXCLUDED.updated_at + make_interval(secs => ?::double precision),
+            workflow_tasks.debounce_started_at + make_interval(secs => ?::double precision))
+        ELSE EXCLUDED.updated_at + make_interval(secs => ?::double precision)
+    END,
+    updated_at = EXCLUDED.updated_at
+RETURNING id`
+
+// PushTaskDebounced enqueues a debounced task with one atomic upsert and returns the ID of the
+// pending task, which is the existing one when the dispatch was merged into a waiting burst. The
+// upsert joins the caller's transaction like any other enqueue; until that transaction ends, other
+// dispatches of the same queue and key wait for it.
+func (d *PostgresDriver) PushTaskDebounced(ctx context.Context, queue string, payload []byte, debounce DebounceOptions) (string, error) {
+	debounce.Key = strings.TrimSpace(debounce.Key)
+	if err := debounce.validate(); err != nil {
+		return "", err
+	}
+	now := d.now()
+	row, envelope, err := d.prepareTask(queue, payload, debounce.availableAt(now, now))
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(envelope.IdempotencyKey) != "" {
+		return "", fmt.Errorf("%w: a task cannot carry both a debounce key and an idempotency key", ErrInvalidDebounce)
+	}
+	db, _ := d.enqueueDB(ctx)
+	wait, maxWait := debounce.For.Seconds(), debounce.MaxWait.Seconds()
+	var id string
+	if err := db.Raw(debounceUpsert,
+		row.ID, row.Queue, row.Payload, row.PayloadHash, row.MaxAttempts, row.AvailableAt,
+		debounce.Key, now, now, now,
+		maxWait, wait, maxWait, wait,
+	).Scan(&id).Error; err != nil {
+		return "", fmt.Errorf("upsert debounced workflow task: %w", err)
+	}
+	if id == "" {
+		return "", fmt.Errorf("upsert debounced workflow task: no task returned")
+	}
+	return id, nil
+}
+
+func (d *PostgresDriver) insert(ctx context.Context, queue string, payload []byte, availableAt time.Time) (string, error) {
+	row, envelope, err := d.prepareTask(queue, payload, availableAt)
+	if err != nil {
+		return "", err
 	}
 	if key := strings.TrimSpace(envelope.IdempotencyKey); key != "" {
 		if len(key) > 128 {
@@ -239,7 +307,7 @@ func (d *PostgresDriver) insert(ctx context.Context, queue string, payload []byt
 	}
 	var existing TaskPO
 	findErr := db.
-		Where("queue = ? AND idempotency_key = ?", queue, *row.IdempotencyKey).
+		Where("queue = ? AND idempotency_key = ?", row.Queue, *row.IdempotencyKey).
 		Take(&existing).Error
 	if findErr == nil && existing.PayloadHash == row.PayloadHash {
 		return existing.ID, nil
@@ -295,6 +363,8 @@ func (d *PostgresDriver) Claim(ctx context.Context, queue string, leaseDuration 
 				"status": taskStatusProcessing, "attempts": gorm.Expr("attempts + 1"),
 				"lease_token": leaseToken, "lease_expires_at": expiresAt,
 				"fencing_token": gorm.Expr("fencing_token + 1"), "updated_at": now,
+				// The claimed task has left its burst: the next dispatch starts a new one.
+				"debounce_key": nil,
 			})
 		if result.Error != nil {
 			return fmt.Errorf("claim workflow task: %w", result.Error)

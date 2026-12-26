@@ -435,6 +435,8 @@ TABLE workflow_tasks
   COLUMN last_failure_code character varying(64) NOT NULL DEFAULT ''::character varying
   COLUMN created_at timestamp with time zone NOT NULL
   COLUMN updated_at timestamp with time zone NOT NULL
+  COLUMN debounce_key character varying(128)
+  COLUMN debounce_started_at timestamp with time zone
 
 CONSTRAINT api_keys.api_keys_pkey PRIMARY KEY (id)
 CONSTRAINT assets.assets_pkey PRIMARY KEY (id)
@@ -708,5 +710,6 @@ INDEX CREATE UNIQUE INDEX idx_workflow_runs_workflow_idempotency ON workflow_run
 INDEX CREATE UNIQUE INDEX workflow_runs_pkey ON workflow_runs USING btree (id)
 INDEX CREATE INDEX idx_workflow_tasks_claim ON workflow_tasks USING btree (queue, status, available_at)
 INDEX CREATE INDEX idx_workflow_tasks_lease ON workflow_tasks USING btree (status, lease_expires_at)
+INDEX CREATE UNIQUE INDEX idx_workflow_tasks_queue_debounce ON workflow_tasks USING btree (queue, debounce_key) WHERE ((debounce_key IS NOT NULL) AND ((status)::text = 'pending'::text))
 INDEX CREATE UNIQUE INDEX idx_workflow_tasks_queue_idempotency ON workflow_tasks USING btree (queue, idempotency_key) WHERE (idempotency_key IS NOT NULL)
 INDEX CREATE UNIQUE INDEX workflow_tasks_pkey ON workflow_tasks USING btree (id)

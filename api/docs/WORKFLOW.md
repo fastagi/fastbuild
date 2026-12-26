@@ -49,6 +49,44 @@ the `postgres` driver and `AfterCommit` (`database.AfterCommit`) for `sync` and 
 field nil keeps the non-transactional behavior. Drivers constructed directly take
 `workflow.WithTransactionResolver` and `workflow.WithAfterCommit`.
 
+## Debounced Jobs
+
+A job that implements `JobWithDebounce` collapses a burst of dispatches into one run, for example
+one reindex after many edits of the same document:
+
+```go
+func (j *ReindexDocument) DebounceKey() string            { return "document:" + j.DocumentID }
+func (j *ReindexDocument) DebounceFor() time.Duration     { return 30 * time.Second }
+func (j *ReindexDocument) DebounceMaxWait() time.Duration { return 5 * time.Minute } // 0 = no cap
+```
+
+- **One waiting task.** Dispatches that share a queue and a debounce key while the task is still
+  waiting keep one pending task. Each dispatch replaces its payload, attempt budget, and trace
+  context with the latest, and `DispatchTask` returns the ID of that one task.
+- **Timing.** The task runs `DebounceFor` after the latest dispatch. With `DebounceMaxWait` above
+  zero it runs no later than that long after the first dispatch of the burst:
+  `available_at = min(now + DebounceFor, first dispatch + DebounceMaxWait)`. Without a cap a key
+  that is dispatched more often than `DebounceFor` never runs.
+- **A claimed task has left the burst.** A claim releases the debounce key, so the next dispatch
+  creates a new pending task. The running task, its payload, its attempt count, and its retry time
+  are never changed by a later dispatch. A task waiting for a retry, an expired lease, or an
+  operator `workflow:retry` is likewise never merged into, so the same key can run again next to
+  it; a handler that must not overlap itself still needs its own lock.
+- **Rejected combinations.** Dispatch returns `ErrInvalidDebounce` for a job that also declares a
+  non-blank idempotency key or a positive `Delay`, for a key longer than 128 bytes, for a
+  `DebounceFor` that is not positive, and for a negative `DebounceMaxWait`. A blank key dispatches
+  the job normally. `Later` and `LaterTo` take an explicit delay and do not debounce.
+
+| Driver | Behavior |
+|---|---|
+| `postgres` | One atomic upsert on the partial unique index `idx_workflow_tasks_queue_debounce`, which covers pending rows that still hold their key. It joins the caller's transaction like any enqueue and is correct across replicas. Times come from the driver clock (`workflow.WithClock`) |
+| `memory` | One waiting delivery per queue and key in the process; the latest payload is pushed when the window ends. A waiting delivery takes one slot of the delayed-delivery budget, outlives the dispatching request context, and is dropped when the driver closes |
+| `sync` | No debounce: every dispatch runs immediately in the caller |
+
+On `postgres`, a dispatch made inside a transaction holds the key until that transaction ends:
+other dispatches of the same queue and key wait for it, and a rollback leaves the waiting task as
+it was. Transactions that dispatch several debounce keys should do so in a consistent order.
+
 ## Memory Driver Contract
 
 - `NewMemoryDriver(n)` creates a bounded FIFO for each queue name. Values below one are normalized
@@ -238,6 +276,9 @@ specialized broker. Preserve these observable behaviors:
 - stable closed-driver errors;
 - idempotent resource closure;
 - explicit retry, acknowledgement, and dead-letter semantics;
+- for [debounced jobs](#debounced-jobs), a method
+  `PushTaskDebounced(ctx, queue, payload, workflow.DebounceOptions) (string, error)`; a driver
+  without it receives every dispatch as an ordinary push;
 - queue depth and failure observability without high-cardinality labels.
 
 Do not present `QUEUE_DRIVER=memory` as horizontally scalable. Every API or worker process owns an
