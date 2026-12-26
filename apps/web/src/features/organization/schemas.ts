@@ -34,6 +34,7 @@ export const organizationInvitationStatusSchema = enumSchema([
 ]);
 export const invitationEmailSendStatusSchema = enumSchema([
   'accepted_by_provider',
+  'queued',
   'failed',
   'not_configured',
 ]);

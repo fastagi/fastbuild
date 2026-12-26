@@ -1,0 +1,8 @@
+{{define "subject"}}Organization invitation{{end}}
+{{define "content"}}
+<h2 style="margin:0 0 16px;font-size:20px;">Organization invitation</h2>
+<p>You have been invited to join <strong>{{.Data.OrganizationName}}</strong> as <strong>{{.Data.Role}}</strong>.</p>
+<p>Sign in with this email address and enter the one-time token below:</p>
+<p style="font-size:16px;word-break:break-all;"><code>{{.Data.Token}}</code></p>
+<p style="margin-bottom:0;">This invitation expires at {{.Data.ExpiresAt}}.</p>
+{{end}}

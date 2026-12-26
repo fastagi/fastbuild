@@ -2506,10 +2506,10 @@ export interface components {
             invitation: components["schemas"]["OrganizationInvitation"];
         };
         /**
-         * @description Outcome of the synchronous provider request only; not a delivery receipt.
+         * @description Outcome of the hand-off made by this request; not a delivery receipt. "queued" means a background worker sends the message and retries failures.
          * @enum {string}
          */
-        OrganizationInvitationEmailSendStatus: "accepted_by_provider" | "failed" | "not_configured";
+        OrganizationInvitationEmailSendStatus: "accepted_by_provider" | "queued" | "failed" | "not_configured";
         OrganizationInvitationPageResponse: {
             /** @constant */
             code: 0;

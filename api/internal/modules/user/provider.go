@@ -45,9 +45,9 @@ var ProviderSet = wire.NewSet(
 	NewHandler,
 )
 
-// NewUserMailer adapts the shared email service to the user module email seam.
+// NewUserMailer adapts the shared mailer to the user module email seam with user-owned templates.
 func NewUserMailer(service *email.Service) UserMailer {
-	return service
+	return newUserMailer(service)
 }
 
 // NewStarterManifest describes how the user starter participates in the default scaffold.

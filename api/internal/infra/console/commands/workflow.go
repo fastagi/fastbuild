@@ -73,15 +73,11 @@ func (c *WorkflowWorkCommand) Run(args []string) error {
 		return loggerErr
 	}
 
-	var db *gorm.DB
-	if strings.EqualFold(cfg.Queue.Driver, "postgres") {
-		db, err = database.NewDB(cfg)
-		if err != nil {
-			return err
-		}
-		if db == nil {
-			return fmt.Errorf("QUEUE_DRIVER=postgres requires DB_ENABLED=true")
-		}
+	manager, db, err := bootstrapQueueWorkerRuntime(cfg)
+	if err != nil {
+		return err
+	}
+	if db != nil {
 		sqlDB, sqlErr := db.DB()
 		if sqlErr != nil {
 			return sqlErr
@@ -91,11 +87,6 @@ func (c *WorkflowWorkCommand) Run(args []string) error {
 
 	tracerProvider := bootstrap.InitTracing(cfg, db)
 	defer bootstrap.ShutdownTracing(tracerProvider)
-
-	manager, err := workflow.Bootstrap(workflowQueueRuntimeConfig(cfg, db))
-	if err != nil {
-		return err
-	}
 
 	workerCfg, err := QueueWorkerConfig(cfg, args)
 	if err != nil {
@@ -114,6 +105,24 @@ func (c *WorkflowWorkCommand) Run(args []string) error {
 	}
 	c.output.Success("Workflow worker stopped")
 	return nil
+}
+
+// bootstrapQueueWorkerRuntime wires the application and configures the workflow runtime. Wiring is
+// what registers the job types that carry dependencies, such as mail delivery and durable workflow
+// runs; a worker without it fails those tasks as unknown.
+func bootstrapQueueWorkerRuntime(cfg *config.Config) (*workflow.Manager, *gorm.DB, error) {
+	application, err := wiring.InitApplicationWithConfig(cfg)
+	if err != nil {
+		return nil, nil, fmt.Errorf("initialize workflow worker: %w", err)
+	}
+	if strings.EqualFold(cfg.Queue.Driver, "postgres") && application.DB == nil {
+		return nil, nil, fmt.Errorf("QUEUE_DRIVER=postgres requires DB_ENABLED=true")
+	}
+	manager, err := workflow.Bootstrap(workflowQueueRuntimeConfig(cfg, application.DB))
+	if err != nil {
+		return nil, nil, err
+	}
+	return manager, application.DB, nil
 }
 
 // BootstrapWorkflowRuntime applies the startup snapshot to the process-wide workflow queue. The

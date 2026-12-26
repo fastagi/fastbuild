@@ -51,24 +51,36 @@ def main() -> int:
             "DefaultEmailRequestTimeout = 10 * time.Second",
             "RequestTimeout time.Duration",
             'env.GetDuration("MAIL_REQUEST_TIMEOUT", DefaultEmailRequestTimeout)',
-            "validateEmailConfig(cfg.Email)",
+            "validateEmailConfig(cfg.Email, isProd, cfg.Queue.Driver)",
             "MAIL_FROM and RESEND_API_KEY must be configured together",
+            "MAIL_QUEUE_ENCRYPTION_KEY is required in production",
+            "writes message bodies to the log and cannot be used in production",
         ),
     )
     require_all(
         failures,
-        "api/internal/infra/email/email.go",
+        "api/internal/capabilities/mail",
         (
-            "context.WithTimeout(ctx, s.requestTimeout)",
+            "context.WithTimeout(ctx, t.timeout)",
+            "context.WithTimeout(ctx, t.cfg.Timeout)",
             "http.NewRequestWithContext(",
             "io.LimitReader(response.Body, maxProviderResponseBytes+1)",
-            "maxResendRecipients      = 50",
+            "MaxRecipients = 50",
             "maxProviderResponseBytes = 64 * 1024",
             "ErrNotConfigured",
             "ProviderError",
-            "html.EscapeString",
-            "SendEmailIdempotent(",
-            'request.Header.Set("Idempotency-Key", idempotencyKey)',
+            'htmltemplate "html/template"',
+            "ErrSMTPSecurityUnavailable",
+            'request.Header.Set("Idempotency-Key", message.IdempotencyKey)',
+        ),
+    )
+    require_all(
+        failures,
+        "api/internal/infra/email",
+        (
+            "cfg.Email.QueueEncryptionKey",
+            "envelopeSealed",
+            "queue.RegisterJobFactory(&MailDeliveryJob{}",
         ),
     )
     require_all(
@@ -94,40 +106,50 @@ def main() -> int:
     )
     require_all(
         failures,
-        "api/docs/EMAIL.md",
+        "api/docs/MAIL.md",
         (
-            "optional outbound email capability",
+            "optional outbound mail capability",
             "not a notification starter",
             "reads at most 64 KiB",
-            "Direct capability calls are best-effort",
-            "notification starter persists its own delivery ledger",
-            "must persist their business state before attempting email delivery",
+            "MAIL_QUEUE_ENCRYPTION_KEY",
+            "notification starter keeps its own delivery ledger",
+            "persist their business state before sending mail",
         ),
     )
     require_all(
         failures,
         "api/.env.example",
-        ("MAIL_FROM=", "RESEND_API_KEY=", "MAIL_REQUEST_TIMEOUT=10s"),
+        (
+            "MAIL_DRIVER=",
+            "MAIL_FROM=",
+            "MAIL_QUEUE_ENCRYPTION_KEY=",
+            "MAIL_REQUEST_TIMEOUT=10s",
+            "RESEND_API_KEY=",
+            "SMTP_ENCRYPTION=starttls",
+        ),
     )
 
-    try:
-        email_source = read("api/internal/infra/email/email.go")
-    except FileNotFoundError:
-        email_source = ""
+    # The log transport is the one deliberate exception to "never log a message": it exists to
+    # show mail in development, and configuration rejects it in production.
+    email_sources: dict[str, str] = {}
+    for package in ("api/internal/infra/email", "api/internal/capabilities/mail"):
+        for source in sorted((ROOT / package).glob("*.go")):
+            if source.name.endswith("_test.go") or source.name == "log.go":
+                continue
+            email_sources[f"{package}/{source.name}"] = source.read_text(encoding="utf-8")
     forbidden = (
         (r"\bdefaultService\b", "process-global email service"),
         (r"(?m)^func SendEmail\(", "package-global SendEmail function"),
         (r"http\.NewRequest\(", "request without caller context"),
         (r"io\.ReadAll\(response\.Body\)", "unbounded provider body read"),
-        (r'"to"\s*:\s*to', "raw recipient logging"),
-        (r'"subject"\s*:\s*subject', "subject logging"),
+        (r'"to"\s*[:,]\s*(?:to|message\.To)\b', "raw recipient logging"),
+        (r'"subject"\s*[:,]\s*(?:subject|message\.Subject)\b', "subject logging"),
         (r"string\(body\)", "provider response body exposure"),
     )
-    for pattern, description in forbidden:
-        if re.search(pattern, email_source):
-            failures.append(
-                f"api/internal/infra/email/email.go contains forbidden {description}"
-            )
+    for relative_path, email_source in email_sources.items():
+        for pattern, description in forbidden:
+            if re.search(pattern, email_source):
+                failures.append(f"{relative_path} contains forbidden {description}")
 
     if failures:
         print("Email boundary check failed:", file=sys.stderr)
@@ -137,7 +159,7 @@ def main() -> int:
 
     print(
         "Email boundary check passed "
-        "(50-recipient cap, 10s timeout, 64 KiB response cap, no provider-body exposure)."
+        "(50-recipient cap, 10s timeout, 64 KiB response cap, no provider-body exposure, sealed queue)."
     )
     return 0
 

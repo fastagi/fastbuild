@@ -289,10 +289,60 @@ type CORSConfig struct {
 	AllowCredentials bool
 }
 
+// Mail drivers. An empty MAIL_DRIVER selects resend when RESEND_API_KEY is set and leaves mail
+// disabled otherwise, so a deployment from before MAIL_DRIVER existed keeps working.
+const (
+	MailDriverResend = "resend"
+	MailDriverSMTP   = "smtp"
+	// MailDriverLog writes each message to the log instead of sending it. Development only.
+	MailDriverLog = "log"
+
+	SMTPEncryptionSTARTTLS = "starttls"
+	SMTPEncryptionTLS      = "tls"
+	SMTPEncryptionNone     = "none"
+)
+
+// EmailConfig holds the outbound mail transport and the brand every message shows.
 type EmailConfig struct {
-	From           string
+	Driver string
+	// From is the sender mailbox, such as "Acme <noreply@example.com>".
+	From string
+	// ReplyTo is the default Reply-To address. Empty sends none.
+	ReplyTo string
+	// SupportAddress is the help contact shown in the message footer. Empty hides it.
+	SupportAddress string
+	// BaseURL is the product address messages link to. It defaults to APP_URL.
+	BaseURL string
+	// DefaultLocale is used when a reader's language is unknown.
+	DefaultLocale  string
 	ResendAPIKey   string
 	RequestTimeout time.Duration
+	// QueueEncryptionKey seals queued mail, which carries one-time tokens, at rest.
+	QueueEncryptionKey string
+	SMTP               SMTPConfig
+}
+
+// SMTPConfig holds the SMTP transport settings.
+type SMTPConfig struct {
+	Host       string
+	Port       int
+	Username   string
+	Password   string
+	Encryption string
+}
+
+// ResolvedDriver returns the mail driver in effect, or an empty string when mail is disabled.
+func (c EmailConfig) ResolvedDriver() string {
+	driver := strings.ToLower(strings.TrimSpace(c.Driver))
+	if driver == "" && strings.TrimSpace(c.ResendAPIKey) != "" {
+		return MailDriverResend
+	}
+	return driver
+}
+
+// Enabled reports whether a mail driver is selected.
+func (c EmailConfig) Enabled() bool {
+	return c.ResolvedDriver() != ""
 }
 
 // OrganizationConfig holds optional organization starter policy.

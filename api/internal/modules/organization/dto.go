@@ -82,13 +82,17 @@ type OrganizationOwnershipTransferResponse struct {
 	NewOwner      *OrganizationMemberResponse `json:"new_owner"`
 }
 
-// InvitationEmailSendStatus describes only the synchronous provider request.
+// InvitationEmailSendStatus describes the hand-off of the invitation email made by the invite
+// request. It is not a delivery receipt.
 type InvitationEmailSendStatus string
 
 const (
 	InvitationEmailSendStatusAcceptedByProvider InvitationEmailSendStatus = "accepted_by_provider"
-	InvitationEmailSendStatusFailed             InvitationEmailSendStatus = "failed"
-	InvitationEmailSendStatusNotConfigured      InvitationEmailSendStatus = "not_configured"
+	// InvitationEmailSendStatusQueued means the message is on the durable queue; a worker
+	// delivers it and retries a failed attempt.
+	InvitationEmailSendStatusQueued        InvitationEmailSendStatus = "queued"
+	InvitationEmailSendStatusFailed        InvitationEmailSendStatus = "failed"
+	InvitationEmailSendStatusNotConfigured InvitationEmailSendStatus = "not_configured"
 )
 
 // OrganizationInvitationResponse is a token-free invitation history view.

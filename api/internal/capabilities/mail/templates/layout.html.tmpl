@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="{{.Locale}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Subject}}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f5f5f4;color:#1c1917;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,'PingFang SC','Microsoft YaHei',sans-serif;font-size:15px;line-height:1.6;">
+<div style="max-width:560px;margin:0 auto;padding:32px 24px;">
+<p style="margin:0 0 24px;font-size:18px;font-weight:600;">{{if .Brand.BaseURL}}<a href="{{.Brand.BaseURL}}" style="color:#1c1917;text-decoration:none;">{{.Brand.Name}}</a>{{else}}{{.Brand.Name}}{{end}}</p>
+<div style="padding:24px;background-color:#ffffff;border:1px solid #e7e5e4;border-radius:8px;">
+{{template "content" .}}
+</div>
+<p style="margin:24px 0 0;font-size:12px;color:#78716c;">
+{{- if eq .Locale "zh-Hans" -}}
+此邮件由 {{.Brand.Name}} 发送。{{if .Brand.SupportAddress}}如需帮助，请联系 <a href="mailto:{{.Brand.SupportAddress}}" style="color:#78716c;">{{.Brand.SupportAddress}}</a>。{{end}}
+{{- else -}}
+Sent by {{.Brand.Name}}.{{if .Brand.SupportAddress}} Need help? Contact <a href="mailto:{{.Brand.SupportAddress}}" style="color:#78716c;">{{.Brand.SupportAddress}}</a>.{{end}}
+{{- end -}}
+</p>
+</div>
+</body>
+</html>

@@ -405,8 +405,8 @@ These packages are optional infrastructure, not the scaffold's business identity
   No `REDIS_*` configuration silently activates it, and it is not a rate-limit driver.
 - Sentry.
 - OpenTelemetry.
-- Resend email capability: 10-second provider timeout, 64 KiB response limit, and context
-  cancellation. See [`docs/EMAIL.md`](docs/EMAIL.md).
+- Mail capability: Resend or SMTP, localized templates, and durable delivery on the workflow queue.
+  See [`docs/MAIL.md`](docs/MAIL.md).
 - R2 object storage capability: AWS SDK for Go v2, short-lived signed transfers, and private error
   boundaries. The optional asset starter adds business lifecycle. See
   [`docs/ASSETS.md`](docs/ASSETS.md).

@@ -163,6 +163,7 @@ Capabilities should not gain HTTP files merely to match that template.
 | Database and profiling | [docs/DATABASE.md](docs/DATABASE.md) |
 | Text search predicates | [docs/SEARCH.md](docs/SEARCH.md) |
 | Cache capability | [docs/CACHE.md](docs/CACHE.md) |
+| Mail templates and delivery | [docs/MAIL.md](docs/MAIL.md) |
 | Authentication | [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) |
 | Encryption key rotation | [docs/KEY_ROTATION.md](docs/KEY_ROTATION.md) |
 | Observability/privacy | [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) |

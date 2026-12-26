@@ -10,6 +10,7 @@ import (
 	"github.com/fastagi/fastbuild/api/internal/capabilities/crypto"
 	"github.com/fastagi/fastbuild/api/internal/capabilities/idgen"
 	"github.com/fastagi/fastbuild/api/internal/domain"
+	"github.com/fastagi/fastbuild/api/internal/infra/email"
 	auditstarter "github.com/fastagi/fastbuild/api/internal/modules/audit"
 )
 
@@ -76,15 +77,20 @@ func (s *service) Invite(
 
 	emailStatus := InvitationEmailSendStatusNotConfigured
 	if s.invitationMailer != nil && s.invitationMailer.IsConfigured() {
-		emailStatus = InvitationEmailSendStatusAcceptedByProvider
-		if sendErr := s.invitationMailer.SendInvitation(
+		disposition, sendErr := s.invitationMailer.SendInvitation(
 			ctx,
 			invitation.Email,
 			manager.Organization.Name,
 			invitation.Role,
 			token,
 			invitation.ExpiresAt,
-		); sendErr != nil {
+		)
+		switch {
+		case sendErr == nil && disposition == email.DispositionQueued:
+			emailStatus = InvitationEmailSendStatusQueued
+		case sendErr == nil:
+			emailStatus = InvitationEmailSendStatusAcceptedByProvider
+		default:
 			emailStatus = InvitationEmailSendStatusFailed
 			slog.WarnContext(ctx, "organization.invitation_email_send_failed",
 				"organization_id", organizationID,

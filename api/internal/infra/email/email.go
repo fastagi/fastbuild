@@ -1,261 +1,312 @@
-// Package email provides the Resend-backed outbound email capability.
+// Package email assembles the outbound mail capability for this application: it selects the
+// transport from the typed configuration, supplies the configured brand to every template, and
+// makes delivery durable by handing messages to the workflow queue.
 package email
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"html"
-	"io"
-	"net/http"
-	"net/mail"
+	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/fastagi/fastbuild/api/internal/capabilities/crypto"
+	"github.com/fastagi/fastbuild/api/internal/capabilities/mail"
+	"github.com/fastagi/fastbuild/api/internal/capabilities/workflow"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
 )
 
-const (
-	defaultResendEndpoint    = "https://api.resend.com/emails"
-	maxResendRecipients      = 50
-	maxProviderResponseBytes = 64 * 1024
-)
-
+// Errors of the mail capability, re-exported so starters classify delivery failures without
+// importing the capability.
 var (
-	// ErrNotConfigured means the optional email capability has no complete provider configuration.
-	ErrNotConfigured = errors.New("email capability is not configured")
-	// ErrInvalidMessage means the caller supplied an incomplete or invalid outbound message.
-	ErrInvalidMessage = errors.New("email message is invalid")
-	// ErrProviderResponseTooLarge prevents unbounded reads from an external provider.
-	ErrProviderResponseTooLarge = errors.New("email provider response exceeds limit")
-	// ErrInvalidProviderResponse means a successful provider response did not contain its message ID.
-	ErrInvalidProviderResponse = errors.New("email provider returned an invalid response")
+	ErrNotConfigured            = mail.ErrNotConfigured
+	ErrInvalidMessage           = mail.ErrInvalidMessage
+	ErrProviderResponseTooLarge = mail.ErrProviderResponseTooLarge
+	ErrInvalidProviderResponse  = mail.ErrInvalidProviderResponse
 )
 
-// ProviderError reports a failed provider status without exposing its response body.
-type ProviderError struct {
-	StatusCode int
+// ProviderError reports a provider's rejection by status only.
+type ProviderError = mail.ProviderError
+
+// Disposition says what happened to a message handed to Enqueue.
+type Disposition string
+
+const (
+	// DispositionSent means the transport accepted the message during the call.
+	DispositionSent Disposition = "sent"
+	// DispositionQueued means the message is on the durable queue and a worker delivers it.
+	DispositionQueued Disposition = "queued"
+)
+
+// TemplateMail is one message to render from a starter-owned catalog.
+type TemplateMail struct {
+	Catalog *mail.Catalog
+	// Name is the message name within the catalog.
+	Name string
+	To   []string
+	// ReplyTo overrides the configured default Reply-To address.
+	ReplyTo string
+	// Locales overrides the reader's language preferences. Empty uses the preferences recorded in
+	// the context, then the configured default locale.
+	Locales []mail.Locale
+	// Data is the value the template reads as .Data.
+	Data any
 }
 
-func (e *ProviderError) Error() string {
-	if e == nil {
-		return "email provider request failed"
-	}
-	return fmt.Sprintf("email provider returned HTTP status %d", e.StatusCode)
-}
-
-type httpDoer interface {
-	Do(*http.Request) (*http.Response, error)
-}
-
-// Service owns one reusable HTTP client and the provider delivery policy.
+// Service is the application's mailer. A nil or unconfigured Service reports ErrNotConfigured.
 type Service struct {
-	from           string
-	apiKey         string
-	endpoint       string
-	requestTimeout time.Duration
-	client         httpDoer
+	transport     mail.Transport
+	brand         mail.Brand
+	replyTo       string
+	defaultLocale mail.Locale
+	queue         *workflow.QueueManager
+	sealer        *crypto.AESEncryptor
+	maxAttempts   int
+	retryDelay    time.Duration
+	warnUnsealed  sync.Once
 }
 
-type resendSendRequest struct {
-	From    string   `json:"from"`
-	To      []string `json:"to"`
-	Subject string   `json:"subject"`
-	HTML    string   `json:"html"`
-}
+const (
+	// deliveryAttempts and deliveryRetryDelay bound a queued message: five attempts one minute
+	// apart, which stays inside the 30-minute life of a password-reset token.
+	deliveryAttempts   = 5
+	deliveryRetryDelay = time.Minute
 
-type resendSendResponse struct {
-	ID string `json:"id"`
-}
+	// queueKeyDomain separates the mail queue key from other uses of the same secret.
+	queueKeyDomain = "fastbuild.mail.queue.v1\x00"
+	// logDriverSender is the sender of the development log driver when MAIL_FROM is unset.
+	logDriverSender = "noreply@localhost"
+)
 
-// NewService constructs the process-wide email adapter from typed configuration.
+// NewService constructs the process-wide mailer from the typed configuration and registers its
+// delivery job on the process workflow queue, so both the server and every worker can run it.
 func NewService(cfg *config.Config) *Service {
-	emailConfig := config.EmailConfig{RequestTimeout: config.DefaultEmailRequestTimeout}
-	if cfg != nil {
-		emailConfig = cfg.Email
+	if cfg == nil {
+		return &Service{}
 	}
-	timeout := normalizedTimeout(emailConfig.RequestTimeout)
-	return newService(
-		emailConfig,
-		&http.Client{Timeout: timeout},
-		defaultResendEndpoint,
-	)
+	return newService(cfg, transportFromConfig(cfg.Email), workflow.GlobalQueue())
 }
 
-func newService(cfg config.EmailConfig, client httpDoer, endpoint string) *Service {
-	timeout := normalizedTimeout(cfg.RequestTimeout)
-	if client == nil {
-		client = &http.Client{Timeout: timeout}
+// newService builds a mailer around an explicit transport and queue; tests pass doubles.
+func newService(cfg *config.Config, transport mail.Transport, queue *workflow.QueueManager) *Service {
+	locale, ok := mail.ParseLocale(cfg.Email.DefaultLocale)
+	if !ok {
+		locale = mail.English
 	}
-	endpoint = strings.TrimSpace(endpoint)
-	if endpoint == "" {
-		endpoint = defaultResendEndpoint
+	service := &Service{
+		transport: transport,
+		brand: mail.Brand{
+			Name:           strings.TrimSpace(cfg.App.Name),
+			SupportAddress: strings.TrimSpace(cfg.Email.SupportAddress),
+			BaseURL:        strings.TrimSpace(cfg.Email.BaseURL),
+		},
+		replyTo:       strings.TrimSpace(cfg.Email.ReplyTo),
+		defaultLocale: locale,
+		queue:         queue,
+		maxAttempts:   deliveryAttempts,
+		retryDelay:    deliveryRetryDelay,
 	}
-	return &Service{
-		from:           strings.TrimSpace(cfg.From),
-		apiKey:         strings.TrimSpace(cfg.ResendAPIKey),
-		endpoint:       endpoint,
-		requestTimeout: timeout,
-		client:         client,
+	if key := strings.TrimSpace(cfg.Email.QueueEncryptionKey); key != "" {
+		service.sealer = crypto.NewAESEncryptorFromString(queueKeyDomain + key)
 	}
+	if queue != nil {
+		queue.RegisterJobFactory(&MailDeliveryJob{}, func() workflow.Job { return &MailDeliveryJob{service: service} })
+	}
+	return service
 }
 
-func normalizedTimeout(timeout time.Duration) time.Duration {
-	if timeout <= 0 {
-		return config.DefaultEmailRequestTimeout
+// transportFromConfig maps the validated mail configuration to a transport, or nil when mail is
+// disabled.
+func transportFromConfig(cfg config.EmailConfig) mail.Transport {
+	from := strings.TrimSpace(cfg.From)
+	switch cfg.ResolvedDriver() {
+	case config.MailDriverResend:
+		if from == "" || strings.TrimSpace(cfg.ResendAPIKey) == "" {
+			return nil
+		}
+		return mail.NewResendTransport(mail.ResendConfig{From: from, APIKey: cfg.ResendAPIKey, Timeout: cfg.RequestTimeout})
+	case config.MailDriverSMTP:
+		if from == "" || strings.TrimSpace(cfg.SMTP.Host) == "" {
+			return nil
+		}
+		return mail.NewSMTPTransport(mail.SMTPConfig{
+			From:       from,
+			Host:       cfg.SMTP.Host,
+			Port:       cfg.SMTP.Port,
+			Username:   cfg.SMTP.Username,
+			Password:   cfg.SMTP.Password,
+			Encryption: mail.SMTPEncryption(cfg.SMTP.Encryption),
+			Timeout:    cfg.RequestTimeout,
+		})
+	case config.MailDriverLog:
+		if from == "" {
+			from = logDriverSender
+		}
+		return mail.NewLogTransport(from, nil)
 	}
-	return timeout
+	return nil
 }
 
-// IsConfigured reports whether this adapter can attempt provider delivery.
+// IsConfigured reports whether a transport is selected, so a send can be attempted.
 func (s *Service) IsConfigured() bool {
-	return s != nil && s.from != "" && s.apiKey != "" && s.endpoint != "" && s.client != nil
+	return s != nil && s.transport != nil
 }
 
-// SendEmail sends one bounded, context-aware provider request.
-func (s *Service) SendEmail(ctx context.Context, to []string, subject, htmlContent string) error {
-	return s.sendEmail(ctx, to, subject, htmlContent, "")
-}
-
-// SendEmailIdempotent sends one message with a stable provider idempotency key.
-func (s *Service) SendEmailIdempotent(
-	ctx context.Context,
-	to []string,
-	subject string,
-	htmlContent string,
-	idempotencyKey string,
-) error {
-	idempotencyKey = strings.TrimSpace(idempotencyKey)
-	if idempotencyKey == "" || len(idempotencyKey) > 256 || containsControl(idempotencyKey) {
-		return fmt.Errorf("%w: idempotency key is invalid", ErrInvalidMessage)
+// Driver names the selected transport, or is empty when mail is disabled.
+func (s *Service) Driver() string {
+	if !s.IsConfigured() {
+		return ""
 	}
-	return s.sendEmail(ctx, to, subject, htmlContent, idempotencyKey)
+	return s.transport.Name()
 }
 
-func (s *Service) sendEmail(
-	ctx context.Context,
-	to []string,
-	subject string,
-	htmlContent string,
-	idempotencyKey string,
-) error {
+// Brand returns the product identity templates are rendered with.
+func (s *Service) Brand() mail.Brand {
+	if s == nil {
+		return mail.Brand{}
+	}
+	return s.brand
+}
+
+// Render executes a catalog template with the configured brand in the reader's language and
+// addresses the result. It needs no transport, so a preview works without mail configured.
+func (s *Service) Render(ctx context.Context, template TemplateMail) (mail.Message, error) {
+	if s == nil {
+		return mail.Message{}, ErrNotConfigured
+	}
+	locales := template.Locales
+	if len(locales) == 0 {
+		locales = mail.LocalesFromContext(ctx)
+	}
+	locales = append(append([]mail.Locale(nil), locales...), s.defaultLocale)
+	content, err := template.Catalog.Render(template.Name, s.brand, template.Data, locales...)
+	if err != nil {
+		return mail.Message{}, err
+	}
+	return mail.Message{
+		To:      template.To,
+		ReplyTo: template.ReplyTo,
+		Subject: content.Subject,
+		HTML:    content.HTML,
+		Text:    content.Text,
+	}, nil
+}
+
+// Deliver sends one message through the transport before returning. Use it from a caller that
+// owns its own durable ledger and retries; everything else should use Enqueue.
+func (s *Service) Deliver(ctx context.Context, message mail.Message) error {
 	if !s.IsConfigured() {
 		return ErrNotConfigured
 	}
 	if ctx == nil {
 		return fmt.Errorf("%w: context is required", ErrInvalidMessage)
 	}
-	if err := validateMessage(to, subject, htmlContent); err != nil {
+	message, err := s.prepare(message)
+	if err != nil {
 		return err
 	}
-
-	payload, err := json.Marshal(resendSendRequest{
-		From:    s.from,
-		To:      to,
-		Subject: subject,
-		HTML:    htmlContent,
-	})
-	if err != nil {
-		return fmt.Errorf("encode email request: %w", err)
-	}
-
-	requestContext, cancel := context.WithTimeout(ctx, s.requestTimeout)
-	defer cancel()
-	request, err := http.NewRequestWithContext(
-		requestContext,
-		http.MethodPost,
-		s.endpoint,
-		bytes.NewReader(payload),
-	)
-	if err != nil {
-		return fmt.Errorf("build email request: %w", err)
-	}
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Authorization", "Bearer "+s.apiKey)
-	if idempotencyKey != "" {
-		request.Header.Set("Idempotency-Key", idempotencyKey)
-	}
-
-	response, err := s.client.Do(request)
-	if err != nil {
-		return fmt.Errorf("send email request: %w", err)
-	}
-	defer response.Body.Close()
-
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxProviderResponseBytes+1))
-	if err != nil {
-		return fmt.Errorf("read email provider response: %w", err)
-	}
-	if len(body) > maxProviderResponseBytes {
-		return ErrProviderResponseTooLarge
-	}
-	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return &ProviderError{StatusCode: response.StatusCode}
-	}
-
-	var providerResponse resendSendResponse
-	if err := json.Unmarshal(body, &providerResponse); err != nil || strings.TrimSpace(providerResponse.ID) == "" {
-		return ErrInvalidProviderResponse
-	}
-	return nil
+	return s.transport.Send(ctx, message)
 }
 
-func containsControl(value string) bool {
-	for _, char := range value {
-		if char < 0x20 || char == 0x7f {
-			return true
+// Enqueue makes delivery of one message durable. On the PostgreSQL queue the message is stored,
+// sealed when MAIL_QUEUE_ENCRYPTION_KEY is set, and a worker delivers it with retries; a dispatch
+// made inside database.RunInTransaction commits or rolls back with it. On the process-local sync
+// and memory queues there is nothing durable to hand the message to, so it is sent before
+// returning, and the caller gets the transport's error.
+func (s *Service) Enqueue(ctx context.Context, message mail.Message) (Disposition, error) {
+	if !s.IsConfigured() {
+		return "", ErrNotConfigured
+	}
+	if ctx == nil {
+		return "", fmt.Errorf("%w: context is required", ErrInvalidMessage)
+	}
+	message, err := s.prepare(message)
+	if err != nil {
+		return "", err
+	}
+	if message.IdempotencyKey == "" {
+		// One key for every attempt lets a provider drop the repeat of a delivery whose
+		// acknowledgment was lost.
+		message.IdempotencyKey = "mail-" + uuid.NewString()
+	}
+	if !s.durableQueue() {
+		if err = s.transport.Send(ctx, message); err != nil {
+			return "", err
 		}
+		return DispositionSent, nil
 	}
-	return false
+	if s.sealer == nil {
+		s.warnUnsealed.Do(func() {
+			slog.WarnContext(ctx, "mail.queue_unsealed",
+				"reason", "MAIL_QUEUE_ENCRYPTION_KEY is not set; queued mail, including one-time tokens, is stored readable")
+		})
+	}
+	envelope, err := s.seal(message)
+	if err != nil {
+		return "", err
+	}
+	if err := s.queue.Dispatch(ctx, &MailDeliveryJob{Envelope: envelope, service: s}); err != nil {
+		return "", fmt.Errorf("enqueue mail: %w", err)
+	}
+	return DispositionQueued, nil
 }
 
-func validateMessage(to []string, subject, htmlContent string) error {
-	if len(to) == 0 {
-		return fmt.Errorf("%w: at least one recipient is required", ErrInvalidMessage)
+// SendTemplate renders a template and enqueues the result.
+func (s *Service) SendTemplate(ctx context.Context, template TemplateMail) (Disposition, error) {
+	if !s.IsConfigured() {
+		return "", ErrNotConfigured
 	}
-	if len(to) > maxResendRecipients {
-		return fmt.Errorf("%w: at most %d recipients are allowed", ErrInvalidMessage, maxResendRecipients)
+	message, err := s.Render(ctx, template)
+	if err != nil {
+		return "", err
 	}
-	for index, recipient := range to {
-		if _, err := mail.ParseAddress(strings.TrimSpace(recipient)); err != nil {
-			return fmt.Errorf("%w: recipient %d is invalid", ErrInvalidMessage, index)
-		}
-	}
-	if strings.TrimSpace(subject) == "" {
-		return fmt.Errorf("%w: subject is required", ErrInvalidMessage)
-	}
-	if strings.TrimSpace(htmlContent) == "" {
-		return fmt.Errorf("%w: HTML content is required", ErrInvalidMessage)
-	}
-	return nil
+	return s.Enqueue(ctx, message)
 }
 
-// SendPasswordResetEmail sends a password reset token email.
-func (s *Service) SendPasswordResetEmail(ctx context.Context, to, resetToken string) error {
-	subject := "Password Reset Request"
-	htmlContent := fmt.Sprintf(`
-		<h2>Password Reset Request</h2>
-		<p>We received a request to reset your password.</p>
-		<p>Use the token below to complete the reset:</p>
-		<p style="font-size: 18px; font-weight: bold; color: #333;">%s</p>
-		<p>This token expires in 30 minutes and can only be used once.</p>
-		<p>If you did not request this, you can ignore this email.</p>
-	`, html.EscapeString(resetToken))
-
-	return s.SendEmail(ctx, []string{to}, subject, htmlContent)
+// DeliverTemplate renders a template and sends it before returning, with the caller's idempotency
+// key. It is for callers with their own delivery ledger.
+func (s *Service) DeliverTemplate(ctx context.Context, template TemplateMail, idempotencyKey string) error {
+	if !s.IsConfigured() {
+		return ErrNotConfigured
+	}
+	message, err := s.Render(ctx, template)
+	if err != nil {
+		return err
+	}
+	message.IdempotencyKey = idempotencyKey
+	return s.Deliver(ctx, message)
 }
 
-// SendWelcomeEmail sends a welcome email.
-func (s *Service) SendWelcomeEmail(ctx context.Context, to, username string) error {
-	subject := "Welcome to FastBuild"
-	htmlContent := fmt.Sprintf(`
-		<h2>Welcome to FastBuild</h2>
-		<p>Dear %s,</p>
-		<p>Thank you for registering as our user!</p>
-		<p>If you have any questions, please feel free to contact our support team.</p>
-	`, html.EscapeString(username))
+// prepare applies the configured defaults and validates the message before any I/O.
+func (s *Service) prepare(message mail.Message) (mail.Message, error) {
+	if message.ReplyTo == "" {
+		message.ReplyTo = s.replyTo
+	}
+	if strings.TrimSpace(message.Text) == "" && strings.TrimSpace(message.HTML) != "" {
+		message.Text = mail.HTMLToText(message.HTML)
+	}
+	if err := message.Validate(); err != nil {
+		return mail.Message{}, err
+	}
+	return message, nil
+}
 
-	return s.SendEmail(ctx, []string{to}, subject, htmlContent)
+// durableQueue reports whether the process queue stores tasks. It is read per call because the
+// queue driver is selected after the application is wired.
+func (s *Service) durableQueue() bool {
+	if s.queue == nil {
+		return false
+	}
+	_, durable := s.queue.DefaultDriver().(workflow.DurableDriver)
+	return durable
+}
+
+// ContextWithAcceptLanguage records the language preferences of a request's Accept-Language
+// header for mail rendered later with the returned context, including mail a detached task or an
+// event listener sends after the response.
+func ContextWithAcceptLanguage(ctx context.Context, header string) context.Context {
+	return mail.ContextWithLocales(ctx, mail.ParseAcceptLanguage(header)...)
 }

@@ -34,6 +34,12 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   and `clocktest` a clock a test moves by hand. `(*ai.Manager).RegisterProvider` and
   `(*workflow.QueueManager).DecodeJob` are the new seams behind them, and the boundary guard
   rejects a production import of a test-support package. See `api/docs/TESTING_FAKES.md`.
+- **Mail templates, SMTP, and durable delivery.** Mail now sends through Resend or SMTP
+  (`MAIL_DRIVER`), or to the log in development. Each starter owns its HTML and text templates in
+  English and Simplified Chinese, chosen from the reader's `Accept-Language`, and the product name,
+  footer contact, and links come from configuration. With `QUEUE_DRIVER=postgres`, password-reset,
+  welcome, and invitation mail is queued, sealed with `MAIL_QUEUE_ENCRYPTION_KEY`, and retried by a
+  worker. See `api/docs/MAIL.md`.
 - **PostgreSQL search helper.** `internal/infra/database/search` builds an escaped
   case-insensitive substring match, and a `websearch_to_tsquery` full-text match and rank over a
   generated `tsvector` column with an optional substring fallback for Chinese and Japanese. It
@@ -60,8 +66,17 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   ends the stream with its reason, such as `max_output_tokens`. A stream that ends without a
   completion event is an error.
 
+- **The Go mail API is template-based.** `email.Service` replaces `SendEmail`,
+  `SendEmailIdempotent`, `SendPasswordResetEmail`, and `SendWelcomeEmail` with `SendTemplate`,
+  `Enqueue`, `DeliverTemplate`, and `Deliver`.
+- **An invitation can report `email_send_status: queued`.** The value was added to the OpenAPI
+  contract and the Web app.
+
 ### Fixed
 
+- **`workflow:work` could not run jobs with dependencies.** The stand-alone queue worker did not wire
+  the application, so it failed durable workflow runs as an unknown job type. It now wires the
+  application as `work` does.
 - **`NoCompress` sent gzip under `Content-Encoding: identity`.** The compression middleware now
   decides at the first write and leaves such responses, and event streams, uncompressed.
 

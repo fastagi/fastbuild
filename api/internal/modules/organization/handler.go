@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
+	"github.com/fastagi/fastbuild/api/internal/infra/email"
 	"github.com/fastagi/fastbuild/api/internal/modules/user"
 	"github.com/fastagi/fastbuild/api/internal/starter/assembly"
 	"github.com/fastagi/fastbuild/api/pkg/handler"
@@ -166,7 +167,9 @@ func (h *Handler) Invite(c *gin.Context) {
 		return
 	}
 
-	result, err := h.service.Invite(c.Request.Context(), userID, organizationID, &req)
+	// The inviter's language is the best available guess for the invitee's.
+	ctx := email.ContextWithAcceptLanguage(c.Request.Context(), c.GetHeader("Accept-Language"))
+	result, err := h.service.Invite(ctx, userID, organizationID, &req)
 	if err != nil {
 		response.HandleError(c, "Failed to create organization invitation", err)
 		return

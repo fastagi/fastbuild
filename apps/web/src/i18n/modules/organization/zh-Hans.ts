@@ -69,6 +69,7 @@ const messages = {
   invitationCreated: '邀请已创建',
   emailSendStatus: {
     accepted_by_provider: '邮件服务已接收',
+    queued: '邀请邮件正在发送',
     failed: '邀请已保存，但邮件发送失败',
     not_configured: '邀请已保存，但未配置邮件服务',
   },

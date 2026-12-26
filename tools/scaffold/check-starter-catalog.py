@@ -638,7 +638,7 @@ def main() -> int:
     require_all(
         failures,
         "api/internal/modules/organization/invitation_mailer.go",
-        ("html.EscapeString", "email.ErrNotConfigured"),
+        ("mail.MustCatalog(mailTemplateFiles", "email.ErrNotConfigured"),
     )
 
     try:

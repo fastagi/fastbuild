@@ -114,7 +114,8 @@ at-most-once after `Pop`: a process crash can lose queued or running work.
 ## PostgreSQL Driver Contract
 
 Set `QUEUE_DRIVER=postgres`, run migrations, and start one or more workers with
-`fastbuild workflow:work`. Producers and workers may run in different replicas.
+`fastbuild workflow:work`. Producers and workers may run in different replicas. The worker wires the
+full application, so it needs the same configuration as the API.
 
 - Dispatch writes a `workflow_tasks` ledger row before returning.
 - Delayed tasks become claimable at `available_at`.

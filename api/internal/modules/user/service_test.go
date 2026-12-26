@@ -655,7 +655,7 @@ func TestServiceSignInAuthorizesBeforeIssuingSession(t *testing.T) {
 	assert.Equal(t, 1, sessions.issued)
 }
 
-var _ UserMailer = (*testplatform.FakeMailer)(nil)
+var _ templateMailSender = (*testplatform.FakeMailer)(nil)
 
 func TestServiceRequestPasswordResetEmailsATokenMatchingTheStoredHash(t *testing.T) {
 	var storedHash string
@@ -669,19 +669,22 @@ func TestServiceRequestPasswordResetEmailsATokenMatchingTheStoredHash(t *testing
 		},
 	}
 	mailer := testplatform.NewFakeMailer()
-	svc := NewService(repo, repo, &fakeSessionIssuer{}, events.NewEventBus(), mailer, NewAccountDeletionPolicy())
+	svc := NewService(repo, repo, &fakeSessionIssuer{}, events.NewEventBus(), newUserMailer(mailer), NewAccountDeletionPolicy())
 	svc.runPasswordReset = runInline
 
 	require.NoError(t, svc.RequestPasswordReset(context.Background(), &UserPasswordResetRequest{Email: "ada@example.test"}))
 
 	sent := mailer.AssertSent(t, "ada@example.test", "password_reset")
-	assert.Equal(t, crypto.SHA256Hex(sent.Token), storedHash, "only the hash of the emailed token may be stored")
+	data, ok := sent.Data.(passwordResetMailData)
+	require.True(t, ok)
+	assert.Equal(t, crypto.SHA256Hex(data.Token), storedHash, "only the hash of the emailed token may be stored")
+	assert.Contains(t, sent.Text, data.Token)
 }
 
 func TestServiceRequestPasswordResetSendsNothingForUnknownEmail(t *testing.T) {
 	repo := &fakeRepo{}
 	mailer := testplatform.NewFakeMailer()
-	svc := NewService(repo, repo, &fakeSessionIssuer{}, events.NewEventBus(), mailer, NewAccountDeletionPolicy())
+	svc := NewService(repo, repo, &fakeSessionIssuer{}, events.NewEventBus(), newUserMailer(mailer), NewAccountDeletionPolicy())
 	svc.runPasswordReset = runInline
 
 	require.NoError(t, svc.RequestPasswordReset(context.Background(), &UserPasswordResetRequest{Email: "ghost@example.test"}))

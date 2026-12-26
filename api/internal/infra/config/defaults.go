@@ -26,6 +26,10 @@ const (
 	MaxStreamMaxDuration = time.Hour
 	// DefaultEmailRequestTimeout caps one outbound provider call.
 	DefaultEmailRequestTimeout = 10 * time.Second
+	// DefaultSMTPPort is the mail submission port, which expects STARTTLS.
+	DefaultSMTPPort = 587
+	// DefaultMailLocale is the language of mail whose reader's language is unknown.
+	DefaultMailLocale = "en"
 	// DefaultDatabaseMaxOpenConns bounds total PostgreSQL connections per process.
 	DefaultDatabaseMaxOpenConns = 100
 	// DefaultDatabaseConnMaxIdleTime retires unused connections before infrastructure changes make them stale.
