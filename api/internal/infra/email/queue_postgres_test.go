@@ -40,7 +40,7 @@ func (t *flakyTransport) Send(_ context.Context, message mail.Message) error {
 
 func newDurableMailer(t *testing.T, transport mail.Transport, key string) (*email.Service, *workflow.QueueManager, *gorm.DB) {
 	t.Helper()
-	db := testplatform.OpenPostgres(t, nil, &workflow.TaskPO{})
+	db := testplatform.OpenPostgres(t, nil, &workflow.TaskPO{}, &workflow.BatchPO{}, &workflow.QueuePausePO{})
 	driver, err := workflow.NewPostgresDriver(db, workflow.WithTransactionResolver(database.TransactionFromContext))
 	require.NoError(t, err)
 	queue := workflow.NewQueueManager()
