@@ -21,6 +21,7 @@ selected; optional starters are enabled with `OPTIONAL_STARTERS`.
 | `usage` | optional | `user`, `audit`, `organization` | 1 | Trusted idempotent metering, atomic quota decisions, and private summaries. |
 | `webhook` | optional | `user`, `audit`, `organization` | 1 | Organization-owned outbound endpoints with signed durable delivery, retries, and replay. |
 | `operator` | optional | `user`, `audit` | 1 | Platform operators: CLI-managed grants and the Admin Console cookie session. |
+| `feature` | optional | `user`, `audit`, `organization` | 1 | Code-defined boolean feature flags with percentage rollout and app, organization, and user overrides. |
 <!-- starter-catalog:end -->
 
 ## Standard Starter Structure (8 files)

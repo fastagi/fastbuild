@@ -75,6 +75,12 @@ var (
 	ErrSettingVersionConflict      = errors.New("setting version conflict")
 	ErrSettingPreconditionRequired = errors.New("setting version precondition is required")
 
+	// Feature flag errors
+	ErrFeatureFlagNotFound                 = errors.New("feature flag not found")
+	ErrFeatureOverrideNotFound             = errors.New("feature flag override not found")
+	ErrFeatureOverrideVersionConflict      = errors.New("feature flag override version conflict")
+	ErrFeatureOverridePreconditionRequired = errors.New("feature flag override version precondition is required")
+
 	// Usage errors
 	ErrUsageMetricNotFound       = errors.New("usage metric not found")
 	ErrUsageInvalidEvent         = errors.New("usage event is invalid")

@@ -159,6 +159,25 @@ authorizes.
 Each change produces one audit record with the operator as actor; the setting starter adds the
 setting's business change to that record.
 
+## Feature Flags
+
+Registered only when the `feature` starter is also selected; otherwise these paths return `404`.
+Resolution, `If-Match` preconditions, `ETag`s, and errors are the rules of
+[`FEATURE_FLAGS.md`](FEATURE_FLAGS.md); the feature starter serves them and the operator starter
+only authorizes. App-wide and per-user overrides exist only here: no organization role can write
+them.
+
+| Operation | Method and path | Request | Success |
+|---|---|---|---|
+| List flags | `GET /v1/operator/feature-flags` | optional `user_id` | `200` flags with the app override; with `user_id`, resolved for that user and including the user's overrides |
+| Set app override | `PUT /v1/operator/feature-flags/:name/override` | `If-Match: "feature-override-v{n}"`, `{ "enabled": true }` | `200` override + `ETag` |
+| Delete app override | `DELETE /v1/operator/feature-flags/:name/override` | `If-Match: "feature-override-v{n}"` | `204` |
+| Set user override | `PUT /v1/operator/feature-flags/:name/user-overrides/:user_id` | `If-Match: "feature-override-v{n}"`, `{ "enabled": true }` | `200` override + `ETag` |
+| Delete user override | `DELETE /v1/operator/feature-flags/:name/user-overrides/:user_id` | `If-Match: "feature-override-v{n}"` | `204` |
+
+An unknown user returns `404 USER.NOT_FOUND`. Each change produces one audit record with the
+operator as actor; the feature starter adds the flag, scope, versions, and value to that record.
+
 ## Organizations
 
 Registered only when the `organization` starter is also selected; otherwise these paths return

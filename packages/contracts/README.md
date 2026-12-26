@@ -26,6 +26,10 @@ and deletion semantics are defined in [`ASSETS.md`](ASSETS.md).
 Code-owned app, organization, and user setting definitions, optimistic concurrency, public ETag
 caching, private responses, and reset history are defined in [`SETTINGS.md`](SETTINGS.md).
 
+Code-defined boolean feature flags, their default rules, stored app, organization, and user
+overrides, and the version precondition on every override write are defined in
+[`FEATURE_FLAGS.md`](FEATURE_FLAGS.md).
+
 Trusted code-owned usage events, finite UTC counters, exact idempotency, atomic quota decisions,
 private current-period summaries, and retention are defined in [`USAGE.md`](USAGE.md).
 

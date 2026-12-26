@@ -476,6 +476,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/feature-flags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List feature flags as the caller sees them in the active organization
+         * @description Not paginated; the catalog is capped at 128 definitions. `overrides` holds the caller's own override, the active organization's, and the app's, most specific first; never another organization's or user's.
+         */
+        get: operations["listFeatureFlags"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/feature-flags/{flag_name}/override": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the active organization's override of one flag (owner/admin)
+         * @description Requires exactly one strong `If-Match: "feature-override-v<version>"`; version 0 creates the override. Every write increments the version.
+         */
+        put: operations["setOrganizationFeatureOverride"];
+        post?: never;
+        /**
+         * Delete the active organization's override of one flag (owner/admin)
+         * @description Requires exactly one strong `If-Match: "feature-override-v<version>"` naming the stored version.
+         */
+        delete: operations["deleteOrganizationFeatureOverride"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/health": {
         parameters: {
             query?: never;
@@ -631,6 +675,74 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/operator/feature-flags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List feature flags with their app-wide override
+         * @description Mounted only when the `feature` starter is selected. Not paginated; the catalog is capped at 128 definitions. With `user_id`, flags are resolved for that user outside any organization and the user's own overrides are included.
+         */
+        get: operations["listOperatorFeatureFlags"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/operator/feature-flags/{flag_name}/override": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the app-wide override of one flag
+         * @description Mounted only when the `feature` starter is selected. Requires exactly one strong `If-Match: "feature-override-v<version>"`; version 0 creates the override.
+         */
+        put: operations["setOperatorAppFeatureOverride"];
+        post?: never;
+        /**
+         * Delete the app-wide override of one flag
+         * @description Mounted only when the `feature` starter is selected. Requires exactly one strong `If-Match: "feature-override-v<version>"` naming the stored version.
+         */
+        delete: operations["deleteOperatorAppFeatureOverride"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/operator/feature-flags/{flag_name}/user-overrides/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set one user's override of one flag
+         * @description Mounted only when the `feature` starter is selected. A user override wins over every organization and app override for that user. Requires exactly one strong `If-Match: "feature-override-v<version>"`; version 0 creates the override.
+         */
+        put: operations["setOperatorUserFeatureOverride"];
+        post?: never;
+        /**
+         * Delete one user's override of one flag
+         * @description Mounted only when the `feature` starter is selected. Requires exactly one strong `If-Match: "feature-override-v<version>"` naming the stored version.
+         */
+        delete: operations["deleteOperatorUserFeatureOverride"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2027,13 +2139,55 @@ export interface components {
          * @description Stable dotted code used for client behavior.
          * @enum {string}
          */
-        ErrorCode: "COMMON.INTERNAL" | "COMMON.NOT_FOUND" | "COMMON.CONFLICT" | "COMMON.INVALID_INPUT" | "COMMON.VALIDATION_FAILED" | "COMMON.RATE_LIMITED" | "COMMON.REQUEST_TOO_LARGE" | "COMMON.TIMEOUT" | "COMMON.SERVICE_UNAVAILABLE" | "AUTH.UNAUTHORIZED" | "AUTH.FORBIDDEN" | "AUTH.INVALID_CREDENTIALS" | "AUTH.ACCOUNT_DISABLED" | "AUTH.PASSWORD_RESET_TOKEN_INVALID" | "AUTH.PASSWORD_RESET_TOKEN_EXPIRED" | "AUTH.MFA_REQUIRED" | "AUTH.MFA_INVALID_CODE" | "AUTH.MFA_CHALLENGE_INVALID" | "AUTH.MFA_ALREADY_ENABLED" | "AUTH.MFA_NOT_ENABLED" | "AUTH.SSO_PROVIDER_NOT_FOUND" | "AUTH.SSO_STATE_INVALID" | "AUTH.SSO_EXCHANGE_FAILED" | "USER.NOT_FOUND" | "USER.EMAIL_ALREADY_EXISTS" | "USER.USERNAME_ALREADY_EXISTS" | "API_KEY.NOT_FOUND" | "API_KEY.INVALID" | "API_KEY.EXPIRED" | "API_KEY.REVOKED" | "ORGANIZATION.NOT_FOUND" | "ORGANIZATION.CONTEXT_REQUIRED" | "ORGANIZATION.CONTEXT_INVALID" | "ORGANIZATION.SLUG_ALREADY_EXISTS" | "ORGANIZATION.OWNERSHIP_TRANSFER_REQUIRED" | "ORGANIZATION.OWNERSHIP_TRANSFER_TARGET_INVALID" | "ORGANIZATION.MEMBERSHIP_EXIT_REQUIRED" | "ORGANIZATION.MEMBER_NOT_FOUND" | "ORGANIZATION.INVITATION.NOT_FOUND" | "ORGANIZATION.INVITATION.INVALID" | "ORGANIZATION.INVITATION.EXPIRED" | "ORGANIZATION.INVITATION.EMAIL_MISMATCH" | "ORGANIZATION.INVITATION.ALREADY_PENDING" | "ORGANIZATION.MEMBER_ALREADY_EXISTS" | "PERMISSION.DENIED" | "PERMISSION.UNKNOWN" | "PERMISSION.ROLE_NOT_FOUND" | "PERMISSION.ROLE_SLUG_ALREADY_EXISTS" | "NOTIFICATION.NOT_FOUND" | "NOTIFICATION.IDEMPOTENCY_CONFLICT" | "NOTIFICATION.INVALID_CHANNEL" | "ASSET.NOT_FOUND" | "ASSET.NOT_READY" | "ASSET.IDEMPOTENCY_CONFLICT" | "ASSET.CLEANUP_REQUIRED" | "ASSET.UPLOAD_EXPIRED" | "ASSET.SIZE_EXCEEDED" | "ASSET.INVALID_MEDIA_TYPE" | "SETTING.NOT_FOUND" | "SETTING.INVALID_VALUE" | "SETTING.VERSION_CONFLICT" | "SETTING.PRECONDITION_REQUIRED" | "USAGE.METRIC_NOT_FOUND" | "USAGE.INVALID_EVENT" | "USAGE.EVENT_OUTSIDE_WINDOW" | "USAGE.IDEMPOTENCY_CONFLICT" | "USAGE.QUOTA_EXCEEDED" | "USAGE.QUOTA_VERSION_CONFLICT" | "USAGE.PRECONDITION_REQUIRED" | "WEBHOOK.ENDPOINT_NOT_FOUND" | "WEBHOOK.DELIVERY_NOT_FOUND" | "WEBHOOK.INVALID_EVENT_TYPE" | "WEBHOOK.INVALID_TARGET" | "WEBHOOK.IDEMPOTENCY_CONFLICT" | "WEBHOOK.ENDPOINT_VERSION_CONFLICT" | "WEBHOOK.PRECONDITION_REQUIRED" | "WEBHOOK.REPLAY_NOT_ALLOWED" | "OPERATOR.FORBIDDEN" | "OPERATOR.ORIGIN_REJECTED" | "OPERATOR.CSRF_REJECTED" | "OPERATOR.TARGET_PROTECTED";
+        ErrorCode: "COMMON.INTERNAL" | "COMMON.NOT_FOUND" | "COMMON.CONFLICT" | "COMMON.INVALID_INPUT" | "COMMON.VALIDATION_FAILED" | "COMMON.RATE_LIMITED" | "COMMON.REQUEST_TOO_LARGE" | "COMMON.TIMEOUT" | "COMMON.SERVICE_UNAVAILABLE" | "AUTH.UNAUTHORIZED" | "AUTH.FORBIDDEN" | "AUTH.INVALID_CREDENTIALS" | "AUTH.ACCOUNT_DISABLED" | "AUTH.PASSWORD_RESET_TOKEN_INVALID" | "AUTH.PASSWORD_RESET_TOKEN_EXPIRED" | "AUTH.MFA_REQUIRED" | "AUTH.MFA_INVALID_CODE" | "AUTH.MFA_CHALLENGE_INVALID" | "AUTH.MFA_ALREADY_ENABLED" | "AUTH.MFA_NOT_ENABLED" | "AUTH.SSO_PROVIDER_NOT_FOUND" | "AUTH.SSO_STATE_INVALID" | "AUTH.SSO_EXCHANGE_FAILED" | "USER.NOT_FOUND" | "USER.EMAIL_ALREADY_EXISTS" | "USER.USERNAME_ALREADY_EXISTS" | "API_KEY.NOT_FOUND" | "API_KEY.INVALID" | "API_KEY.EXPIRED" | "API_KEY.REVOKED" | "ORGANIZATION.NOT_FOUND" | "ORGANIZATION.CONTEXT_REQUIRED" | "ORGANIZATION.CONTEXT_INVALID" | "ORGANIZATION.SLUG_ALREADY_EXISTS" | "ORGANIZATION.OWNERSHIP_TRANSFER_REQUIRED" | "ORGANIZATION.OWNERSHIP_TRANSFER_TARGET_INVALID" | "ORGANIZATION.MEMBERSHIP_EXIT_REQUIRED" | "ORGANIZATION.MEMBER_NOT_FOUND" | "ORGANIZATION.INVITATION.NOT_FOUND" | "ORGANIZATION.INVITATION.INVALID" | "ORGANIZATION.INVITATION.EXPIRED" | "ORGANIZATION.INVITATION.EMAIL_MISMATCH" | "ORGANIZATION.INVITATION.ALREADY_PENDING" | "ORGANIZATION.MEMBER_ALREADY_EXISTS" | "PERMISSION.DENIED" | "PERMISSION.UNKNOWN" | "PERMISSION.ROLE_NOT_FOUND" | "PERMISSION.ROLE_SLUG_ALREADY_EXISTS" | "NOTIFICATION.NOT_FOUND" | "NOTIFICATION.IDEMPOTENCY_CONFLICT" | "NOTIFICATION.INVALID_CHANNEL" | "ASSET.NOT_FOUND" | "ASSET.NOT_READY" | "ASSET.IDEMPOTENCY_CONFLICT" | "ASSET.CLEANUP_REQUIRED" | "ASSET.UPLOAD_EXPIRED" | "ASSET.SIZE_EXCEEDED" | "ASSET.INVALID_MEDIA_TYPE" | "SETTING.NOT_FOUND" | "SETTING.INVALID_VALUE" | "SETTING.VERSION_CONFLICT" | "SETTING.PRECONDITION_REQUIRED" | "USAGE.METRIC_NOT_FOUND" | "USAGE.INVALID_EVENT" | "USAGE.EVENT_OUTSIDE_WINDOW" | "USAGE.IDEMPOTENCY_CONFLICT" | "USAGE.QUOTA_EXCEEDED" | "USAGE.QUOTA_VERSION_CONFLICT" | "USAGE.PRECONDITION_REQUIRED" | "WEBHOOK.ENDPOINT_NOT_FOUND" | "WEBHOOK.DELIVERY_NOT_FOUND" | "WEBHOOK.INVALID_EVENT_TYPE" | "WEBHOOK.INVALID_TARGET" | "WEBHOOK.IDEMPOTENCY_CONFLICT" | "WEBHOOK.ENDPOINT_VERSION_CONFLICT" | "WEBHOOK.PRECONDITION_REQUIRED" | "WEBHOOK.REPLAY_NOT_ALLOWED" | "OPERATOR.FORBIDDEN" | "OPERATOR.ORIGIN_REJECTED" | "OPERATOR.CSRF_REJECTED" | "OPERATOR.TARGET_PROTECTED" | "FEATURE.FLAG_NOT_FOUND" | "FEATURE.OVERRIDE_NOT_FOUND" | "FEATURE.OVERRIDE_VERSION_CONFLICT" | "FEATURE.PRECONDITION_REQUIRED";
         ErrorResponse: {
             code: number;
             error?: string;
             error_code: components["schemas"]["ErrorCode"];
             message: string;
             request_id?: string;
+        };
+        FeatureFlag: {
+            default: components["schemas"]["FeatureRule"];
+            description: string;
+            /** @description The resolved value for the caller (or for the operator's `user_id`). */
+            enabled: boolean;
+            name: string;
+            /** @description Stored overrides that can decide the flag, most specific first. */
+            overrides: components["schemas"]["FeatureOverride"][];
+        };
+        FeatureFlagListResponse: {
+            /** @constant */
+            code: 0;
+            data: components["schemas"]["FeatureFlag"][];
+            message: string;
+        };
+        FeatureOverride: {
+            enabled: boolean;
+            flag: string;
+            /** @enum {string} */
+            scope: "app" | "organization" | "user";
+            /** Format: date-time */
+            updated_at: string;
+            /** @description User who last wrote the override; `null` when written by code without an actor. */
+            updated_by: components["schemas"]["PositiveID"] | null;
+            /** Format: int64 */
+            version: number;
+        };
+        FeatureOverrideRequest: {
+            enabled: boolean;
+        };
+        FeatureOverrideResponse: {
+            /** @constant */
+            code: 0;
+            data: components["schemas"]["FeatureOverride"];
+            message: string;
+        };
+        /** @description The code-defined default of a flag. `percentage` is present only for the `percentage` kind. */
+        FeatureRule: {
+            /** @enum {string} */
+            kind: "off" | "on" | "percentage";
+            percentage?: number;
         };
         FieldErrors: {
             [key: string]: string[];
@@ -3160,6 +3314,10 @@ export interface components {
         AuditCursor: string;
         /** @description Session-bound CSRF token returned by the operator session endpoints. */
         CSRFToken: string;
+        /** @description Code-defined flag name, such as `billing.new_checkout`. */
+        FeatureFlagName: string;
+        /** @description Resolve flags for this user and include the user's own overrides. */
+        FeatureFlagUserFilter: components["schemas"]["PositiveID"];
         /** @description Entity tag of the version the caller read; required for optimistic concurrency. */
         IfMatch: string;
         /** @description Positive notification identifier owned by the caller. */
@@ -4153,6 +4311,161 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    listFeatureFlags: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Active organization for organization-scoped routes; verified against membership. */
+                "Organization-Id": components["parameters"]["OrganizationContext"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every code-defined flag, in catalog order. */
+            200: {
+                headers: {
+                    /** @description Always `private, no-store`. */
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeatureFlagListResponse"];
+                };
+            };
+            400: components["responses"]["OrganizationContextInvalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    setOrganizationFeatureOverride: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Entity tag of the version the caller read; required for optimistic concurrency. */
+                "If-Match": components["parameters"]["IfMatch"];
+                /** @description Active organization for organization-scoped routes; verified against membership. */
+                "Organization-Id": components["parameters"]["OrganizationContext"];
+            };
+            path: {
+                /** @description Code-defined flag name, such as `billing.new_checkout`. */
+                flag_name: components["parameters"]["FeatureFlagName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeatureOverrideRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored override. */
+            200: {
+                headers: {
+                    /** @description Always `private, no-store`. */
+                    "Cache-Control"?: "private, no-store";
+                    /** @description Item validator `"feature-override-v<version>"` for the next `If-Match`. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeatureOverrideResponse"];
+                };
+            };
+            400: components["responses"]["OrganizationContextInvalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `FEATURE.FLAG_NOT_FOUND`: the flag is not in the code-defined catalog. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `FEATURE.OVERRIDE_VERSION_CONFLICT`: the override is not at the `If-Match` version; version 0 means none is stored. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            422: components["responses"]["ValidationFailed"];
+            /** @description `FEATURE.PRECONDITION_REQUIRED`: `If-Match` is absent. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    deleteOrganizationFeatureOverride: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Entity tag of the version the caller read; required for optimistic concurrency. */
+                "If-Match": components["parameters"]["IfMatch"];
+                /** @description Active organization for organization-scoped routes; verified against membership. */
+                "Organization-Id": components["parameters"]["OrganizationContext"];
+            };
+            path: {
+                /** @description Code-defined flag name, such as `billing.new_checkout`. */
+                flag_name: components["parameters"]["FeatureFlagName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The override is deleted; the flag falls back to the next override or its default rule. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["OrganizationContextInvalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `FEATURE.FLAG_NOT_FOUND` for an unknown flag, or `FEATURE.OVERRIDE_NOT_FOUND` when no override is stored for this owner. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `FEATURE.OVERRIDE_VERSION_CONFLICT`: the override is not at the `If-Match` version. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `FEATURE.PRECONDITION_REQUIRED`: `If-Match` is absent. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     getApiHealth: {
         parameters: {
             query?: never;
@@ -4430,6 +4743,299 @@ export interface operations {
             400: components["responses"]["InvalidInput"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["OperatorForbidden"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listOperatorFeatureFlags: {
+        parameters: {
+            query?: {
+                /** @description Resolve flags for this user and include the user's own overrides. */
+                user_id?: components["parameters"]["FeatureFlagUserFilter"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every code-defined flag, in catalog order. */
+            200: {
+                headers: {
+                    /** @description Always `private, no-store`. */
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeatureFlagListResponse"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["OperatorForbidden"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    setOperatorAppFeatureOverride: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Entity tag of the version the caller read; required for optimistic concurrency. */
+                "If-Match": components["parameters"]["IfMatch"];
+                /** @description Must exactly equal one of `OPERATOR_ALLOWED_ORIGINS`; otherwise 403 OPERATOR.ORIGIN_REJECTED. */
+                Origin: components["parameters"]["OperatorOrigin"];
+                /** @description Session-bound CSRF token returned by the operator session endpoints. */
+                "X-CSRF-Token": components["parameters"]["CSRFToken"];
+            };
+            path: {
+                /** @description Code-defined flag name, such as `billing.new_checkout`. */
+                flag_name: components["parameters"]["FeatureFlagName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeatureOverrideRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored override. */
+            200: {
+                headers: {
+                    /** @description Always `private, no-store`. */
+                    "Cache-Control"?: "private, no-store";
+                    /** @description Item validator `"feature-override-v<version>"` for the next `If-Match`. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeatureOverrideResponse"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["OperatorForbidden"];
+            /** @description `FEATURE.FLAG_NOT_FOUND`: the flag is not in the code-defined catalog. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `FEATURE.OVERRIDE_VERSION_CONFLICT`: the override is not at the `If-Match` version; version 0 means none is stored. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            422: components["responses"]["ValidationFailed"];
+            /** @description `FEATURE.PRECONDITION_REQUIRED`: `If-Match` is absent. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    deleteOperatorAppFeatureOverride: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Entity tag of the version the caller read; required for optimistic concurrency. */
+                "If-Match": components["parameters"]["IfMatch"];
+                /** @description Must exactly equal one of `OPERATOR_ALLOWED_ORIGINS`; otherwise 403 OPERATOR.ORIGIN_REJECTED. */
+                Origin: components["parameters"]["OperatorOrigin"];
+                /** @description Session-bound CSRF token returned by the operator session endpoints. */
+                "X-CSRF-Token": components["parameters"]["CSRFToken"];
+            };
+            path: {
+                /** @description Code-defined flag name, such as `billing.new_checkout`. */
+                flag_name: components["parameters"]["FeatureFlagName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The override is deleted; the flag falls back to the next override or its default rule. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["OperatorForbidden"];
+            /** @description `FEATURE.FLAG_NOT_FOUND` for an unknown flag, or `FEATURE.OVERRIDE_NOT_FOUND` when no override is stored for this owner. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `FEATURE.OVERRIDE_VERSION_CONFLICT`: the override is not at the `If-Match` version. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `FEATURE.PRECONDITION_REQUIRED`: `If-Match` is absent. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    setOperatorUserFeatureOverride: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Entity tag of the version the caller read; required for optimistic concurrency. */
+                "If-Match": components["parameters"]["IfMatch"];
+                /** @description Must exactly equal one of `OPERATOR_ALLOWED_ORIGINS`; otherwise 403 OPERATOR.ORIGIN_REJECTED. */
+                Origin: components["parameters"]["OperatorOrigin"];
+                /** @description Session-bound CSRF token returned by the operator session endpoints. */
+                "X-CSRF-Token": components["parameters"]["CSRFToken"];
+            };
+            path: {
+                /** @description Code-defined flag name, such as `billing.new_checkout`. */
+                flag_name: components["parameters"]["FeatureFlagName"];
+                /** @description Positive user identifier. */
+                user_id: components["parameters"]["OperatorUserID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeatureOverrideRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored override. */
+            200: {
+                headers: {
+                    /** @description Always `private, no-store`. */
+                    "Cache-Control"?: "private, no-store";
+                    /** @description Item validator `"feature-override-v<version>"` for the next `If-Match`. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeatureOverrideResponse"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["OperatorForbidden"];
+            /** @description `FEATURE.FLAG_NOT_FOUND` for an unknown flag, or `USER.NOT_FOUND` when the user does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `FEATURE.OVERRIDE_VERSION_CONFLICT`: the override is not at the `If-Match` version; version 0 means none is stored. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            422: components["responses"]["ValidationFailed"];
+            /** @description `FEATURE.PRECONDITION_REQUIRED`: `If-Match` is absent. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    deleteOperatorUserFeatureOverride: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Entity tag of the version the caller read; required for optimistic concurrency. */
+                "If-Match": components["parameters"]["IfMatch"];
+                /** @description Must exactly equal one of `OPERATOR_ALLOWED_ORIGINS`; otherwise 403 OPERATOR.ORIGIN_REJECTED. */
+                Origin: components["parameters"]["OperatorOrigin"];
+                /** @description Session-bound CSRF token returned by the operator session endpoints. */
+                "X-CSRF-Token": components["parameters"]["CSRFToken"];
+            };
+            path: {
+                /** @description Code-defined flag name, such as `billing.new_checkout`. */
+                flag_name: components["parameters"]["FeatureFlagName"];
+                /** @description Positive user identifier. */
+                user_id: components["parameters"]["OperatorUserID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The override is deleted; the flag falls back to the next override or its default rule. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["OperatorForbidden"];
+            /** @description `FEATURE.FLAG_NOT_FOUND` for an unknown flag, or `FEATURE.OVERRIDE_NOT_FOUND` when no override is stored for this owner. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `FEATURE.OVERRIDE_VERSION_CONFLICT`: the override is not at the `If-Match` version. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `FEATURE.PRECONDITION_REQUIRED`: `If-Match` is absent. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             503: components["responses"]["ServiceUnavailable"];
         };
     };

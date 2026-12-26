@@ -80,6 +80,11 @@ const (
 	CodeSettingVersionConflict      = "SETTING.VERSION_CONFLICT"
 	CodeSettingPreconditionRequired = "SETTING.PRECONDITION_REQUIRED"
 
+	CodeFeatureFlagNotFound                 = "FEATURE.FLAG_NOT_FOUND"
+	CodeFeatureOverrideNotFound             = "FEATURE.OVERRIDE_NOT_FOUND"
+	CodeFeatureOverrideVersionConflict      = "FEATURE.OVERRIDE_VERSION_CONFLICT"
+	CodeFeatureOverridePreconditionRequired = "FEATURE.PRECONDITION_REQUIRED"
+
 	CodeUsageMetricNotFound       = "USAGE.METRIC_NOT_FOUND"
 	CodeUsageInvalidEvent         = "USAGE.INVALID_EVENT"
 	CodeUsageEventOutsideWindow   = "USAGE.EVENT_OUTSIDE_WINDOW"
@@ -168,6 +173,10 @@ func ErrorCodes() []string {
 		CodeSettingInvalidValue,
 		CodeSettingVersionConflict,
 		CodeSettingPreconditionRequired,
+		CodeFeatureFlagNotFound,
+		CodeFeatureOverrideNotFound,
+		CodeFeatureOverrideVersionConflict,
+		CodeFeatureOverridePreconditionRequired,
 		CodeUsageMetricNotFound,
 		CodeUsageInvalidEvent,
 		CodeUsageEventOutsideWindow,
