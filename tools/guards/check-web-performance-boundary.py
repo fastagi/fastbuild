@@ -244,11 +244,6 @@ def main() -> int:
     )
     require_all(
         failures,
-        "apps/web/.agents/skills/web-perf/SKILL.md",
-        ("deterministic route", "pnpm bundle:check", "field p75"),
-    )
-    require_all(
-        failures,
         ".agents/skills/README.md",
         ("check-web-performance-boundary.py",),
     )

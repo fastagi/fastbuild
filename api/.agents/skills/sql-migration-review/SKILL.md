@@ -111,4 +111,3 @@ If clean, state how many migrations were reviewed and that no findings remain.
 Navigation only; do not load automatically:
 
 - `database-design` when the target schema or query path is unresolved.
-- `pr-description-writer` for explicitly requested release communication.

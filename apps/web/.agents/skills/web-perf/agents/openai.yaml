@@ -1,6 +1,0 @@
-interface:
-  display_name: "Web Performance & React Patterns"
-  short_description: "Measure Web Vitals, bundles, and React/Next.js fixes"
-  default_prompt: "Use $web-perf to measure a Web performance regression and apply targeted React/Next.js optimizations."
-policy:
-  allow_implicit_invocation: true

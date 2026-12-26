@@ -66,7 +66,7 @@ Track:
   public behavior, destructive lifecycle, or delivery sequence.
 
 Close questions from repository evidence. Ask only for genuinely blocking
-input. Use `grill-before-build` only when its own trigger matches.
+input.
 
 ### 3. Write the durable plan
 

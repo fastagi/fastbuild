@@ -85,6 +85,19 @@ presets. The groups, for illustration:
 Admin imports `zod/mini` instead of classic `zod` (a lint rule enforces it). Web and Admin add
 `@fontsource-variable/inter` and import it in their entry; Desktop keeps the system font stack.
 
+### Medium — `run-tiers.sh` moved; generic skills and the routing check are removed
+
+`run-tiers.sh` is now `tools/dev/run-tiers.sh`; update CI steps and scripts that call
+`.agents/skills/core/verification-before-completion/scripts/run-tiers.sh`. Make targets are
+unchanged, except that `make skill-routing-check` no longer exists.
+
+Twelve generic skills are deleted because agents already cover them: `code-review`,
+`grill-before-build`, `log-papercut`, `pr-description-writer`, `systematic-debugging`,
+`tdd-regression`, `verification-before-completion`, `architecture-principles`, `testing-strategy`,
+`accessibility-audit`, `frontend-design`, and `web-perf`. A fork that edited one keeps its copy by
+moving it to `.agents/skills/org/`. `.agents/skills/evals/` and `check-skill-routing.py` are gone;
+delete fork routing cases.
+
 ## v0.28.0 — IPv6 rate limits, AI embeddings and tools, patched dependencies
 
 ### Medium — Rate limits count an IPv6 `/64` as one client

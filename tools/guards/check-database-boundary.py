@@ -347,23 +347,6 @@ def main() -> int:
     )
     require_all(
         failures,
-        "api/.agents/skills/testing-strategy/SKILL.md",
-        (
-            "PostgreSQL is the only SQL compatibility target",
-            "Never add SQLite",
-            "FASTBUILD_TEST_POSTGRES_DSN",
-        ),
-    )
-    require_all(
-        failures,
-        ".agents/skills/core/systematic-debugging/SKILL.md",
-        (
-            "disposable PostgreSQL",
-            "never substitute SQLite",
-        ),
-    )
-    require_all(
-        failures,
         "AGENTS.md",
         (
             "PostgreSQL is the only relational database compatibility target",

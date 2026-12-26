@@ -76,4 +76,3 @@ corepack pnpm type-check
 
 - `web-testing`: mocking services, stores, and assertions in tests.
 - `i18n-handler`: localized error-copy mappings.
-- `web-perf`: memoization or request-waterfall optimization.

@@ -67,8 +67,6 @@ Codex loads skill metadata at discovery time and reads a full `SKILL.md` only
 after selecting it.
 
 - Use `fastbuild-framework-review` only for an explicit framework-wide audit.
-- Use `code-review` for an explicit diff/PR review, not as an automatic
-  post-edit ritual.
 - Use `security-and-tenant-review` for explicit multi-tenant isolation, RBAC,
   audit, and sensitive telemetry audits.
 - Use `plugin-integration` when a requested capability may already exist in the
@@ -79,10 +77,11 @@ after selecting it.
   business capability or cross-module workflow that lacks a complete plan.
 - Use `domain-modeling` only for global vocabulary or ownership boundaries,
   not ordinary symbol naming.
-- Use `grill-before-build` only when a high-impact decision remains unresolved
-  after local discovery.
-- Use `verification-before-completion` only when the appropriate proof is
-  genuinely unclear; routine tasks use the verification matrix below.
+
+Generic disciplines (debugging, regression tests, diff review, PR copy, design
+polish, accessibility and performance audits) are not repository skills: the
+agent's own capabilities cover them, and the nearest `AGENTS.md` carries the
+FastBuild-specific rules.
 
 The complete skill index and helper catalog are in
 [.agents/skills/README.md](.agents/skills/README.md).
@@ -175,7 +174,7 @@ cd api && go run ./cmd/fastbuild context --changed --format=agent
 # API
 cd api && make wire
 cd api && go test ./internal/modules/<module>/...
-cd api && bash ../.agents/skills/core/verification-before-completion/scripts/run-tiers.sh 1 ./internal/modules/<module>/...
+cd api && bash ../tools/dev/run-tiers.sh 1 ./internal/modules/<module>/...
 cd api && make route-catalog-check
 
 # Web

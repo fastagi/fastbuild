@@ -78,4 +78,3 @@ Run commands from `api/` with `go run ./cmd/fastbuild`, on a clean working tree 
 
 - `plugin-integration` for plugin install, update, and removal details.
 - `contract-evolution` when an upgrade note changes HTTP behavior the project's clients rely on.
-- `systematic-debugging` when a check fails after the merge and the cause is unclear.

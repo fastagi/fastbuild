@@ -59,8 +59,8 @@ Those tasks should use the owning local skill or repository guidance.
 5. **Implement one slice**
    - Keep ownership at the existing seam.
    - Update vocabulary or contracts only when their public meaning changes.
-   - Use `grill-before-build` only if a high-impact decision remains genuinely
-     unresolved after repository discovery.
+   - Ask the user only if a high-impact decision remains genuinely unresolved
+     after repository discovery.
 
 6. **Verify and report**
    - Run the narrowest owning guard and focused tests first.
@@ -115,6 +115,3 @@ Use only when its distinct trigger is active:
 - `domain-modeling`: unresolved global vocabulary or ownership.
 - `contract-evolution`: a public HTTP contract changes.
 - `downstream-app-extraction`: product/scaffold separation.
-- `code-review`: an explicit diff review.
-- `verification-before-completion`: only when the owning verification scope
-  remains unclear after reading the nearest `AGENTS.md`.

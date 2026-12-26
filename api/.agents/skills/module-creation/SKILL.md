@@ -21,8 +21,8 @@ Before generating files, decide:
 | Capability | `internal/capabilities/<name>` | Technical seam; no HTTP files unless it owns routes |
 | Example | `examples/` or docs | Teaching surface; not assembled by default |
 
-Use `architecture-principles` only if this classification or a new seam is
-actually unresolved.
+If this classification or a new seam is actually unresolved, read the
+Architecture section of `api/AGENTS.md` before generating.
 
 ## Inputs
 
@@ -133,7 +133,7 @@ halves changed.
   generator is tested to build and is the maintained example.
 - HTTP rules: [`../api-development/`](../api-development/)
 - Persistence rules: [`../database-design/`](../database-design/)
-- Test boundaries: [`../testing-strategy/`](../testing-strategy/)
+- Test boundaries: the Verification section of `api/AGENTS.md`
 
 Read the example only when the nearby modules do not answer an implementation
 question. Existing production modules are preferred evidence.

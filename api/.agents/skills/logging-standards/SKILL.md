@@ -105,6 +105,5 @@ logging-only refactor.
 
 ## Related Skills
 
-- Root `code-review`: explicit diff review.
-- Root `systematic-debugging`: temporary diagnostic evidence for an unclear
-  failure.
+- `api-development`: the handlers and middleware that emit these events.
+- `deployment`: reading runtime logs while verifying a deployed image.

@@ -24,6 +24,9 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 - `make dev` runs `fastbuild work` next to the API with `SCHEDULER_ENABLED=true`, so queue jobs,
   durable workflow runs, schedules, and webhook and notification deliveries are processed locally.
   It also sets a local-only `AUTH_MFA_ENCRYPTION_KEY`, so TOTP enrollment works out of the box.
+- **Faster agent checks and fewer skills.** `make agent-check` no longer walks `node_modules` or
+  local agent worktrees. Twelve generic skills and the skill routing check are removed, leaving 20
+  FastBuild-specific skills; `run-tiers.sh` moves to `tools/dev/`. See `UPGRADING.md`.
 
 ### Fixed
 

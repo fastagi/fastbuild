@@ -29,7 +29,7 @@ Read only the authorities touched by the change:
    - Behavioral: status code, validation, pagination, auth, rate-limit, or timeout behavior changes.
    - Breaking: renamed or removed field, changed meaning, changed required field, changed response envelope.
    - Mock-only: development behavior that must still preserve the real API contract shape.
-   - Use `grill-before-build` only when a high-impact contract decision remains unresolved after repository discovery.
+   - Ask the user only when a high-impact contract decision remains unresolved after repository discovery.
 
 2. **Update the contract first**
    - Document request and response shape in the contracts README or the owning contract doc before changing multiple deployable units.
@@ -81,10 +81,10 @@ multiple deployable units move.
   - `make api-check` (tier 1 plus the route catalog)
 - Web behavior or mock BFF:
   - `cd apps/web && pnpm vitest run src/test/mock-bff-route-contract.test.ts`
-  - `cd apps/web && bash ../../.agents/skills/core/verification-before-completion/scripts/run-tiers.sh 0`
+  - `cd apps/web && bash ../../tools/dev/run-tiers.sh 0`
 - Admin Console behavior:
   - `cd apps/admin && pnpm vitest run src/http/client.test.ts`
-  - `cd apps/admin && bash ../../.agents/skills/core/verification-before-completion/scripts/run-tiers.sh 0`
+  - `cd apps/admin && bash ../../tools/dev/run-tiers.sh 0`
 - Cross-boundary change:
   - `make check`
   - targeted `rg` scans for old paths, fields, and error codes

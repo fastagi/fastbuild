@@ -111,6 +111,4 @@ See `.agents/skills/kest-flow/examples/` for complete flow examples:
 
 Select another skill only when its distinct concern is active.
 
-- [`testing-strategy`](../testing-strategy/): Where kest-flow fits in the broader testing layers.
 - [`api-development`](../api-development/): The endpoints these flows exercise.
-- [`systematic-debugging`](../../../../.agents/skills/core/systematic-debugging/): Use only when a flow fails for an unclear reason.

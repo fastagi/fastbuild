@@ -76,4 +76,3 @@ Updating and removing:
 
 - `business-implementation-planning` when no plugin fits.
 - `contract-evolution` when an installed plugin's HTTP behavior must change.
-- `verification-before-completion` when the right proof is unclear.
