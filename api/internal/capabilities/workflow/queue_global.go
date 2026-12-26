@@ -54,3 +54,23 @@ func Clear(ctx context.Context, queue string) error {
 func Cancel(ctx context.Context, taskID string) error {
 	return GlobalQueue().Cancel(ctx, taskID)
 }
+
+// DispatchBatch dispatches jobs as one named batch using the global manager.
+func DispatchBatch(ctx context.Context, options BatchOptions, jobs ...Job) (string, error) {
+	return GlobalQueue().DispatchBatch(ctx, options, jobs...)
+}
+
+// AddToBatch dispatches more jobs into an unfinished batch using the global manager.
+func AddToBatch(ctx context.Context, batchID string, jobs ...Job) error {
+	return GlobalQueue().AddToBatch(ctx, batchID, jobs...)
+}
+
+// FindBatch returns a snapshot of a batch's progress using the global manager.
+func FindBatch(ctx context.Context, batchID string) (Batch, error) {
+	return GlobalQueue().FindBatch(ctx, batchID)
+}
+
+// CancelBatch stops a batch using the global manager.
+func CancelBatch(ctx context.Context, batchID string) error {
+	return GlobalQueue().CancelBatch(ctx, batchID)
+}

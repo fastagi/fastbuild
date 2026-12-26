@@ -57,6 +57,13 @@ func (m *QueueManager) SetDefaultQueue(queue string) {
 	m.defaultQueue = queue
 }
 
+// DefaultQueue returns the queue used by a dispatch that names none.
+func (m *QueueManager) DefaultQueue() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.defaultQueue
+}
+
 // RegisterDriver registers a queue driver
 func (m *QueueManager) RegisterDriver(name string, driver Driver) {
 	m.mu.Lock()
@@ -274,6 +281,15 @@ func (m *QueueManager) LaterTo(ctx context.Context, queue string, delay time.Dur
 
 // serializeJob serializes a job to JSON
 func (m *QueueManager) serializeJob(ctx context.Context, job Job) ([]byte, error) {
+	payload, err := newJobPayload(ctx, job)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(payload)
+}
+
+// newJobPayload builds the envelope of one dispatch.
+func newJobPayload(ctx context.Context, job Job) (JobPayload, error) {
 	t := reflect.TypeOf(job)
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
@@ -281,7 +297,7 @@ func (m *QueueManager) serializeJob(ctx context.Context, job Job) ([]byte, error
 
 	data, err := json.Marshal(job)
 	if err != nil {
-		return nil, err
+		return JobPayload{}, err
 	}
 
 	maxRetries := 3
@@ -305,7 +321,7 @@ func (m *QueueManager) serializeJob(ctx context.Context, job Job) ([]byte, error
 		payload.IdempotencyKey = strings.TrimSpace(keyed.IdempotencyKey())
 	}
 
-	return json.Marshal(payload)
+	return payload, nil
 }
 
 // deserializeJob deserializes a job from JSON

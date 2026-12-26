@@ -102,4 +102,7 @@ type JobPayload struct {
 	TraceParent    string          `json:"traceparent,omitempty"`
 	TraceState     string          `json:"tracestate,omitempty"`
 	CreatedAt      time.Time       `json:"created_at"`
+	// BatchID names the batch the job belongs to or, with BatchCompletion, the batch it completes.
+	BatchID         string `json:"batch_id,omitempty"`
+	BatchCompletion bool   `json:"batch_completion,omitempty"`
 }

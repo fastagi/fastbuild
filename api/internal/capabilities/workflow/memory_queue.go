@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"sync"
+	"time"
 )
 
 type memoryQueue struct {
@@ -11,6 +12,9 @@ type memoryQueue struct {
 	size     int
 	notEmpty chan struct{}
 	notFull  chan struct{}
+	pause    *QueuePause
+	// pauseChanged is closed and replaced whenever pause changes.
+	pauseChanged chan struct{}
 }
 
 func newMemoryQueue(capacity int) *memoryQueue {
@@ -18,6 +22,8 @@ func newMemoryQueue(capacity int) *memoryQueue {
 		items:    make([][]byte, capacity),
 		notEmpty: make(chan struct{}, 1),
 		notFull:  make(chan struct{}, 1),
+
+		pauseChanged: make(chan struct{}),
 	}
 	queue.syncSignals()
 	return queue
@@ -59,11 +65,25 @@ func (q *memoryQueue) dequeue() []byte {
 	return payload
 }
 
-func (q *memoryQueue) clear() {
-	for index := range q.items {
-		q.items[index] = nil
+// clear empties the queue and returns what it held, oldest first.
+func (q *memoryQueue) clear() [][]byte {
+	cleared := make([][]byte, 0, q.size)
+	for q.size > 0 {
+		cleared = append(cleared, q.dequeue())
 	}
 	q.head = 0
-	q.size = 0
-	q.syncSignals()
+	return cleared
+}
+
+func (q *memoryQueue) activePause(now time.Time) *QueuePause {
+	if q.pause == nil || !q.pause.activeAt(now) {
+		return nil
+	}
+	return q.pause
+}
+
+func (q *memoryQueue) setPause(pause *QueuePause) {
+	q.pause = pause
+	close(q.pauseChanged)
+	q.pauseChanged = make(chan struct{})
 }

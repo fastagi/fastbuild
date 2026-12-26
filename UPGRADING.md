@@ -11,7 +11,7 @@ has an impact level:
 Newest changes come first. Merge the upstream branch, run `make check`, then work through the
 entries in order.
 
-## Unreleased — Locks, debounced jobs, AI streaming, feature flags, search
+## Unreleased — Locks, debounced jobs, job batches, AI streaming, feature flags, search
 
 ### Medium — Schedules need the `locks` table
 
@@ -33,6 +33,30 @@ Migration `2026_12_26_010000_add_workflow_task_debounce` adds two nullable colum
 unique index to `workflow_tasks`. The new API and workers write those columns on every claim, so
 run migrations before deploying them. A custom queue driver may add `PushTaskDebounced`; without
 it a debounced job is dispatched normally.
+
+### Medium — Every queue claim reads the batch and pause tables
+
+Migrations `2026_12_27_030000_create_workflow_batches_table` and
+`2026_12_27_040000_create_workflow_queue_pauses_table` add `workflow_batches`,
+`workflow_queue_pauses`, two nullable columns, and a partial index on `workflow_tasks`. With
+`QUEUE_DRIVER=postgres`, run them before deploying the new workers: without the tables every claim
+fails and no job runs. The old release keeps working on the migrated schema.
+
+While workers of the old release still run next to new ones:
+
+- **They ignore a pause.** Pause a queue only when all its workers run the new release, or stop the
+  old ones first.
+- **They run batch jobs without counting them.** A new worker counts such a job within about 15
+  seconds of its end, so batches still finish and dispatch their completion job once. Jobs of a
+  canceled batch that could not be skipped can still run on an old worker, and
+  `workflow.CurrentBatch` is not available there. Avoid dispatching batches until the old workers are
+  gone if a job adds jobs to its batch.
+- Rolling back to the old release leaves unfinished batches unfinished until new workers run again.
+
+A test that builds the queue schema with `AutoMigrate(&workflow.TaskPO{})` must add
+`&workflow.BatchPO{}` and `&workflow.QueuePausePO{}`, or run the migrations. `queue.go` is split into
+several files of the same package; a fork that edited it reapplies the change in the file that now
+holds the declaration.
 
 ### Medium — AI stream consumers must handle the completion event
 

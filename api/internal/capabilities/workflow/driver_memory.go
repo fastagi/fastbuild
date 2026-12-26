@@ -22,6 +22,9 @@ type MemoryDriver struct {
 	deferral     commitDeferral
 	debounceMu   sync.Mutex
 	debounced    map[string]*memoryDebounce
+	batches      *MemoryBatches
+	// batched is set by the first batch, so other queues never decode a payload in Pop.
+	batched atomic.Bool
 }
 
 // memoryDebounce is one burst waiting for its deadline. Fields are guarded by debounceMu.
@@ -43,6 +46,7 @@ func NewMemoryDriver(bufferSize int, opts ...InProcessDriverOption) *MemoryDrive
 		delayedSlots: make(chan struct{}, bufferSize),
 		deferral:     newCommitDeferral(opts),
 		debounced:    make(map[string]*memoryDebounce),
+		batches:      NewMemoryBatches(time.Now),
 	}
 }
 
@@ -129,11 +133,13 @@ func (d *MemoryDriver) PushDelayed(ctx context.Context, queue string, payload []
 		return d.Push(ctx, queue, payload)
 	}
 	return d.deferral.run(ctx, queue, func(pushCtx context.Context) error {
-		return d.scheduleDelayed(pushCtx, queue, payload, delay)
+		return d.scheduleDelayed(pushCtx, pushCtx, queue, payload, delay)
 	})
 }
 
-func (d *MemoryDriver) scheduleDelayed(ctx context.Context, queue string, payload []byte, delay time.Duration) error {
+// scheduleDelayed waits for a delayed-delivery slot under ctx and then delivers after delay unless
+// lifetime ends first.
+func (d *MemoryDriver) scheduleDelayed(ctx, lifetime context.Context, queue string, payload []byte, delay time.Duration) error {
 	if err := d.beginOperation(ctx); err != nil {
 		return err
 	}
@@ -167,8 +173,8 @@ func (d *MemoryDriver) scheduleDelayed(ctx context.Context, queue string, payloa
 
 		select {
 		case <-timer.C:
-			_ = d.push(ctx, queue, payload) //nolint:errcheck // scheduling succeeded; later cancellation is expected
-		case <-ctx.Done():
+			_ = d.push(lifetime, queue, payload) //nolint:errcheck // scheduling succeeded; later cancellation is expected
+		case <-lifetime.Done():
 		case <-d.done:
 		}
 	}()
@@ -308,9 +314,22 @@ func (d *MemoryDriver) Pop(ctx context.Context, queue string) ([]byte, error) {
 			memoryQueue.mu.Unlock()
 			return nil, err
 		}
+		if pause := memoryQueue.activePause(time.Now()); pause != nil {
+			// Waking this caller consumed the signal; the next one must see the pause as well.
+			memoryQueue.syncSignals()
+			changed := memoryQueue.pauseChanged
+			memoryQueue.mu.Unlock()
+			if err := d.waitPaused(ctx, changed, pause.Until); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		if memoryQueue.size > 0 {
 			payload := memoryQueue.dequeue()
 			memoryQueue.mu.Unlock()
+			if batchID, taskID, ok := d.batchTaskOf(payload); ok && !d.batches.Start(batchID, taskID) {
+				continue // skipped: its batch was canceled while it waited
+			}
 			return payload, nil
 		}
 		memoryQueue.mu.Unlock()
@@ -323,6 +342,25 @@ func (d *MemoryDriver) Pop(ctx context.Context, queue string) ([]byte, error) {
 			return nil, ErrDriverClosed
 		}
 	}
+}
+
+// waitPaused blocks until the pause changes, ends, or the caller gives up.
+func (d *MemoryDriver) waitPaused(ctx context.Context, changed <-chan struct{}, until *time.Time) error {
+	var expired <-chan time.Time
+	if until != nil {
+		timer := time.NewTimer(time.Until(*until))
+		defer timer.Stop()
+		expired = timer.C
+	}
+	select {
+	case <-changed:
+	case <-expired:
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-d.done:
+		return ErrDriverClosed
+	}
+	return nil
 }
 
 // Size returns the current queue size.
@@ -348,7 +386,7 @@ func (d *MemoryDriver) Size(ctx context.Context, queue string) (int64, error) {
 	return int64(memoryQueue.size), nil
 }
 
-// Clear clears the queue
+// Clear removes the queued jobs. Batch jobs among them count as skipped.
 func (d *MemoryDriver) Clear(ctx context.Context, queue string) error {
 	if err := d.beginOperation(ctx); err != nil {
 		return err
@@ -364,11 +402,13 @@ func (d *MemoryDriver) Clear(ctx context.Context, queue string) error {
 	}
 
 	memoryQueue.mu.Lock()
-	defer memoryQueue.mu.Unlock()
 	if d.closed.Load() {
+		memoryQueue.mu.Unlock()
 		return ErrDriverClosed
 	}
-	memoryQueue.clear()
+	cleared := memoryQueue.clear()
+	memoryQueue.mu.Unlock()
+	d.skipCleared(cleared)
 	return nil
 }
 
