@@ -15,6 +15,8 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
+	"github.com/fastagi/fastbuild/api/pkg/tracedhttp/tracedhttptest"
 )
 
 func installRecorder(t *testing.T) *tracetest.SpanRecorder {
@@ -73,9 +75,9 @@ func TestTransportRecordsBoundedClientSpanWithoutURLOrPropagation(t *testing.T) 
 func TestTransportRecordsErrorTypeOnly(t *testing.T) {
 	recorder := installRecorder(t)
 	failure := errors.New("dial tcp 10.0.0.1: secret detail")
-	client := &http.Client{Transport: NewTransport(roundTripFunc(func(*http.Request) (*http.Response, error) {
-		return nil, failure
-	}), "openai")}
+	base := tracedhttptest.NewTransport(t)
+	base.On(http.MethodGet, "https://provider.invalid/v1/responses").Fail(failure)
+	client := &http.Client{Transport: NewTransport(base, "openai")}
 
 	request, err := http.NewRequest(http.MethodGet, "https://provider.invalid/v1/responses", nil)
 	require.NoError(t, err)
@@ -96,10 +98,6 @@ func TestTransportForwardsCloseIdleConnections(t *testing.T) {
 	NewTransport(base, "r2").CloseIdleConnections()
 	assert.True(t, base.closed)
 }
-
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) { return f(request) }
 
 type closeRecorder struct{ closed bool }
 

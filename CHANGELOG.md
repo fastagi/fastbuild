@@ -26,6 +26,14 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   deterministic percentage rollout and app, organization, and user overrides, read through
   `domain.FeatureReader`. Management routes live under `/v1/feature-flags` and
   `/v1/operator/feature-flags`. See `api/docs/FEATURE_FLAGS.md` and ADR 0017.
+- **Test fakes for the capabilities.** `workflowtest` records queue pushes, including delayed,
+  idempotent, and debounced ones, and runs them through their real handlers. `aitest` scripts text
+  replies, stream chunks with the completion event and mid-stream errors, embeddings, and tool
+  turns, and records requests. `storagetest` is an in-memory object store, `tracedhttptest` an
+  HTTP transport stubbed by method and URL pattern that fails the test on an unexpected request,
+  and `clocktest` a clock a test moves by hand. `(*ai.Manager).RegisterProvider` and
+  `(*workflow.QueueManager).DecodeJob` are the new seams behind them, and the boundary guard
+  rejects a production import of a test-support package. See `api/docs/TESTING_FAKES.md`.
 - **PostgreSQL search helper.** `internal/infra/database/search` builds an escaped
   case-insensitive substring match, and a `websearch_to_tsquery` full-text match and rank over a
   generated `tsvector` column with an optional substring fallback for Chinese and Japanese. It

@@ -30,6 +30,11 @@ capabilities may depend on `pkg/` and the standard library, but must not depend 
 | **workflow** | `capabilities/workflow` | Queue, retry, and scheduler primitives with memory and PostgreSQL durable-task drivers |
 | **workflow/durable** | `capabilities/workflow/durable` | Durable multi-step workflow engine on the PostgreSQL queue: checkpointed steps, sleep, typed tokens, leases |
 
+Capabilities that reach outside the process ship a test fake in a `<capability>test` package
+beside them (`workflow/workflowtest`, `ai/aitest`, `storage/storagetest`), named after
+`net/http/httptest`. Only test code may import them. See
+[`../../docs/TESTING_FAKES.md`](../../docs/TESTING_FAKES.md).
+
 ## Example
 
 ```go
@@ -78,4 +83,6 @@ signature := crypto.HMACSHA256Hex("data", "key")
 1. Create a focused directory under `capabilities/`.
 2. Define the interface and implementation.
 3. Add focused tests.
-4. Update this README.
+4. If the capability reaches outside the process, add a fake in a `<capability>test` package and
+   document it in `docs/TESTING_FAKES.md`.
+5. Update this README.

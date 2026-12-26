@@ -288,7 +288,8 @@ independent queue, so producers and consumers in different replicas cannot see o
 ## Verification
 
 `workflow.WithClock` gives the PostgreSQL driver a controllable clock, so a test can make a
-delayed task due without sleeping.
+delayed task due without sleeping. Code that only dispatches jobs is tested with the recording
+`workflowtest` driver instead; see [TESTING_FAKES.md](TESTING_FAKES.md#queue).
 
 ```bash
 make test-race-critical

@@ -237,6 +237,22 @@ func NewManager(cfg Config) *Manager {
 	return manager
 }
 
+// RegisterProvider adds a provider under its normalized name, replacing one already registered
+// under it. Register providers while assembling the manager, before it serves requests: the
+// provider set is not guarded against concurrent registration. It is how a project adds its own
+// provider and how tests install the aitest fake.
+func (m *Manager) RegisterProvider(provider Provider) error {
+	if provider == nil {
+		return ErrProviderRequired
+	}
+	name := normalizeProvider(provider.Name())
+	if !validOpaqueName(name, maxProviderNameBytes) {
+		return ErrInvalidProvider
+	}
+	m.providers[name] = provider
+	return nil
+}
+
 // ProviderNames returns configured provider names in stable lexical order.
 func (m *Manager) ProviderNames() []string {
 	names := make([]string, 0, len(m.providers))
