@@ -159,3 +159,44 @@ func TestOperatorHandlerRequireStopsUnknownOrganizations(t *testing.T) {
 	require.Equal(t, http.StatusOK, members.Code)
 	assert.Contains(t, members.Body.String(), `"email":"owner@example.com"`)
 }
+
+func TestOperatorDirectorySearchEdgeCases(t *testing.T) {
+	db := newOrganizationRepositoryTestDB(t)
+	repo := NewRepository(db)
+	ctx := context.Background()
+	ownerID := createOrganizationTestUser(t, db, "owner")
+	for slug, name := range map[string]string{
+		"back-slash": `Back\Slash`,
+		"mixed-case": "MiXeD Case",
+		"beijing":    "北京分公司",
+		"ecole":      "école",
+	} {
+		require.NoError(t, repo.CreateWithOwner(ctx,
+			&domain.Organization{Name: name, Slug: slug, CreatedBy: ownerID},
+			&domain.OrganizationMembership{UserID: ownerID, Role: domain.OrganizationRoleOwner}))
+	}
+
+	for query, wanted := range map[string][]string{
+		`\`:          {"back-slash"},
+		`k\s`:        {"back-slash"},
+		`\\`:         {},
+		`\_`:         {},
+		"mixed CASE": {"mixed-case"},
+		"MIXED-case": {"mixed-case"},
+		"北京":         {"beijing"},
+		"京分":         {"beijing"},
+		"京北":         {},
+		"école":      {"ecole"},
+		"_":          {},
+		"%":          {},
+	} {
+		items, total, err := repo.operatorList(ctx, query, 1, 10)
+		require.NoError(t, err, query)
+		slugs := make([]string, len(items))
+		for index, item := range items {
+			slugs[index] = item.Slug
+		}
+		assert.ElementsMatch(t, wanted, slugs, query)
+		assert.EqualValues(t, len(wanted), total, query)
+	}
+}

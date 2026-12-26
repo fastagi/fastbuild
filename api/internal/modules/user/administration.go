@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/fastagi/fastbuild/api/internal/domain"
+	"github.com/fastagi/fastbuild/api/internal/infra/database/search"
 )
 
 const (
@@ -18,6 +19,9 @@ const (
 )
 
 var _ domain.UserAdministrator = (*service)(nil)
+
+// userSearchColumns are the columns the operator user list matches `q` against.
+var userSearchColumns = search.MustColumns("users.username", "users.email")
 
 // ListUsers returns one bounded page of accounts, newest first.
 func (s *service) ListUsers(
@@ -91,8 +95,7 @@ func (r *repository) listUsers(
 	}
 	query := db.Model(&UserPO{})
 	if filter.Query != "" {
-		pattern := "%" + escapeLike(strings.ToLower(filter.Query)) + "%"
-		query = query.Where("(LOWER(users.username) LIKE ? ESCAPE '\\' OR LOWER(users.email) LIKE ? ESCAPE '\\')", pattern, pattern)
+		query = query.Where(userSearchColumns.Contains(filter.Query))
 	}
 	if filter.Active != nil {
 		status := userStatusDisabled
@@ -143,8 +146,4 @@ func (r *repository) revokeUserSessions(ctx context.Context, id uint, now time.T
 		return err
 	}
 	return revokeUserSessionsDB(db, id, now, sessionRevocationOperator)
-}
-
-func escapeLike(value string) string {
-	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(value)
 }

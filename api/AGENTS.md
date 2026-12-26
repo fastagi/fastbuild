@@ -161,6 +161,7 @@ Capabilities should not gain HTTP files merely to match that template.
 | Adding a module | [docs/ADDING_MODULE.md](docs/ADDING_MODULE.md) |
 | Configuration | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) |
 | Database and profiling | [docs/DATABASE.md](docs/DATABASE.md) |
+| Text search predicates | [docs/SEARCH.md](docs/SEARCH.md) |
 | Cache capability | [docs/CACHE.md](docs/CACHE.md) |
 | Authentication | [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) |
 | Observability/privacy | [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) |
