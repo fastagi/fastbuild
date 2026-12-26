@@ -11,7 +11,7 @@ has an impact level:
 Newest changes come first. Merge the upstream branch, run `make check`, then work through the
 entries in order.
 
-## Unreleased — Lease locks
+## Unreleased — Locks, debounced jobs, AI streaming, feature flags, search
 
 ### Medium — Schedules need the `locks` table
 
@@ -23,6 +23,29 @@ table every scheduled run fails and logs `schedule.run_failed`.
   `schedules.NewPostgresLeaseLocker`, or the lock capability directly (`api/docs/LOCK.md`).
 - A worker that dies mid-run now blocks that schedule on other replicas for up to one minute.
 - Workers no longer need a direct or session-mode connection.
+
+### Medium — The queue writes new `workflow_tasks` columns
+
+Migration `2026_12_26_010000_add_workflow_task_debounce` adds two nullable columns and a partial
+unique index to `workflow_tasks`. The new API and workers write those columns on every claim, so
+run migrations before deploying them. A custom queue driver may add `PushTaskDebounced`; without
+it a debounced job is dispatched normally.
+
+### Medium — AI stream consumers must handle the completion event
+
+A chunk from `GenerateTextStream` with `Kind == StreamEventCompleted` ends the stream.
+`response.incomplete` no longer sets `Err`; check `Completion.FinishReason != "completed"`. A
+custom `StreamingProvider` must emit a terminal chunk.
+
+`MIDDLEWARE_STREAM_MAX_DURATION` is optional. Raise reverse-proxy read timeouts on streaming
+paths to at least that value.
+
+### Low — The `feature` starter is opt-in
+
+Enable it with `OPTIONAL_STARTERS=organization,feature` for the API, migration, and seeder
+processes, then run migrations. Four `FEATURE.*` error codes were added to the OpenAPI `ErrorCode`
+enum and to the Web and Admin `ApiErrorCode` maps. A fork that hard-codes the optional starter
+list must add `feature`.
 
 ## v0.28.0 — IPv6 rate limits, AI embeddings and tools, patched dependencies
 

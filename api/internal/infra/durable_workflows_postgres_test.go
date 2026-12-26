@@ -27,6 +27,7 @@ func openDurableWorkflowSchema(t *testing.T) *gorm.DB {
 	for _, name := range []string{
 		"2026_07_31_000000_create_workflow_tasks_table",
 		"2026_12_06_000000_create_workflow_runs_tables",
+		"2026_12_26_010000_add_workflow_task_debounce",
 	} {
 		migration, ok := migrations.All()[name]
 		require.True(t, ok, name)

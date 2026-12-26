@@ -12,12 +12,39 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   owner, a bounded lease, renewal, and a fencing token, backed by a new `locks` table. `TryRun`
   holds and renews the lock while a function runs and cancels it if the lease is lost. See
   `api/docs/LOCK.md` and ADR 0016.
+- **Debounced jobs.** A job that implements `JobWithDebounce` collapses dispatches sharing a queue
+  and debounce key into one pending task carrying the latest payload, with an optional
+  `DebounceMaxWait` cap. The merge is one atomic upsert that joins the caller's transaction on
+  `postgres`, is process-local on `memory`, and is not applied on `sync`.
+- **Streamed AI responses over HTTP.** AI streams end with a completion event carrying token
+  usage, the response ID, and the finish reason. `handler.StreamSSE` and `aistream.SSE` write
+  Server-Sent Events with keep-alives and a terminal `error` event that never carries provider
+  text. `middleware.Streaming` gives a route its own bounded limit,
+  `MIDDLEWARE_STREAM_MAX_DURATION` (default 10 minutes), and `*ai.Manager` is available through
+  Wire.
+- **Feature flags.** The optional `feature` starter adds code-defined boolean flags with
+  deterministic percentage rollout and app, organization, and user overrides, read through
+  `domain.FeatureReader`. Management routes live under `/v1/feature-flags` and
+  `/v1/operator/feature-flags`. See `api/docs/FEATURE_FLAGS.md` and ADR 0017.
+- **PostgreSQL search helper.** `internal/infra/database/search` builds an escaped
+  case-insensitive substring match, and a `websearch_to_tsquery` full-text match and rank over a
+  generated `tsvector` column with an optional substring fallback for Chinese and Japanese. It
+  returns migration SQL for the column, its GIN index, and an optional `pg_trgm` index. The
+  operator user and organization lists use it with unchanged behavior. See `api/docs/SEARCH.md`.
 
 ### Changed
 
 - **Schedules hold a lease instead of an advisory lock.** Built-in schedules no longer take a
   PostgreSQL session advisory lock on a dedicated connection. Workers now run through a
   transaction-mode pooler and need no spare pool connection per running schedule.
+- **An incomplete AI stream is a completion, not an error.** OpenAI's `response.incomplete` now
+  ends the stream with its reason, such as `max_output_tokens`. A stream that ends without a
+  completion event is an error.
+
+### Fixed
+
+- **`NoCompress` sent gzip under `Content-Encoding: identity`.** The compression middleware now
+  decides at the first write and leaves such responses, and event streams, uncompressed.
 
 ## v0.28.0 — 2026-12-23
 
