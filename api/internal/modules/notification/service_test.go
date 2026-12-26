@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/fastagi/fastbuild/api/internal/capabilities/mail"
 	"github.com/fastagi/fastbuild/api/internal/domain"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
 	"github.com/fastagi/fastbuild/api/internal/infra/email"
@@ -30,20 +31,14 @@ type fakeEmailSender struct {
 
 func (f *fakeEmailSender) IsConfigured() bool { return f != nil && f.configured }
 
-func (f *fakeEmailSender) SendEmailIdempotent(
-	_ context.Context,
-	to []string,
-	_ string,
-	body string,
-	key string,
-) error {
+func (f *fakeEmailSender) Deliver(_ context.Context, message mail.Message) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.keys = append(f.keys, key)
-	if len(to) > 0 {
-		f.recipients = append(f.recipients, to[0])
+	f.keys = append(f.keys, message.IdempotencyKey)
+	if len(message.To) > 0 {
+		f.recipients = append(f.recipients, message.To[0])
 	}
-	f.bodies = append(f.bodies, body)
+	f.bodies = append(f.bodies, message.HTML)
 	if len(f.errors) == 0 {
 		return nil
 	}
@@ -145,7 +140,7 @@ func TestNotificationCenterEnforcesOwnershipAndReadHighWaterMark(t *testing.T) {
 func TestDispatchRetriesWithStableProviderIdempotencyKey(t *testing.T) {
 	service, db, mailer, initialNow := newNotificationTestService(t)
 	userID := createNotificationTestUser(t, db, "alice")
-	mailer.errors = []error{&email.ProviderError{StatusCode: 500}, nil}
+	mailer.errors = []error{&email.ProviderError{StatusCode: 500, Temporary: true}, nil}
 	publication := testPublication(userID, "retry")
 	publication.Channels = []domain.NotificationChannel{domain.NotificationChannelEmail}
 	_, err := service.Publish(context.Background(), publication)
@@ -174,10 +169,35 @@ func TestDispatchRetriesWithStableProviderIdempotencyKey(t *testing.T) {
 	assert.NotContains(t, mailer.bodies[0], "<script>")
 }
 
+func TestClassifyEmailFailureFollowsTheTransport(t *testing.T) {
+	tests := []struct {
+		name      string
+		err       error
+		code      string
+		retryable bool
+	}{
+		{"not configured", email.ErrNotConfigured, failureNotConfigured, false},
+		{"invalid message", email.ErrInvalidMessage, failureInvalidMessage, false},
+		{"oversized response", email.ErrProviderResponseTooLarge, failureProviderUnavailable, true},
+		{"HTTP 503", &email.ProviderError{StatusCode: 503, Temporary: true}, failureProviderUnavailable, true},
+		{"HTTP 422", &email.ProviderError{StatusCode: 422}, failureProviderRejected, false},
+		{"SMTP 451", &email.ProviderError{StatusCode: 451, Temporary: true}, failureProviderUnavailable, true},
+		{"SMTP 550", &email.ProviderError{StatusCode: 550}, failureProviderRejected, false},
+		{"network", errors.New("connection refused"), failureProviderUnavailable, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, retryable := classifyEmailFailure(tt.err)
+			assert.Equal(t, tt.code, code)
+			assert.Equal(t, tt.retryable, retryable)
+		})
+	}
+}
+
 func TestDispatchFailsClosedWhenRecipientRouteChangesBetweenAttempts(t *testing.T) {
 	service, db, mailer, initialNow := newNotificationTestService(t)
 	userID := createNotificationTestUser(t, db, "alice")
-	mailer.errors = []error{&email.ProviderError{StatusCode: 500}}
+	mailer.errors = []error{&email.ProviderError{StatusCode: 500, Temporary: true}}
 	publication := testPublication(userID, "route-change")
 	publication.Channels = []domain.NotificationChannel{domain.NotificationChannelEmail}
 	_, err := service.Publish(context.Background(), publication)

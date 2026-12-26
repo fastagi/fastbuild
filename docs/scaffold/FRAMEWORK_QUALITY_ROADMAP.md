@@ -48,7 +48,7 @@ Use [`SKILL_GOVERNANCE_PLAN.md`](SKILL_GOVERNANCE_PLAN.md) for the 30/60/90-day 
   than pretending to be a notification workflow. Against `e6ff2a1`, a Go 1.25.12 `darwin/arm64`
   stripped `cmd/server` moved from 34,544,338 to 34,527,826 bytes (-16,512, -0.048%), while the
   `go list -deps` package count stayed at 632. These are binary/dependency measurements, not an email
-  provider latency claim. See [`../api/docs/EMAIL.md`](../../api/docs/EMAIL.md).
+  provider latency claim. See [`../api/docs/MAIL.md`](../../api/docs/MAIL.md).
 - The API production image no longer embeds development environment files. It runs non-root with
   production/release defaults, JSON request logs on stdout, file logging disabled, and an executable
   loopback liveness check. Local Compose is explicitly development-only, and CI builds and exercises

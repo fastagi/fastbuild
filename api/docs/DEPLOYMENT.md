@@ -142,6 +142,10 @@ A downstream production deployment must inject at least:
 - Asset deployments: `OBJECT_STORAGE_DRIVER=r2` plus the complete R2 secret group, exact provider
   CORS rules for browser PUT/GET, and a short lifecycle rule for `asset-uploads/`. Do not use a
   container filesystem as durable production storage.
+- Mail deployments: a complete mail driver and, with `QUEUE_DRIVER=postgres`, a strong
+  `MAIL_QUEUE_ENCRYPTION_KEY` and at least one queue worker (`work` or `workflow:work`) with the same
+  mail settings. Password-reset, welcome, and invitation mail is delivered by that worker. See
+  [`MAIL.md`](MAIL.md).
 - Webhook deployments: a strong `WEBHOOK_ENCRYPTION_KEY`, dedicated worker replicas, restricted
   outbound egress, DNS/connection monitoring, and terminal-failure alerting. Never enable insecure
   HTTP or private targets in production.

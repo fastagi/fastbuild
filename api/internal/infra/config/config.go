@@ -156,9 +156,22 @@ func Load() (*Config, error) {
 			AllowCredentials: env.GetBool("CORS_ALLOW_CREDENTIALS", true),
 		},
 		Email: EmailConfig{
-			From:           env.Get("MAIL_FROM", ""),
-			ResendAPIKey:   env.Get("RESEND_API_KEY", ""),
-			RequestTimeout: env.GetDuration("MAIL_REQUEST_TIMEOUT", DefaultEmailRequestTimeout),
+			Driver:             strings.ToLower(strings.TrimSpace(env.Get("MAIL_DRIVER", ""))),
+			From:               env.Get("MAIL_FROM", ""),
+			ReplyTo:            strings.TrimSpace(env.Get("MAIL_REPLY_TO", "")),
+			SupportAddress:     strings.TrimSpace(env.Get("MAIL_SUPPORT_ADDRESS", "")),
+			BaseURL:            firstNonBlank(env.Get("MAIL_BASE_URL", ""), env.Get("APP_URL", "http://localhost:8025")),
+			DefaultLocale:      firstNonBlank(env.Get("MAIL_DEFAULT_LOCALE", ""), DefaultMailLocale),
+			ResendAPIKey:       env.Get("RESEND_API_KEY", ""),
+			RequestTimeout:     env.GetDuration("MAIL_REQUEST_TIMEOUT", DefaultEmailRequestTimeout),
+			QueueEncryptionKey: strings.TrimSpace(env.Get("MAIL_QUEUE_ENCRYPTION_KEY", "")),
+			SMTP: SMTPConfig{
+				Host:       strings.TrimSpace(env.Get("SMTP_HOST", "")),
+				Port:       env.GetInt("SMTP_PORT", DefaultSMTPPort),
+				Username:   strings.TrimSpace(env.Get("SMTP_USERNAME", "")),
+				Password:   env.Get("SMTP_PASSWORD", ""),
+				Encryption: strings.ToLower(strings.TrimSpace(env.Get("SMTP_ENCRYPTION", SMTPEncryptionSTARTTLS))),
+			},
 		},
 		Organization: OrganizationConfig{
 			InvitationTTL: env.GetDuration("ORGANIZATION_INVITATION_TTL", DefaultOrganizationInvitationTTL),
@@ -505,4 +518,15 @@ func Use(cfg *Config) (*Config, error) {
 	}
 	GlobalConfig = cfg
 	return cfg, nil
+}
+
+// firstNonBlank returns the first value that is not blank, trimmed. A key that is set but empty,
+// as in a copied .env.example, falls through to the next value.
+func firstNonBlank(values ...string) string {
+	for _, value := range values {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
 }

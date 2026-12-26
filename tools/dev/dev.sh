@@ -89,7 +89,7 @@ api_environment() {
   export DB_NAME=fastbuild DB_USERNAME=fastbuild DB_PASSWORD=fastbuild-local-only DB_SSLMODE=disable
   export OPTIONAL_STARTERS="${STARTERS}"
   export AI_ENABLED=false
-  export QUEUE_DRIVER=postgres
+  export QUEUE_DRIVER="${QUEUE_DRIVER:-postgres}"
   export CORS_ALLOW_ORIGINS="http://localhost:${WEB_PORT},http://127.0.0.1:${WEB_PORT}"
   export OPERATOR_ALLOWED_ORIGINS="http://127.0.0.1:${ADMIN_PORT},http://localhost:${ADMIN_PORT}"
   export OBJECT_STORAGE_LOCAL_ROOT="${STATE_DIR}/objects"

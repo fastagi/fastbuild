@@ -82,13 +82,12 @@ may complete only with its current lease token; expired processing rows can be r
 old worker overwriting the newer result.
 
 Transient provider/network failures retry with bounded exponential delay and at most five attempts.
-Every provider attempt uses `notification-email-<delivery_id>` as the Resend idempotency key. The
+Every provider attempt uses `notification-email-<delivery_id>` as the provider idempotency key. The
 first attempt binds a hash of the current recipient route; a changed email address fails closed
 rather than reusing the same provider key for a different recipient.
 
 If email is not configured, an email delivery terminates with `EMAIL.NOT_CONFIGURED`. Configure
-`MAIL_FROM`, `RESEND_API_KEY`, and `MAIL_REQUEST_TIMEOUT` as described in
-[`EMAIL.md`](EMAIL.md). A worker deployment must use the same image, database, secrets, and
+a mail driver as described in [`MAIL.md`](MAIL.md). A worker deployment must use the same image, database, secrets, and
 `OPTIONAL_STARTERS` selection as the serving API.
 
 ## Events, Audit, And Privacy

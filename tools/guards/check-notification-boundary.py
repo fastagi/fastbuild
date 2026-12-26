@@ -138,6 +138,7 @@ def main() -> int:
             "failureRouteChanged",
             'fmt.Sprintf("notification-email-%d", delivery.ID)',
             "html.EscapeString(delivery.Body)",
+            "s.mailer.Deliver(ctx, mail.Message{",
             "deliveryRetryDelay(delivery.Attempts)",
             "auditstarter.RecordChange",
         ),
@@ -209,13 +210,17 @@ def main() -> int:
     )
     require_all(
         failures,
-        "api/internal/infra/email/email.go",
+        "api/internal/capabilities/mail/message.go",
         (
-            "SendEmailIdempotent(",
-            'request.Header.Set("Idempotency-Key", idempotencyKey)',
-            "len(idempotencyKey) > 256",
-            "containsControl(idempotencyKey)",
+            "MaxIdempotencyKeyLength = 256",
+            "len(m.IdempotencyKey) > MaxIdempotencyKeyLength",
+            "containsControl(m.IdempotencyKey)",
         ),
+    )
+    require_all(
+        failures,
+        "api/internal/capabilities/mail/resend.go",
+        ('request.Header.Set("Idempotency-Key", message.IdempotencyKey)',),
     )
     require_all(
         failures,

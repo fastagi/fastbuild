@@ -149,6 +149,9 @@ describe('organization network contract validation', () => {
       })
     ).toEqual({ invitation, email_send_status: 'not_configured' });
     expect(
+      parseOrganizationInvitationCreateResponse({ invitation, email_send_status: 'queued' })
+    ).toMatchObject({ email_send_status: 'queued' });
+    expect(
       parseOrganizationInvitationPageResponse(
         pageEnvelope([invitation], '/v1/organizations/42/invitations')
       )

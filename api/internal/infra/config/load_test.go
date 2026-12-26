@@ -157,6 +157,60 @@ func TestLoad_EmailRequestTimeout(t *testing.T) {
 	}
 }
 
+func TestLoad_MailDriverBrandAndSMTPSettings(t *testing.T) {
+	withoutEnv(t,
+		"MAIL_DRIVER", "MAIL_FROM", "RESEND_API_KEY", "MAIL_REPLY_TO", "MAIL_SUPPORT_ADDRESS", "MAIL_BASE_URL",
+		"MAIL_DEFAULT_LOCALE", "MAIL_QUEUE_ENCRYPTION_KEY", "SMTP_HOST", "SMTP_PORT", "SMTP_USERNAME",
+		"SMTP_PASSWORD", "SMTP_ENCRYPTION",
+	)
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("APP_URL", "https://api.example.com")
+	t.Setenv("DB_ENABLED", "false")
+	t.Setenv("CORS_ALLOW_ORIGINS", "https://app.example.com")
+
+	cfg, err := LoadFresh()
+	if err != nil {
+		t.Fatalf("LoadFresh() error = %v", err)
+	}
+	if cfg.Email.Enabled() || cfg.Email.BaseURL != "https://api.example.com" || cfg.Email.DefaultLocale != DefaultMailLocale {
+		t.Fatalf("default mail config = %+v", cfg.Email)
+	}
+	if cfg.Email.SMTP.Port != DefaultSMTPPort || cfg.Email.SMTP.Encryption != SMTPEncryptionSTARTTLS {
+		t.Fatalf("default SMTP config = %+v", cfg.Email.SMTP)
+	}
+
+	t.Setenv("MAIL_DRIVER", "SMTP")
+	t.Setenv("MAIL_FROM", "Acme <noreply@example.com>")
+	t.Setenv("MAIL_REPLY_TO", "help@example.com")
+	t.Setenv("MAIL_SUPPORT_ADDRESS", "help@example.com")
+	t.Setenv("MAIL_BASE_URL", "https://app.example.com")
+	t.Setenv("MAIL_DEFAULT_LOCALE", "zh-Hans")
+	t.Setenv("MAIL_QUEUE_ENCRYPTION_KEY", strings.Repeat("k", 32))
+	t.Setenv("SMTP_HOST", "smtp.example.com")
+	t.Setenv("SMTP_PORT", "465")
+	t.Setenv("SMTP_USERNAME", "mailer")
+	t.Setenv("SMTP_PASSWORD", "secret")
+	t.Setenv("SMTP_ENCRYPTION", "TLS")
+	cfg, err = LoadFresh()
+	if err != nil {
+		t.Fatalf("LoadFresh() with SMTP config error = %v", err)
+	}
+	want := EmailConfig{
+		Driver:             MailDriverSMTP,
+		From:               "Acme <noreply@example.com>",
+		ReplyTo:            "help@example.com",
+		SupportAddress:     "help@example.com",
+		BaseURL:            "https://app.example.com",
+		DefaultLocale:      "zh-Hans",
+		RequestTimeout:     DefaultEmailRequestTimeout,
+		QueueEncryptionKey: strings.Repeat("k", 32),
+		SMTP:               SMTPConfig{Host: "smtp.example.com", Port: 465, Username: "mailer", Password: "secret", Encryption: SMTPEncryptionTLS},
+	}
+	if cfg.Email != want {
+		t.Fatalf("mail config = %+v, want %+v", cfg.Email, want)
+	}
+}
+
 func TestLoad_DatabaseRuntimeDurationsAndLegacySeconds(t *testing.T) {
 	withoutEnv(t,
 		"DB_ENABLED",

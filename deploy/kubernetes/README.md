@@ -40,7 +40,7 @@ takes replicas out of traffic without restarting them.
 
 2. **Create the secret outside this repository.** It needs at least `DB_USERNAME` and
    `DB_PASSWORD`, plus starter secrets when they are selected (`WEBHOOK_ENCRYPTION_KEY`,
-   `ASSET_TRANSFER_SIGNING_KEY`, the R2 group, mail credentials). Prefer your platform's secret
+   `ASSET_TRANSFER_SIGNING_KEY`, the R2 group, mail credentials with `MAIL_QUEUE_ENCRYPTION_KEY`). Prefer your platform's secret
    operator. The imperative equivalent:
 
    ```bash

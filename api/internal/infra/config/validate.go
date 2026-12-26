@@ -5,7 +5,6 @@ package config
 import (
 	"fmt"
 	"net"
-	"net/mail"
 	"strings"
 	"time"
 )
@@ -26,7 +25,7 @@ func validate(cfg *Config) error {
 		return err
 	}
 
-	if err := validateEmailConfig(cfg.Email); err != nil {
+	if err := validateEmailConfig(cfg.Email, isProd, cfg.Queue.Driver); err != nil {
 		return err
 	}
 	if cfg.Organization.InvitationTTL < 0 ||
@@ -148,27 +147,6 @@ func validateQueueConfig(queue QueueConfig, databaseEnabled bool) error {
 	}
 	if queue.HeartbeatInterval <= 0 || queue.HeartbeatInterval >= queue.LeaseDuration {
 		return fmt.Errorf("QUEUE_HEARTBEAT_INTERVAL must be greater than 0 and less than QUEUE_LEASE_DURATION")
-	}
-	return nil
-}
-
-func validateEmailConfig(emailConfig EmailConfig) error {
-	fromConfigured := strings.TrimSpace(emailConfig.From) != ""
-	apiKeyConfigured := strings.TrimSpace(emailConfig.ResendAPIKey) != ""
-	if fromConfigured != apiKeyConfigured {
-		return fmt.Errorf("MAIL_FROM and RESEND_API_KEY must be configured together")
-	}
-	if emailConfig.RequestTimeout < 0 {
-		return fmt.Errorf("MAIL_REQUEST_TIMEOUT must not be negative")
-	}
-	if !fromConfigured {
-		return nil
-	}
-	if emailConfig.RequestTimeout == 0 {
-		return fmt.Errorf("MAIL_REQUEST_TIMEOUT must be greater than 0 when email is configured")
-	}
-	if _, err := mail.ParseAddress(strings.TrimSpace(emailConfig.From)); err != nil {
-		return fmt.Errorf("MAIL_FROM must be a valid email address: %w", err)
 	}
 	return nil
 }

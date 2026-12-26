@@ -10,7 +10,8 @@ The package is one authority split across files by role:
 | `config.go` | `Config`, `Load`, and every environment read |
 | `defaults.go` | Default values |
 | `types.go` | The typed section structs |
-| `validate.go` | Startup validation: server, queue, rate limits, email |
+| `validate.go` | Startup validation: server, queue, rate limits |
+| `validate_mail.go` | Validation for the mail driver, brand, SMTP, and queue key |
 | `validate_auth.go` | Validation for authentication, single sign-on, and operator sign-in |
 | `validate_services.go` | Validation for AI, object storage, assets, and webhooks |
 | `starters.go` | Starter names |
@@ -257,16 +258,16 @@ policy is independently typed through `ASSET_MAX_BYTES`, `ASSET_UPLOAD_GRANT_TTL
 than weakening upload or cleanup behavior. See [`ASSETS.md`](ASSETS.md) for the storage boundary,
 CORS/lifecycle deployment responsibilities, and privacy rules.
 
-## Email Provider Configuration
+## Mail Configuration
 
-The optional email capability reads `MAIL_FROM`, `RESEND_API_KEY`, and `MAIL_REQUEST_TIMEOUT` from
-the same typed snapshot. Sender and API key are an all-or-none pair; partial configuration fails
-startup instead of silently skipping delivery. When configured, the sender must be a valid mailbox
-and the timeout must be positive. The default provider request timeout is 10 seconds.
+`MAIL_DRIVER` selects `resend`, `smtp`, or `log`. Empty selects `resend` when `RESEND_API_KEY` is set
+and disables mail otherwise. `MAIL_FROM` and the driver's own settings must be complete, or startup
+fails instead of silently skipping delivery. `MAIL_REQUEST_TIMEOUT` is a duration such as `3s`; it
+defaults to `10s`, must be positive, and bounds each delivery attempt.
 
-The timeout is a duration value such as `3s` or `500ms`, not a bare millisecond count. It bounds each
-provider call independently and composes with caller cancellation. See [`EMAIL.md`](EMAIL.md) for the
-64 KiB response cap, privacy rules, best-effort semantics, and downstream adapter boundary.
+In production, `MAIL_QUEUE_ENCRYPTION_KEY` (at least 32 characters) is required when mail is
+configured and `QUEUE_DRIVER=postgres`. Production rejects `MAIL_DRIVER=log` and
+`SMTP_ENCRYPTION=none`. See [`MAIL.md`](MAIL.md) for every key, templates, and delivery behavior.
 
 ## Secrets And Deployment
 

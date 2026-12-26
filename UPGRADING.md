@@ -11,7 +11,48 @@ has an impact level:
 Newest changes come first. Merge the upstream branch, run `make check`, then work through the
 entries in order.
 
-## Unreleased — Locks, debounced jobs, AI streaming, feature flags, search
+## Unreleased — Locks, debounced jobs, AI streaming, feature flags, search, mail
+
+### High — Queued mail needs a key and a running worker
+
+Applies when mail is configured and `QUEUE_DRIVER=postgres`. Password-reset, welcome, and invitation
+mail now goes through the workflow queue instead of being sent by the API process.
+
+- Set `MAIL_QUEUE_ENCRYPTION_KEY` (at least 32 characters, for example `openssl rand -hex 32`) to the
+  same value on the API and every worker. **Production does not start without it.**
+- Run `fastbuild work` or `workflow:work` with the same mail settings as the API. Without a worker
+  this mail is not sent.
+- Deploy workers before the API. An old worker does not know the mail job and marks it failed.
+- `workflow:work` now wires the whole application, so it needs the API's full configuration.
+
+The `sync` and `memory` queues still send during the call and need no key. Existing `MAIL_FROM`,
+`RESEND_API_KEY`, and `MAIL_REQUEST_TIMEOUT` values keep working.
+
+New optional keys: `MAIL_DRIVER`, `MAIL_REPLY_TO`, `MAIL_SUPPORT_ADDRESS`, `MAIL_BASE_URL` (defaults
+to `APP_URL`), `MAIL_DEFAULT_LOCALE`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and
+`SMTP_ENCRYPTION`. Messages show `APP_NAME` as the product name; check that it is the name customers
+know. See `api/docs/MAIL.md`.
+
+### High — The Go mail API changed
+
+Only code that calls `email.Service` directly, or implements a mail interface, must change.
+
+| Before | After |
+|---|---|
+| `SendEmail(ctx, to, subject, html)` | `Enqueue(ctx, mail.Message{...})`, or `SendTemplate` with a module-owned template |
+| `SendEmailIdempotent(ctx, to, subject, html, key)` | `Deliver(ctx, mail.Message{..., IdempotencyKey: key})` |
+| `SendPasswordResetEmail`, `SendWelcomeEmail` | Owned by the `user` starter; edit `internal/modules/user/mail_*.tmpl` |
+
+- `organization.InvitationMailer.SendInvitation` also returns an `email.Disposition`.
+- `ProviderError` has a `Temporary` field. Use it instead of comparing status codes: a 5xx is
+  temporary over HTTP and permanent over SMTP.
+- `testing.FakeMailer` has the same new methods. Read template inputs from `SentMail.Data` instead of
+  `Token` and `Username`.
+
+### Medium — Invitations can report `queued`
+
+`email_send_status` has a new value, `queued`. A client that validates the enum strictly must accept
+it; the FastBuild Web app does. Deploy Web before the API.
 
 ### Medium — Schedules need the `locks` table
 
