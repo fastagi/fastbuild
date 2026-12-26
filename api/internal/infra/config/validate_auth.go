@@ -25,7 +25,7 @@ func validateAuthenticationConfig(cfg *AuthenticationConfig, production bool) er
 		maxSSOOIDCStateTTL  = 30 * time.Minute
 		minSSOOIDCTimeout   = time.Second
 		maxSSOOIDCTimeout   = 30 * time.Second
-		minMFAKeyLength     = 32
+		minMFAKeyLength     = minEncryptionKeyLength
 		maxSSOProviderCount = 64
 	)
 
@@ -46,6 +46,12 @@ func validateAuthenticationConfig(cfg *AuthenticationConfig, production bool) er
 	}
 	if cfg.MFAEncryptionKey != "" && len(cfg.MFAEncryptionKey) < minMFAKeyLength {
 		return fmt.Errorf("AUTH_MFA_ENCRYPTION_KEY must be at least %d characters when set", minMFAKeyLength)
+	}
+	if err := validatePreviousEncryptionKeys(
+		"AUTH_MFA_PREVIOUS_ENCRYPTION_KEYS", "AUTH_MFA_ENCRYPTION_KEY",
+		cfg.MFAEncryptionKey, cfg.MFAPreviousEncryptionKeys,
+	); err != nil {
+		return err
 	}
 	if cfg.MFAChallengeTTL != 0 && (cfg.MFAChallengeTTL < minMFAChallengeTTL || cfg.MFAChallengeTTL > maxMFAChallengeTTL) {
 		return fmt.Errorf("AUTH_MFA_CHALLENGE_TTL must be between %s and %s", minMFAChallengeTTL, maxMFAChallengeTTL)

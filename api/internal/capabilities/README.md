@@ -23,7 +23,7 @@ capabilities may depend on `pkg/` and the standard library, but must not depend 
 | Capability | Package | Description |
 | --- | --- | --- |
 | **idgen** | `capabilities/idgen` | UUID, Snowflake, and NanoID generation |
-| **crypto** | `capabilities/crypto` | Encryption, decryption, hashing, and password utilities |
+| **crypto** | `capabilities/crypto` | Encryption with rotating key rings, hashing, and password utilities |
 | **ai** | `capabilities/ai` | Provider-neutral, bounded AI execution with an OpenAI Responses API adapter |
 | **lock** | `capabilities/lock` | Named lease locks across replicas with owner tokens, renewal, and fencing tokens |
 | **storage** | `capabilities/storage` | Provider-neutral object storage seam with rooted local and R2 adapters |
@@ -49,10 +49,11 @@ snowflake := idgen.Snowflake()   // Snowflake ID
 nanoID := idgen.NanoID()         // NanoID
 shortID := idgen.ShortID()       // Short ID
 
-// Encryption and decryption
-enc := crypto.NewAESEncryptorFromString("secret-key")
-ciphertext, _ := enc.EncryptString("sensitive data")
-plaintext, _ := enc.DecryptString(ciphertext)
+// Encryption at rest with a key that can be rotated: encrypts with the current key,
+// decrypts with the current or any previous key. See docs/KEY_ROTATION.md.
+keys, _ := crypto.NewKeyRing(currentKey, previousKeys...)
+ciphertext, _ := keys.EncryptString("sensitive data")
+plaintext, _ := keys.DecryptString(ciphertext)
 
 // Password hashing
 hash, _ := crypto.HashPassword("password")

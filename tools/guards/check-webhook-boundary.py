@@ -226,7 +226,7 @@ def main() -> int:
         (
             'webhookSecretPrefix = "whsec_"',
             "crypto.GenerateKey(32)",
-            "crypto.NewAESEncryptorFromString",
+            "crypto.NewKeyRing(",
             "EncryptString(plaintext)",
             "DecryptString(ciphertext)",
         ),

@@ -36,6 +36,7 @@ var ProviderSet = wire.NewSet(
 	wire.Bind(new(mfaRepository), new(*mfaRepo)),
 	NewMFAService,
 	wire.Bind(new(MFAService), new(*mfaService)),
+	wire.Bind(new(domain.MFASecretReencrypter), new(*mfaService)),
 	NewSSORepository,
 	wire.Bind(new(ssoRepository), new(*ssoRepo)),
 	NewOIDCClient,

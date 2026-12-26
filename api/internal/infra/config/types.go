@@ -258,12 +258,15 @@ type AuthenticationConfig struct {
 	SessionRetention     time.Duration
 	NativeAccessTTL      time.Duration
 	MFAEncryptionKey     string
-	MFAIssuer            string
-	MFAChallengeTTL      time.Duration
-	SSOOIDCProviders     []SSOOIDCProviderConfig
-	SSOOIDCProvidersRaw  string
-	SSOOIDCStateTTL      time.Duration
-	SSOOIDCTimeout       time.Duration
+	// MFAPreviousEncryptionKeys are retired MFA keys that still decrypt stored secrets during a
+	// key rotation. New secrets are always encrypted with MFAEncryptionKey.
+	MFAPreviousEncryptionKeys []string
+	MFAIssuer                 string
+	MFAChallengeTTL           time.Duration
+	SSOOIDCProviders          []SSOOIDCProviderConfig
+	SSOOIDCProvidersRaw       string
+	SSOOIDCStateTTL           time.Duration
+	SSOOIDCTimeout            time.Duration
 }
 
 type LogConfig struct {
@@ -341,13 +344,16 @@ type AssetConfig struct {
 
 // WebhookConfig owns outbound delivery safety and retention policy.
 type WebhookConfig struct {
-	EncryptionKey       string
-	RequestTimeout      time.Duration
-	MaxResponseBytes    int64
-	SecretOverlap       time.Duration
-	EventRetention      time.Duration
-	AllowInsecureHTTP   bool
-	AllowPrivateTargets bool
+	EncryptionKey string
+	// PreviousEncryptionKeys are retired keys that still decrypt stored signing secrets during a
+	// key rotation. New secrets are always encrypted with EncryptionKey.
+	PreviousEncryptionKeys []string
+	RequestTimeout         time.Duration
+	MaxResponseBytes       int64
+	SecretOverlap          time.Duration
+	EventRetention         time.Duration
+	AllowInsecureHTTP      bool
+	AllowPrivateTargets    bool
 }
 
 // OperatorConfig configures the optional platform-operator starter and its Admin Console session.
