@@ -214,9 +214,7 @@ func TestOpenAIProviderGenerateTextStream(t *testing.T) {
 		``,
 		`data: {"type":"response.output_text.delta","delta":"world"}`,
 		``,
-		`data: {"type":"response.completed"}`,
-		``,
-		`data: [DONE]`,
+		`data: {"type":"response.completed","response":{"id":"resp_1","model":"gpt-5"}}`,
 		``,
 	}, "\n")
 

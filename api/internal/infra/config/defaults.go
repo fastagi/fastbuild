@@ -20,6 +20,10 @@ const (
 
 	// DefaultMiddlewareRequestTimeoutSeconds is shared by config loading and timeout middleware.
 	DefaultMiddlewareRequestTimeoutSeconds = 180
+	// DefaultStreamMaxDuration bounds a route declared streaming, in place of the request timeout.
+	DefaultStreamMaxDuration = 10 * time.Minute
+	// MaxStreamMaxDuration is the longest stream limit configuration accepts.
+	MaxStreamMaxDuration = time.Hour
 	// DefaultEmailRequestTimeout caps one outbound provider call.
 	DefaultEmailRequestTimeout = 10 * time.Second
 	// DefaultDatabaseMaxOpenConns bounds total PostgreSQL connections per process.

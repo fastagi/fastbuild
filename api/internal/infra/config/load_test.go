@@ -547,6 +547,7 @@ func serverTransportEnvKeys() []string {
 		"SERVER_IDLE_TIMEOUT",
 		"SERVER_MAX_HEADER_BYTES",
 		"MIDDLEWARE_REQUEST_TIMEOUT",
+		"MIDDLEWARE_STREAM_MAX_DURATION",
 	}
 }
 
@@ -585,6 +586,30 @@ func TestLoad_ServerTransportDefaultsAreSafeAndCoherent(t *testing.T) {
 			cfg.Server.WriteTimeout,
 			cfg.Middleware.RequestTimeout,
 		)
+	}
+	if cfg.Middleware.StreamMaxDuration != 10*time.Minute {
+		t.Fatalf("stream max duration = %s, want 10m", cfg.Middleware.StreamMaxDuration)
+	}
+}
+
+func TestLoad_StreamMaxDurationIsReadAndBounded(t *testing.T) {
+	withoutEnv(t, serverTransportEnvKeys()...)
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("DB_ENABLED", "false")
+	t.Setenv("CORS_ALLOW_ORIGINS", "https://app.example.com")
+
+	t.Setenv("MIDDLEWARE_STREAM_MAX_DURATION", "25m")
+	cfg, err := LoadFresh()
+	if err != nil {
+		t.Fatalf("LoadFresh() error = %v", err)
+	}
+	if cfg.Middleware.StreamMaxDuration != 25*time.Minute {
+		t.Fatalf("stream max duration = %s, want 25m", cfg.Middleware.StreamMaxDuration)
+	}
+
+	t.Setenv("MIDDLEWARE_STREAM_MAX_DURATION", "2h")
+	if _, err := LoadFresh(); err == nil || !strings.Contains(err.Error(), "MIDDLEWARE_STREAM_MAX_DURATION") {
+		t.Fatalf("LoadFresh() error = %v, want MIDDLEWARE_STREAM_MAX_DURATION rejection", err)
 	}
 }
 

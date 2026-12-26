@@ -10,7 +10,8 @@ routes, persistence, permissions, or user workflows.
 The capability owns:
 
 - one-shot text generation through `Provider`;
-- optional incremental text delivery through `StreamingProvider`;
+- optional incremental text delivery through `StreamingProvider`, ending with the provider's
+  response ID, finish reason, and token usage;
 - optional text embeddings through `EmbeddingProvider`;
 - optional single-turn tool calling through `ToolProvider`;
 - provider selection and request defaults through `Manager`;
@@ -148,10 +149,63 @@ reporting.
 
 ## Streaming And Retry Semantics
 
-Streaming forwards only text deltas and a terminal error. The configured request timeout covers the
-entire stream, including callers that pass `context.Background()`. A clean provider terminal event or
-`[DONE]` closes the channel; malformed, truncated, oversized, timed-out, and provider-failed streams
-surface a terminal error.
+`Manager.GenerateTextStream` returns a channel of `StreamChunk`. A stream is zero or more text
+deltas followed by exactly one terminal chunk, after which the channel closes:
+
+| `Kind` | Carries | Meaning |
+|---|---|---|
+| `StreamEventDelta` (zero value) | `Delta` | Incremental text. |
+| `StreamEventCompleted` | `Completion` | The response ended. `ProviderResponseID`, `Model`, `FinishReason`, and `Usage` (nil when the provider reported no token counts). |
+| `StreamEventError` | `Err` | The stream failed. Text already received is incomplete. |
+
+`FinishReason` is `completed` for a normal end. When the provider cuts a response short it is the
+provider's own reason, such as `max_output_tokens` or `content_filter`, or `incomplete` when none
+was given. Treat any value other than `completed` as an early end. `Usage` is the provider's
+count; attribution and billing stay with the caller.
+
+The configured request timeout covers the entire stream, including callers that pass
+`context.Background()`. Cancelling the context stops the provider request and closes the channel.
+A stream that ends without a completion — a provider failure, a malformed, oversized, or truncated
+event, a bare `[DONE]`, a timeout — surfaces a terminal error, never a clean close. The terminal
+event repeats the whole response, so a response larger than `AI_MAX_STREAM_EVENT_BYTES` fails at
+its end; raise that limit for long outputs.
+
+## Streaming Over HTTP
+
+The capability owns no route. A module that exposes a stream composes three pieces:
+
+```go
+// routes.go: the route gets its own bounded limit instead of the global request timeout.
+r.POST("/drafts/:id/suggestions", middleware.Streaming(cfg.Middleware.StreamMaxDuration, handler.Wrap(h.Suggest)))
+
+// handler.go
+func (h *Handler) Suggest(c *gin.Context) (any, error) {
+    var req SuggestRequest
+    if err := handler.DecodeJSON(c, &req); err != nil {
+        return nil, err
+    }
+    chunks, err := h.ai.GenerateTextStream(c.Request.Context(), &ai.TextRequest{Input: req.Prompt})
+    if err != nil {
+        return nil, handler.Fail("Generation failed", err) // nothing sent yet: JSON error envelope
+    }
+    return nil, aistream.SSE(c, chunks, aistream.Options{OnChunk: h.recordUsage})
+}
+```
+
+- `infra.NewAIManager` provides `*ai.Manager` through Wire; add it to the handler's constructor.
+- `middleware.Streaming` is described in [MIDDLEWARE.md](MIDDLEWARE.md#streaming-routes). The
+  stream ends at the earlier of `MIDDLEWARE_STREAM_MAX_DURATION` and `AI_REQUEST_TIMEOUT`.
+- `aistream.SSE` (`internal/infra/aistream`) writes `delta` events (`{"text":"..."}`), then one
+  `completed` event (`provider_response_id`, `model`, `finish_reason`, `usage`), or the terminal
+  `error` event defined in
+  [the shared contract](../../packages/contracts/README.md#streaming-responses). The provider's
+  error text is logged and never sent.
+- Pass the request context to `GenerateTextStream`: a client that disconnects then stops the
+  provider request. The completion, and with it the usage, is not delivered for an abandoned
+  stream; a module that must account for those tokens owns that policy.
+- `OnChunk` sees every chunk before it is sent. Use it to collect the text and record usage.
+
+Conversations, chat routes, message persistence, and billing remain outside this scaffold.
 
 FastBuild does not automatically retry generation. Retrying after a timeout or partial stream can create
 duplicate work and cost, and a transport failure does not prove the provider did not execute the
@@ -182,3 +236,7 @@ go test -race ./internal/capabilities/ai
 
 The adapter follows the official [Responses API reference](https://developers.openai.com/api/reference/resources/responses/methods/create)
 and [streaming event guidance](https://developers.openai.com/api/docs/guides/streaming-responses).
+Terminal events (`response.completed`, `response.incomplete`, `response.failed`, `error`) and the
+`response.usage` fields are read as the
+[streaming events reference](https://developers.openai.com/api/reference/resources/responses/streaming-events)
+defines them.

@@ -165,9 +165,10 @@ func (p *OpenAIProvider) GenerateText(ctx context.Context, req *TextRequest) (*T
 // returns a channel of [StreamChunk]. The channel is closed when the
 // stream ends or fails.
 //
-// SSE wire format: each event is a `data: {...}` line. We forward
-// `response.output_text.delta` events as Delta chunks and treat
-// `response.completed`, provider failures, and `[DONE]` as terminal.
+// SSE wire format: each event is a `data: {...}` line. `response.output_text.delta` events are
+// forwarded as delta chunks. `response.completed` and `response.incomplete` end the stream with a
+// completion chunk carrying the response ID, finish reason, and token usage. `response.failed`,
+// `error`, and a stream that stops before any of those end it with an error chunk.
 func (p *OpenAIProvider) GenerateTextStream(ctx context.Context, req *TextRequest) (<-chan StreamChunk, error) {
 	normalized, err := p.prepareRequest(ctx, req)
 	if err != nil {
@@ -213,64 +214,83 @@ func (p *OpenAIProvider) GenerateTextStream(ctx context.Context, req *TextReques
 		defer httpResp.Body.Close()
 		defer cancel()
 		defer close(out)
-
-		scanner := bufio.NewScanner(httpResp.Body)
-		initialBuffer := min(64*1024, p.limits.MaxStreamEventBytes)
-		scanner.Buffer(make([]byte, 0, initialBuffer), p.limits.MaxStreamEventBytes)
-
-		for scanner.Scan() {
-			line := scanner.Text()
-			if !strings.HasPrefix(line, "data:") {
-				continue
-			}
-			data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-			if data == "" || data == "[DONE]" {
-				if data == "[DONE]" {
-					return
-				}
-				continue
-			}
-
-			var ev openAIStreamEvent
-			if err := json.Unmarshal([]byte(data), &ev); err != nil {
-				sendOrAbort(streamCtx, out, StreamChunk{Err: ErrInvalidProviderResponse})
-				return
-			}
-
-			switch ev.Type {
-			case "response.output_text.delta":
-				if ev.Delta != "" {
-					if !sendOrAbort(streamCtx, out, StreamChunk{Delta: ev.Delta}) {
-						sendTerminal(out, providerRequestError(streamCtx.Err()))
-						return
-					}
-				}
-			case "response.completed":
-				return
-			case "response.failed", "response.incomplete", "response.error", "error":
-				sendOrAbort(streamCtx, out, StreamChunk{Err: &ProviderError{Provider: ProviderOpenAI}})
-				return
-			}
-		}
-
-		if streamCtx.Err() != nil {
-			sendTerminal(out, providerRequestError(streamCtx.Err()))
-			return
-		}
-		// http.Client.Timeout can end the body read just before streamCtx reports its deadline.
-		var timeout interface{ Timeout() bool }
-		if errors.As(scanner.Err(), &timeout) && timeout.Timeout() {
-			sendTerminal(out, providerRequestError(context.DeadlineExceeded))
-			return
-		}
-		if scanner.Err() != nil {
-			sendOrAbort(streamCtx, out, StreamChunk{Err: ErrInvalidProviderResponse})
-			return
-		}
-		sendOrAbort(streamCtx, out, StreamChunk{Err: ErrInvalidProviderResponse})
+		p.readStream(streamCtx, httpResp.Body, out)
 	}()
 
 	return out, nil
+}
+
+// readStream forwards provider events until the stream reaches a terminal chunk or its context
+// ends. It never blocks on a consumer that stopped reading once the context is done.
+func (p *OpenAIProvider) readStream(ctx context.Context, body io.Reader, out chan<- StreamChunk) {
+	fail := func(err error) {
+		sendOrAbort(ctx, out, StreamChunk{Kind: StreamEventError, Err: err})
+	}
+
+	scanner := bufio.NewScanner(body)
+	initialBuffer := min(64*1024, p.limits.MaxStreamEventBytes)
+	scanner.Buffer(make([]byte, 0, initialBuffer), p.limits.MaxStreamEventBytes)
+
+	for scanner.Scan() {
+		line := scanner.Text()
+		if !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if data == "" {
+			continue
+		}
+		if data == "[DONE]" {
+			// The Responses API ends with a terminal event, so a bare end marker means the
+			// completion was lost and the text so far cannot be trusted as complete.
+			fail(ErrInvalidProviderResponse)
+			return
+		}
+
+		var ev openAIStreamEvent
+		if err := json.Unmarshal([]byte(data), &ev); err != nil {
+			fail(ErrInvalidProviderResponse)
+			return
+		}
+
+		switch ev.Type {
+		case "response.output_text.delta":
+			if ev.Delta == "" {
+				continue
+			}
+			if !sendOrAbort(ctx, out, StreamChunk{Delta: ev.Delta}) {
+				sendTerminal(out, providerRequestError(ctx.Err()))
+				return
+			}
+		case "response.completed", "response.incomplete":
+			completion, ok := ev.completion()
+			if !ok {
+				fail(ErrInvalidProviderResponse)
+				return
+			}
+			if !sendOrAbort(ctx, out, StreamChunk{Kind: StreamEventCompleted, Completion: completion}) {
+				sendTerminal(out, providerRequestError(ctx.Err()))
+			}
+			return
+		case "response.failed", "response.error", "error":
+			fail(&ProviderError{Provider: ProviderOpenAI})
+			return
+		}
+	}
+
+	if ctx.Err() != nil {
+		sendTerminal(out, providerRequestError(ctx.Err()))
+		return
+	}
+	// http.Client.Timeout can end the body read just before the context reports its deadline.
+	var timeout interface{ Timeout() bool }
+	if errors.As(scanner.Err(), &timeout) && timeout.Timeout() {
+		sendTerminal(out, providerRequestError(context.DeadlineExceeded))
+		return
+	}
+	// A read error, an oversized event, and a body that ends before a terminal event all leave
+	// the response unfinished.
+	fail(ErrInvalidProviderResponse)
 }
 
 // requestBody assembles the JSON body shared by streaming and non-streaming
@@ -356,7 +376,7 @@ func sendTerminal(out chan<- StreamChunk, err error) {
 		return
 	}
 	select {
-	case out <- StreamChunk{Err: err}:
+	case out <- StreamChunk{Kind: StreamEventError, Err: err}:
 	default:
 	}
 }
@@ -404,6 +424,52 @@ func (r *openAIResponse) outputText() string {
 // openAIStreamEvent is the minimal SSE event shape we care about.
 // The Responses API emits a richer schema; we ignore fields we don't use.
 type openAIStreamEvent struct {
-	Type  string `json:"type"`
-	Delta string `json:"delta"`
+	Type     string                `json:"type"`
+	Delta    string                `json:"delta"`
+	Response *openAIStreamResponse `json:"response"`
+}
+
+// openAIStreamResponse is the part of the response object that terminal events carry.
+type openAIStreamResponse struct {
+	ID                string `json:"id"`
+	Model             string `json:"model"`
+	IncompleteDetails *struct {
+		Reason string `json:"reason"`
+	} `json:"incomplete_details"`
+	Usage *struct {
+		InputTokens  int64 `json:"input_tokens"`
+		OutputTokens int64 `json:"output_tokens"`
+		TotalTokens  int64 `json:"total_tokens"`
+	} `json:"usage"`
+}
+
+// completion reads a terminal event. It reports false when the event has no response object or
+// its token counts are negative, because a caller may attribute usage from them.
+func (ev *openAIStreamEvent) completion() (*StreamCompletion, bool) {
+	if ev.Response == nil {
+		return nil, false
+	}
+	completion := &StreamCompletion{
+		ProviderResponseID: ev.Response.ID,
+		Model:              ev.Response.Model,
+		FinishReason:       FinishReasonCompleted,
+	}
+	if ev.Type == "response.incomplete" {
+		completion.FinishReason = FinishReasonIncomplete
+		// The reason is a provider-owned identifier; anything else is not passed through.
+		if details := ev.Response.IncompleteDetails; details != nil && validOpaqueName(details.Reason, maxReasoningValueBytes) {
+			completion.FinishReason = details.Reason
+		}
+	}
+	if usage := ev.Response.Usage; usage != nil {
+		if usage.InputTokens < 0 || usage.OutputTokens < 0 || usage.TotalTokens < 0 {
+			return nil, false
+		}
+		completion.Usage = &TokenUsage{
+			InputTokens:  usage.InputTokens,
+			OutputTokens: usage.OutputTokens,
+			TotalTokens:  usage.TotalTokens,
+		}
+	}
+	return completion, true
 }

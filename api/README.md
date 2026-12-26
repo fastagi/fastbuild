@@ -220,6 +220,7 @@ SERVER_WRITE_TIMEOUT=190
 SERVER_IDLE_TIMEOUT=120
 SERVER_MAX_HEADER_BYTES=65536
 MIDDLEWARE_REQUEST_TIMEOUT=180
+MIDDLEWARE_STREAM_MAX_DURATION=10m
 MIDDLEWARE_BODY_LIMIT_MB=10
 MIDDLEWARE_RATE_LIMIT_ENABLED=true
 MIDDLEWARE_RATE_LIMIT_MAX=600
@@ -235,7 +236,8 @@ CORS_ALLOW_ORIGINS=https://app.example.com
 
 `SERVER_HOST` is the socket bind address, not banner text. `SERVER_WRITE_TIMEOUT` must exceed
 `MIDDLEWARE_REQUEST_TIMEOUT` so a cooperative timeout can write the standard error envelope. Set a
-write timeout of `0` only when a gateway or streaming endpoint explicitly owns that deadline.
+write timeout of `0` only when a gateway explicitly owns that deadline. A route declared streaming
+is bounded by `MIDDLEWARE_STREAM_MAX_DURATION` (default `10m`, at most `1h`) instead of both.
 Negative transport budgets and contradictory timeout relationships fail startup validation.
 
 Request timeouts do not preempt Gin handlers in another goroutine. They propagate a context

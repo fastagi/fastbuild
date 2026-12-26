@@ -680,6 +680,21 @@ func TestValidate_RejectsInvalidServerTransportBudgets(t *testing.T) {
 			},
 			want: "SERVER_WRITE_TIMEOUT",
 		},
+		{
+			name: "negative stream limit",
+			edit: func(cfg *Config) { cfg.Middleware.StreamMaxDuration = -time.Minute },
+			want: "MIDDLEWARE_STREAM_MAX_DURATION",
+		},
+		{
+			name: "stream limit below one second",
+			edit: func(cfg *Config) { cfg.Middleware.StreamMaxDuration = 500 * time.Millisecond },
+			want: "MIDDLEWARE_STREAM_MAX_DURATION",
+		},
+		{
+			name: "stream limit above the hard maximum",
+			edit: func(cfg *Config) { cfg.Middleware.StreamMaxDuration = MaxStreamMaxDuration + time.Second },
+			want: "MIDDLEWARE_STREAM_MAX_DURATION",
+		},
 	}
 
 	for _, tt := range tests {
@@ -692,6 +707,16 @@ func TestValidate_RejectsInvalidServerTransportBudgets(t *testing.T) {
 				t.Fatalf("expected %s error, got %v", tt.want, err)
 			}
 		})
+	}
+}
+
+func TestValidate_AcceptsBoundedStreamMaxDuration(t *testing.T) {
+	for _, limit := range []time.Duration{0, time.Second, DefaultStreamMaxDuration, MaxStreamMaxDuration} {
+		cfg := baseValidConfig("production")
+		cfg.Middleware.StreamMaxDuration = limit
+		if err := validate(cfg); err != nil {
+			t.Fatalf("stream max duration %s should be valid, got %v", limit, err)
+		}
 	}
 }
 

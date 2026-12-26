@@ -133,13 +133,58 @@ type TextResponse struct {
 	Text               string
 }
 
-// StreamChunk is one delta emitted by a streaming provider.
+// StreamEventKind says what one [StreamChunk] carries. The zero value is a text delta, so a
+// consumer that only reads Delta and Err keeps working.
+type StreamEventKind int
+
+const (
+	// StreamEventDelta carries incremental text in Delta.
+	StreamEventDelta StreamEventKind = iota
+	// StreamEventCompleted is the last chunk of a successful stream. It carries Completion.
+	StreamEventCompleted
+	// StreamEventError is the last chunk of a failed stream. It carries Err.
+	StreamEventError
+)
+
+// Finish reasons the capability assigns itself. A provider may report others, for example the
+// reason a response was cut short; treat an unknown value as "ended early".
+const (
+	// FinishReasonCompleted means the provider finished the response normally.
+	FinishReasonCompleted = "completed"
+	// FinishReasonIncomplete means the provider cut the response short without saying why.
+	FinishReasonIncomplete = "incomplete"
+)
+
+// TokenUsage is the provider's own token count for one response. Attribution, budgets, and
+// billing stay with the calling module.
+type TokenUsage struct {
+	InputTokens  int64
+	OutputTokens int64
+	TotalTokens  int64
+}
+
+// StreamCompletion describes a finished stream.
+type StreamCompletion struct {
+	// ProviderResponseID is provider-owned; it is not a domain identity.
+	ProviderResponseID string
+	Model              string
+	// FinishReason is FinishReasonCompleted, or why the provider ended the response early.
+	FinishReason string
+	// Usage is nil when the provider did not report token counts.
+	Usage *TokenUsage
+}
+
+// StreamChunk is one event emitted by a streaming provider.
 //
-// A chunk carries either Delta text or a terminal Err. The channel is
-// closed when the stream ends cleanly (provider sent a "done" signal).
+// A stream is zero or more [StreamEventDelta] chunks followed by exactly one terminal chunk:
+// [StreamEventCompleted] with Completion, or [StreamEventError] with Err. The channel is closed
+// after the terminal chunk. A channel that closes without one was abandoned because its context
+// ended; check the context.
 type StreamChunk struct {
-	Delta string
-	Err   error
+	Kind       StreamEventKind
+	Delta      string
+	Completion *StreamCompletion
+	Err        error
 }
 
 // Provider is the minimum contract for an AI provider.
@@ -218,7 +263,8 @@ func (m *Manager) GenerateText(ctx context.Context, req *TextRequest) (*TextResp
 //
 // Returns [ErrStreamingUnsupported] if the resolved provider does not
 // implement [StreamingProvider]. The returned channel is closed when the
-// stream ends or fails — see [StreamChunk] for the per-message contract.
+// stream ends or fails — see [StreamChunk] for the per-message contract. Canceling ctx stops
+// the provider request and closes the channel.
 func (m *Manager) GenerateTextStream(ctx context.Context, req *TextRequest) (<-chan StreamChunk, error) {
 	if ctx == nil {
 		return nil, ErrContextRequired
