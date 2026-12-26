@@ -6,6 +6,19 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 
 ## Unreleased
 
+### Added
+
+- **Lease locks across replicas.** `internal/capabilities/lock` gives modules a named lock with an
+  owner, a bounded lease, renewal, and a fencing token, backed by a new `locks` table. `TryRun`
+  holds and renews the lock while a function runs and cancels it if the lease is lost. See
+  `api/docs/LOCK.md` and ADR 0016.
+
+### Changed
+
+- **Schedules hold a lease instead of an advisory lock.** Built-in schedules no longer take a
+  PostgreSQL session advisory lock on a dedicated connection. Workers now run through a
+  transaction-mode pooler and need no spare pool connection per running schedule.
+
 ## v0.28.0 — 2026-12-23
 
 Embeddings and tool calling for the AI capability, rate limits that hold against IPv6 address

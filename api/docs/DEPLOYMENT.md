@@ -196,9 +196,8 @@ container a termination grace period longer than `QUEUE_WORKER_TIMEOUT` plus 15 
 restart it when it exits non-zero: one failed loop stops the whole process on purpose.
 
 `work` may run with more than one replica. Row leases keep the queue and delivery loops safe, and
-each scheduled prune takes a PostgreSQL session advisory lock, so only one replica runs it at a
-time. The lock needs a direct connection or a session-mode pooler and `DB_MAX_OPEN_CONNS` of at
-least 2.
+each scheduled prune holds a lease from the [lock capability](LOCK.md), so only one replica runs
+it at a time. The lease needs the `locks` table, so run migrations before starting workers.
 
 The topologies can be mixed while migrating. Running `work` together with the separate workers or
 the maintenance CronJobs is harmless, because every loop is lease-based and every prune is

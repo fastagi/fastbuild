@@ -166,13 +166,14 @@ Schedules are registered in one place, `schedules.RegisterBuiltin` in
 `workflow:schedule:work` and `workflow:schedule:run` call it whenever they are invoked. A disabled
 schedule is not registered.
 
-- **One runner across replicas.** Before a run, the scheduler takes a PostgreSQL session advisory
-  lock (`pg_try_advisory_lock`) keyed by the schedule name on a dedicated connection, and releases
-  it afterwards. A replica that does not get the lock skips the run and logs
-  `schedule.run_skipped` at debug level. Session locks need a direct connection or a session-mode
-  pooler, and each worker needs `DB_MAX_OPEN_CONNS` of at least 2. The lock prevents concurrent
-  runs; two replicas whose clocks tick at different seconds of the same minute can each run once,
-  which is safe because every operation is idempotent and bounded.
+- **One runner across replicas.** Before a run, the scheduler takes a one-minute lease named
+  `schedule:<name>` from the [lock capability](LOCK.md), renews it while the run lasts, and
+  releases it afterwards. A replica that does not get the lock skips the run and logs
+  `schedule.run_skipped` at debug level. The lease lives in the `locks` table, holds no connection,
+  and works through a transaction-mode pooler. A replica that dies mid-run blocks that schedule
+  elsewhere for up to one minute. The lock prevents concurrent runs; two replicas whose clocks
+  tick at different seconds of the same minute can each run once, which is safe because every
+  operation is idempotent and bounded.
 - **Bounded runs.** A run processes one command-sized batch, is limited to five minutes, never
   overlaps itself, and runs in its own goroutine so a slow prune does not delay another schedule.
   A backlog larger than the hourly batch drains over later runs, or immediately with the one-shot

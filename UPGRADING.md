@@ -11,6 +11,19 @@ has an impact level:
 Newest changes come first. Merge the upstream branch, run `make check`, then work through the
 entries in order.
 
+## Unreleased — Lease locks
+
+### Medium — Schedules need the `locks` table
+
+Built-in schedules now hold a lease in the new `locks` table instead of a PostgreSQL session
+advisory lock. Run migrations before starting `work` or `workflow:schedule:work`; without the
+table every scheduled run fails and logs `schedule.run_failed`.
+
+- `schedules.NewPostgresAdvisoryLocker` and `schedules.AdvisoryLockKey` are removed. Use
+  `schedules.NewPostgresLeaseLocker`, or the lock capability directly (`api/docs/LOCK.md`).
+- A worker that dies mid-run now blocks that schedule on other replicas for up to one minute.
+- Workers no longer need a direct or session-mode connection.
+
 ## v0.28.0 — IPv6 rate limits, AI embeddings and tools, patched dependencies
 
 ### Medium — Rate limits count an IPv6 `/64` as one client

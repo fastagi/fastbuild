@@ -75,6 +75,12 @@ TABLE authentication_sessions
   COLUMN refresh_token_hash character varying(64)
   COLUMN refresh_expires_at timestamp with time zone
 
+TABLE locks
+  COLUMN name text NOT NULL
+  COLUMN owner text NOT NULL
+  COLUMN token bigint NOT NULL
+  COLUMN expires_at timestamp with time zone NOT NULL
+
 TABLE mfa_challenges
   COLUMN id character varying(32) NOT NULL
   COLUMN user_id bigint NOT NULL
@@ -443,6 +449,9 @@ CONSTRAINT assets.fk_assets_user FOREIGN KEY (user_id) REFERENCES users(id) ON U
 CONSTRAINT audit_logs.audit_logs_pkey PRIMARY KEY (id)
 CONSTRAINT authentication_sessions.authentication_sessions_pkey PRIMARY KEY (id)
 CONSTRAINT authentication_sessions.chk_authentication_sessions_audience CHECK (((audience)::text = ANY ((ARRAY['user'::character varying, 'operator'::character varying])::text[])))
+CONSTRAINT locks.locks_name_check CHECK (((octet_length(name) >= 1) AND (octet_length(name) <= 200)))
+CONSTRAINT locks.locks_owner_check CHECK (((octet_length(owner) >= 1) AND (octet_length(owner) <= 64)))
+CONSTRAINT locks.locks_pkey PRIMARY KEY (name)
 CONSTRAINT mfa_challenges.mfa_challenges_pkey PRIMARY KEY (id)
 CONSTRAINT migrations.migrations_pkey PRIMARY KEY (id)
 CONSTRAINT notification_deliveries.fk_notifications_deliveries FOREIGN KEY (notification_id) REFERENCES notifications(id) ON UPDATE CASCADE ON DELETE CASCADE
@@ -588,6 +597,8 @@ INDEX CREATE UNIQUE INDEX idx_authentication_sessions_refresh_token_hash ON auth
 INDEX CREATE INDEX idx_authentication_sessions_revoked_at ON authentication_sessions USING btree (revoked_at)
 INDEX CREATE UNIQUE INDEX idx_authentication_sessions_token_hash ON authentication_sessions USING btree (token_hash)
 INDEX CREATE INDEX idx_authentication_sessions_user_id ON authentication_sessions USING btree (user_id)
+INDEX CREATE INDEX idx_locks_expires_at ON locks USING btree (expires_at)
+INDEX CREATE UNIQUE INDEX locks_pkey ON locks USING btree (name)
 INDEX CREATE INDEX idx_mfa_challenges_expires_at ON mfa_challenges USING btree (expires_at)
 INDEX CREATE UNIQUE INDEX idx_mfa_challenges_token_hash ON mfa_challenges USING btree (token_hash)
 INDEX CREATE INDEX idx_mfa_challenges_user_id ON mfa_challenges USING btree (user_id)
