@@ -176,6 +176,7 @@ var coreMigrations = []string{
 	"2026_10_11_000000_create_rate_limit_buckets_table",
 	"2026_12_06_000000_create_workflow_runs_tables",
 	"2026_12_26_000000_create_locks_table",
+	"2026_12_26_010000_add_workflow_task_debounce",
 }
 
 func registerCoreMigrations(registry *Registry) error {

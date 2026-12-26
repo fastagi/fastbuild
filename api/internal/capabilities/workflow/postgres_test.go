@@ -219,6 +219,7 @@ func openWorkflowPostgresWith(t *testing.T, simpleProtocol bool) *gorm.DB {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&TaskPO{}))
 	require.NoError(t, db.Exec(`CREATE UNIQUE INDEX idx_workflow_tasks_queue_idempotency ON workflow_tasks (queue, idempotency_key) WHERE idempotency_key IS NOT NULL`).Error)
+	require.NoError(t, db.Exec(`CREATE UNIQUE INDEX idx_workflow_tasks_queue_debounce ON workflow_tasks (queue, debounce_key) WHERE (debounce_key IS NOT NULL AND status = 'pending')`).Error)
 	return db
 }
 

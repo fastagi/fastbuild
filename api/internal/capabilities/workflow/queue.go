@@ -47,6 +47,60 @@ type JobWithIdempotencyKey interface {
 	IdempotencyKey() string
 }
 
+// JobWithDebounce collapses a burst of dispatches into one run. Dispatches that share a queue and
+// a debounce key while the task is still waiting keep a single pending task: each one replaces the
+// payload and postpones the run to DebounceFor after that dispatch. DebounceMaxWait caps the
+// postponement, measured from the first dispatch of the burst; zero means no cap. An empty
+// DebounceKey dispatches the job normally.
+//
+// A task that a worker has claimed has left the burst: the next dispatch starts a new pending task,
+// and neither the running task nor its retries are touched. A debounced job cannot also declare an
+// idempotency key or a positive Delay. The sync driver, and any driver without debounce support,
+// runs every dispatch.
+type JobWithDebounce interface {
+	Job
+	DebounceKey() string
+	DebounceFor() time.Duration
+	DebounceMaxWait() time.Duration
+}
+
+// DebounceOptions is the validated debounce request a driver receives.
+type DebounceOptions struct {
+	// Key identifies the burst within a queue.
+	Key string
+	// For is how long the task waits after the latest dispatch.
+	For time.Duration
+	// MaxWait caps the wait, measured from the first dispatch of the burst. Zero means no cap.
+	MaxWait time.Duration
+}
+
+const maxDebounceKeyLength = 128
+
+func (o DebounceOptions) validate() error {
+	switch {
+	case o.Key == "":
+		return fmt.Errorf("%w: debounce key is empty", ErrInvalidDebounce)
+	case len(o.Key) > maxDebounceKeyLength:
+		return fmt.Errorf("%w: debounce key is longer than %d bytes", ErrInvalidDebounce, maxDebounceKeyLength)
+	case o.For <= 0:
+		return fmt.Errorf("%w: debounce duration must be positive", ErrInvalidDebounce)
+	case o.MaxWait < 0:
+		return fmt.Errorf("%w: debounce max wait cannot be negative", ErrInvalidDebounce)
+	}
+	return nil
+}
+
+// availableAt returns when a task dispatched at now runs, for a burst that started at startedAt.
+func (o DebounceOptions) availableAt(now, startedAt time.Time) time.Time {
+	availableAt := now.Add(o.For)
+	if o.MaxWait > 0 {
+		if limit := startedAt.Add(o.MaxWait); limit.Before(availableAt) {
+			return limit
+		}
+	}
+	return availableAt
+}
+
 // Driver defines the queue driver interface
 type Driver interface {
 	// Push adds a job to the queue
@@ -73,7 +127,16 @@ type taskDispatchDriver interface {
 	PushTaskDelayed(ctx context.Context, queue string, payload []byte, delay time.Duration) (string, error)
 }
 
+// debounceDispatchDriver is implemented by drivers that can merge a burst into one pending task.
+// It returns the ID of the pending task, which is the existing one when the dispatch was merged.
+type debounceDispatchDriver interface {
+	PushTaskDebounced(ctx context.Context, queue string, payload []byte, debounce DebounceOptions) (string, error)
+}
+
 var (
+	// ErrInvalidDebounce indicates a debounced job whose key, durations, or combination with an
+	// idempotency key or delay is not allowed.
+	ErrInvalidDebounce = errors.New("workflow debounce is invalid")
 	// ErrQueueEmpty indicates that a non-blocking queue has no jobs available.
 	ErrQueueEmpty = errors.New("queue is empty")
 	// ErrDriverClosed indicates that the queue driver no longer accepts work.
@@ -339,6 +402,17 @@ func (m *QueueManager) DispatchTaskTo(ctx context.Context, queue string, job Job
 		return "", err
 	}
 
+	debounce, debounced, err := jobDebounce(job)
+	if err != nil {
+		return "", err
+	}
+	if debounced {
+		if debounceDriver, ok := driver.(debounceDispatchDriver); ok {
+			return debounceDriver.PushTaskDebounced(ctx, queue, payload, debounce)
+		}
+		// A driver without debounce support, such as sync, runs every dispatch.
+	}
+
 	// Check if job has delay
 	if jd, ok := job.(JobWithDelay); ok {
 		if delay := jd.Delay(); delay > 0 {
@@ -353,6 +427,33 @@ func (m *QueueManager) DispatchTaskTo(ctx context.Context, queue string, job Job
 	}
 
 	return id, driver.Push(ctx, queue, payload)
+}
+
+// jobDebounce reads and validates a job's debounce declaration. A job that does not implement
+// JobWithDebounce, or returns a blank key, is not debounced.
+func jobDebounce(job Job) (DebounceOptions, bool, error) {
+	declared, ok := job.(JobWithDebounce)
+	if !ok {
+		return DebounceOptions{}, false, nil
+	}
+	debounce := DebounceOptions{
+		Key:     strings.TrimSpace(declared.DebounceKey()),
+		For:     declared.DebounceFor(),
+		MaxWait: declared.DebounceMaxWait(),
+	}
+	if debounce.Key == "" {
+		return DebounceOptions{}, false, nil
+	}
+	if err := debounce.validate(); err != nil {
+		return DebounceOptions{}, false, err
+	}
+	if keyed, ok := job.(JobWithIdempotencyKey); ok && strings.TrimSpace(keyed.IdempotencyKey()) != "" {
+		return DebounceOptions{}, false, fmt.Errorf("%w: a job cannot declare both a debounce key and an idempotency key", ErrInvalidDebounce)
+	}
+	if delayed, ok := job.(JobWithDelay); ok && delayed.Delay() > 0 {
+		return DebounceOptions{}, false, fmt.Errorf("%w: a debounced job cannot also declare a delay", ErrInvalidDebounce)
+	}
+	return debounce, true, nil
 }
 
 func serializedTaskID(data []byte) (string, error) {
@@ -635,6 +736,15 @@ type MemoryDriver struct {
 	operations   sync.WaitGroup
 	closeOnce    sync.Once
 	deferral     commitDeferral
+	debounceMu   sync.Mutex
+	debounced    map[string]*memoryDebounce
+}
+
+// memoryDebounce is one burst waiting for its deadline. Fields are guarded by debounceMu.
+type memoryDebounce struct {
+	payload   []byte
+	startedAt time.Time
+	deadline  time.Time
 }
 
 type memoryQueue struct {
@@ -657,6 +767,7 @@ func NewMemoryDriver(bufferSize int, opts ...InProcessDriverOption) *MemoryDrive
 		done:         make(chan struct{}),
 		delayedSlots: make(chan struct{}, bufferSize),
 		deferral:     newCommitDeferral(opts),
+		debounced:    make(map[string]*memoryDebounce),
 	}
 }
 
@@ -842,6 +953,115 @@ func (d *MemoryDriver) scheduleDelayed(ctx context.Context, queue string, payloa
 		}
 	}()
 	return nil
+}
+
+// PushTaskDebounced keeps one waiting delivery per queue and debounce key. A dispatch that finds one
+// replaces its payload and postpones it; otherwise it starts one, which takes a slot of the delayed
+// delivery budget until it is delivered. The waiting delivery outlives the dispatching context and
+// is dropped only when the driver closes. With WithAfterCommit and a transaction in ctx the
+// dispatch joins the burst after the commit. It returns the ID carried by payload.
+func (d *MemoryDriver) PushTaskDebounced(ctx context.Context, queue string, payload []byte, debounce DebounceOptions) (string, error) {
+	if err := debounce.validate(); err != nil {
+		return "", err
+	}
+	id, err := serializedTaskID(payload)
+	if err != nil {
+		return "", err
+	}
+	return id, d.deferral.run(ctx, queue, func(pushCtx context.Context) error {
+		return d.scheduleDebounced(pushCtx, queue, payload, debounce)
+	})
+}
+
+func (d *MemoryDriver) scheduleDebounced(ctx context.Context, queue string, payload []byte, debounce DebounceOptions) error {
+	if err := d.beginOperation(ctx); err != nil {
+		return err
+	}
+	key := queue + "\x00" + debounce.Key
+	if d.mergeDebounced(key, payload, debounce) {
+		d.operations.Done()
+		return nil
+	}
+	select {
+	case d.delayedSlots <- struct{}{}:
+	case <-ctx.Done():
+		d.operations.Done()
+		return ctx.Err()
+	case <-d.done:
+		d.operations.Done()
+		return ErrDriverClosed
+	}
+
+	d.debounceMu.Lock()
+	if d.closed.Load() {
+		d.debounceMu.Unlock()
+		<-d.delayedSlots
+		d.operations.Done()
+		return ErrDriverClosed
+	}
+	if d.mergeDebouncedLocked(key, payload, debounce) {
+		// Another dispatch started the burst while this one waited for a slot.
+		d.debounceMu.Unlock()
+		<-d.delayedSlots
+		d.operations.Done()
+		return nil
+	}
+	now := time.Now()
+	entry := &memoryDebounce{payload: payload, startedAt: now, deadline: debounce.availableAt(now, now)}
+	d.debounced[key] = entry
+	d.debounceMu.Unlock()
+
+	// The goroutine owns the slot and the operation until the burst is delivered or dropped.
+	go d.deliverDebounced(context.WithoutCancel(ctx), queue, key, entry)
+	return nil
+}
+
+func (d *MemoryDriver) mergeDebounced(key string, payload []byte, debounce DebounceOptions) bool {
+	d.debounceMu.Lock()
+	defer d.debounceMu.Unlock()
+	return d.mergeDebouncedLocked(key, payload, debounce)
+}
+
+func (d *MemoryDriver) mergeDebouncedLocked(key string, payload []byte, debounce DebounceOptions) bool {
+	entry, ok := d.debounced[key]
+	if !ok {
+		return false
+	}
+	entry.payload = payload
+	entry.deadline = debounce.availableAt(time.Now(), entry.startedAt)
+	return true
+}
+
+// deliverDebounced waits until the burst's deadline stops moving and pushes its latest payload.
+// The entry leaves the map before the push, so a later dispatch starts a new burst.
+func (d *MemoryDriver) deliverDebounced(ctx context.Context, queue, key string, entry *memoryDebounce) {
+	defer func() {
+		<-d.delayedSlots
+		d.operations.Done()
+	}()
+	for {
+		d.debounceMu.Lock()
+		wait := time.Until(entry.deadline)
+		if wait <= 0 {
+			delete(d.debounced, key)
+			payload := entry.payload
+			d.debounceMu.Unlock()
+			_ = d.push(ctx, queue, payload) //nolint:errcheck // scheduling succeeded; a closed driver drops the burst
+			return
+		}
+		d.debounceMu.Unlock()
+
+		timer := time.NewTimer(wait)
+		select {
+		case <-timer.C:
+		case <-d.done:
+			timer.Stop()
+			d.debounceMu.Lock()
+			delete(d.debounced, key)
+			d.debounceMu.Unlock()
+			return
+		}
+	}
 }
 
 // Pop retrieves the next job
