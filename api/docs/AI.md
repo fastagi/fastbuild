@@ -295,8 +295,9 @@ result, err = manager.ResumeTools(ctx, sameRequest, pending, []ai.ApprovalDecisi
 The capability has no table, route, or user interface for this. The caller owns:
 
 - **Storage.** A pending run contains the conversation. Keep it on the server, scope it to its
-  owner, and expire it. Set `StateKey` to a secret of at least 32 random bytes to authenticate it
-  with HMAC-SHA-256. Without a key only accidental changes are detected.
+  owner, and expire it. `StateKey` authenticates it with HMAC-SHA-256 and is required, with at
+  least 32 random bytes, as soon as one tool needs approval; without it the run fails with
+  `ErrStateKeyRequired`. Changing the key ends the runs waiting on it.
 - **Resuming once.** Within one resume a call runs at most once, but the capability cannot know that
   a state was resumed before. Claim the stored row atomically, such as with `DELETE ... RETURNING`,
   before calling `ResumeTools`.

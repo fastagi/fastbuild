@@ -34,8 +34,8 @@ var (
 // does not store it: the caller persists it, limits who can read it (it holds the conversation),
 // and decides when it expires.
 //
-// Do not edit it. Any change makes [Manager.ResumeTools] fail with [ErrInvalidToolState]; set
-// LoopRequest.StateKey if someone else could write to where it is stored.
+// Do not edit it. It is authenticated with LoopRequest.StateKey, so any change makes
+// [Manager.ResumeTools] fail with [ErrInvalidToolState].
 type PendingRun struct {
 	Version      int           `json:"version"`
 	Provider     string        `json:"provider"`
@@ -167,7 +167,7 @@ func (r *loopRun) restore(pending *PendingRun) ([]loopCall, error) {
 		strings.TrimSpace(r.req.Model) != "" && r.model != pending.Model {
 		return nil, fmt.Errorf("%w: the provider or model differs from the run's", ErrInvalidToolState)
 	}
-	// A state written without a key can be forged, so its shape is not taken for granted.
+	// A caller that mishandles its key could be handed a forged state, so its shape is still checked.
 	if len(pending.Calls) == 0 || len(pending.State) == 0 || len(pending.CallIDs) < len(pending.Calls) ||
 		pending.Turns < 1 || pending.ToolCalls < len(pending.Calls) || pending.ElapsedMS < 0 ||
 		pending.ElapsedMS > maxLoopDuration.Milliseconds()*2 ||
@@ -229,8 +229,7 @@ func matchDecisions(calls []PendingCall, decisions []ApprovalDecision) (map[stri
 	return decided, nil
 }
 
-// digest authenticates every field but Digest itself. An empty key still detects accidental
-// changes.
+// digest authenticates every field but Digest itself.
 func (p *PendingRun) digest(key []byte) (string, error) {
 	unsigned := *p
 	unsigned.Digest = ""

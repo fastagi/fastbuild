@@ -47,7 +47,8 @@ paths to at least that value.
 
 - `GenerateText` returns `ai.ErrRefused` when an OpenAI model declines, where it returned
   `ai.ErrEmptyResponseText`. A response OpenAI marks as failed is now an `*ai.ProviderError`. A
-  stream that ends in a refusal has the finish reason `refusal` instead of `completed`.
+  stream that ends in a refusal has the finish reason `refusal` instead of `completed`. The
+  `ai:chat` command exits with an error on such a stream.
 - `TextRequest`, `TextResponse`, `ToolRequest`, `ToolResponse`, and `ToolResult` have new fields. Keyed
   literals are unaffected.
 - `AI_DEFAULT_PROVIDER=anthropic` now names a built-in provider. A fork that registers its own

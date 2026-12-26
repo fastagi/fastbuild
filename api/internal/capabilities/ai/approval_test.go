@@ -160,13 +160,30 @@ func TestResumeRejectsATamperedState(t *testing.T) {
 	assert.Equal(t, 1, provider.RequestCount())
 }
 
+func TestApprovalRequiresAStateKey(t *testing.T) {
+	var log ledger
+	provider, manager, req, pending := paused(t, &log)
+	asked := provider.RequestCount()
+	for name, key := range map[string][]byte{"missing": nil, "short": make([]byte, 31)} {
+		t.Run(name, func(t *testing.T) {
+			unkeyed := *req
+			unkeyed.StateKey = key
+			_, err := manager.RunTools(context.Background(), &unkeyed)
+			require.ErrorIs(t, err, ai.ErrStateKeyRequired)
+			_, err = manager.ResumeTools(context.Background(), &unkeyed, pending, nil)
+			require.ErrorIs(t, err, ai.ErrStateKeyRequired)
+		})
+	}
+	assert.Equal(t, asked, provider.RequestCount())
+	assert.Empty(t, log.ran())
+}
+
 func TestResumeRejectsAnotherConfiguration(t *testing.T) {
 	var log ledger
 	_, manager, req, pending := paused(t, &log)
 	decisions := []ai.ApprovalDecision{decide(pending.Calls[1], true, ""), decide(pending.Calls[2], true, "")}
 	tests := map[string]func(*ai.LoopRequest){
-		"key":               func(r *ai.LoopRequest) { r.StateKey = []byte("other") },
-		"no key":            func(r *ai.LoopRequest) { r.StateKey = nil },
+		"key":               func(r *ai.LoopRequest) { r.StateKey = []byte("other-key-0123456789-0123456789-01") },
 		"instructions":      func(r *ai.LoopRequest) { r.Instructions = "Be bold." },
 		"effort":            func(r *ai.LoopRequest) { r.ReasoningEffort = "low" },
 		"model":             func(r *ai.LoopRequest) { r.Model = "other" },

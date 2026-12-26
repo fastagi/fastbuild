@@ -51,7 +51,7 @@ func (l *ledger) ran() []string {
 
 func (l *ledger) request(tools ...ai.LoopTool) *ai.LoopRequest {
 	return &ai.LoopRequest{
-		Input: "Refund o1", Instructions: "Be careful.", Tools: tools, StateKey: []byte("state-key"),
+		Input: "Refund o1", Instructions: "Be careful.", Tools: tools, StateKey: []byte("state-key-0123456789-0123456789-01"),
 		OnToolError: func(_ context.Context, _ ai.ToolCall, err error) { l.failures = append(l.failures, err) },
 	}
 }

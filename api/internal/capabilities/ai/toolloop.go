@@ -32,6 +32,8 @@ const (
 	maxLoopResultBytes = 1024 * 1024
 	// minLoopTurnTokens is the smallest token budget worth starting a turn with.
 	minLoopTurnTokens = 1024
+	// minStateKeyBytes is the shortest accepted LoopRequest.StateKey.
+	minStateKeyBytes = 32
 
 	truncatedResultMarker = "\n[truncated]"
 )
@@ -47,6 +49,9 @@ const (
 var (
 	// ErrInvalidLoopLimits reports a negative limit or one above its hard maximum.
 	ErrInvalidLoopLimits = errors.New("ai: tool loop limits are invalid")
+	// ErrStateKeyRequired reports a tool that needs approval in a request whose StateKey is missing or
+	// shorter than 32 bytes. Without a key, whoever can write to the stored run could forge it.
+	ErrStateKeyRequired = errors.New("ai: tools that need approval require a state key of at least 32 bytes")
 	// ErrLoopLimit is the category of every [LoopLimitError].
 	ErrLoopLimit = errors.New("ai: tool loop reached its limit")
 	// ErrUsageUnavailable reports a provider that returned no token counts, so the token limit
@@ -121,8 +126,8 @@ type LoopRequest struct {
 	MaxOutputTokens int // per turn; zero is DefaultLoopTurnOutputTokens, and the token budget lowers it
 	Tools           []LoopTool
 	Limits          LoopLimits
-	// StateKey authenticates a [PendingRun] with HMAC-SHA-256. Without it the pending state only
-	// detects accidental changes, and must be stored where nobody else can write it.
+	// StateKey authenticates a [PendingRun] with HMAC-SHA-256. It is required, with at least 32
+	// random bytes, when any tool has RequiresApproval, and must be the same when the run resumes.
 	StateKey []byte
 	// OnToolError observes every call that failed: a rejected argument, a timeout, a panic, or an
 	// error from Run. The error can hold internals; log it, do not show it.
@@ -237,6 +242,9 @@ func (m *Manager) newLoopRun(ctx context.Context, req *LoopRequest) (*loopRun, e
 		}
 		if tool.Timeout < 0 || tool.Timeout > maxLoopToolTimeout {
 			return nil, fmt.Errorf("%w: %q timeout is out of range", ErrInvalidTool, tool.Name)
+		}
+		if tool.RequiresApproval && len(req.StateKey) < minStateKeyBytes {
+			return nil, ErrStateKeyRequired
 		}
 		schema, schemaErr := compileSchema(tool.Parameters)
 		if schemaErr != nil {
