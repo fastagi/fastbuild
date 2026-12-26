@@ -311,6 +311,7 @@ type AIConfig struct {
 	MaxResponseBytes    int64
 	MaxStreamEventBytes int
 	OpenAI              AIProviderConfig
+	Anthropic           AIProviderConfig
 	// To add a new provider: add a field here, wire it in config.Load,
 	// and register the provider in ai.NewManager.
 }

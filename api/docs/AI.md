@@ -9,11 +9,12 @@ routes, persistence, permissions, or user workflows.
 
 The capability owns:
 
-- one-shot text generation through `Provider`;
+- one-shot text generation through `Provider`, optionally as JSON matching a schema;
 - optional incremental text delivery through `StreamingProvider`, ending with the provider's
   response ID, finish reason, and token usage;
 - optional text embeddings through `EmbeddingProvider`;
-- optional single-turn tool calling through `ToolProvider`;
+- optional tool calling through `ToolProvider`, one turn at a time or as a bounded loop that can
+  stop for approval;
 - provider selection and request defaults through `Manager`;
 - input, timeout, response, stream-event, redirect, and transport limits;
 - stable Go error categories that do not expose provider response bodies.
@@ -23,7 +24,8 @@ A downstream AI workspace or other product module owns:
 - prompt templates and version history;
 - conversation and message persistence;
 - durable run state, retries, cancellation, and idempotency;
-- running tools, authorizing each call, and limiting how many turns a conversation may take;
+- the tools themselves and the authorization of each call;
+- storing a run that waits for approval, who may decide, and when it expires;
 - token and cost attribution, budgets, quotas, and billing;
 - evaluation datasets and results;
 - authorization, audit events, retention, moderation, and user-facing HTTP contracts.
@@ -39,17 +41,37 @@ owned model ID, and provider secret. FastBuild deliberately has no fast-moving d
 | Key | Default | Validation when enabled |
 |---|---:|---|
 | `AI_ENABLED` | `false` | Must be `true` before provider calls are available |
-| `AI_DEFAULT_PROVIDER` | `openai` | Must name a provider registered by this scaffold |
+| `AI_DEFAULT_PROVIDER` | `openai` | `openai` or `anthropic` |
 | `AI_DEFAULT_MODEL` | empty | Required; 1-256 bytes without whitespace or control characters |
 | `AI_REQUEST_TIMEOUT` | `120s` | Greater than zero and no more than `15m` |
-| `AI_MAX_INPUT_BYTES` | `1048576` | 1 KiB-16 MiB for input plus instructions |
+| `AI_MAX_INPUT_BYTES` | `1048576` | 1 KiB-16 MiB for input, instructions, and output schema |
 | `AI_MAX_RESPONSE_BYTES` | `4194304` | 1 KiB-32 MiB after HTTP decompression |
 | `AI_MAX_STREAM_EVENT_BYTES` | `1048576` | 1 KiB-4 MiB and no larger than the response limit |
-| `OPENAI_API_KEY` | empty | Required for the built-in OpenAI provider |
+| `OPENAI_API_KEY` | empty | Required when the default provider is `openai` |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Absolute HTTP(S), no credentials/query/fragment; HTTPS in production |
+| `ANTHROPIC_API_KEY` | empty | Required when the default provider is `anthropic` |
+| `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | As above, and without the `/v1` that the adapter adds |
+
+A provider is registered when its key is set, so both can be used in one process:
+`AI_DEFAULT_PROVIDER` answers requests that name none, and `TextRequest.Provider` selects the other.
+`AI_DEFAULT_MODEL` belongs to the default provider; name a `Model` too when selecting the other one.
+The base URL is validated for every provider that has a key.
 
 `config.Load()` and the capability-scoped `config.LoadAIConfig()` enforce the same invariants. All
 values are immutable for the process lifetime; changing them requires restart.
+
+## Built-In Providers
+
+| | `openai` | `anthropic` |
+|---|---|---|
+| API | Responses | Messages, version `2026-10-21` |
+| Text, streaming, tool turns, structured output | Yes | Yes |
+| Embeddings | Yes | No: `ErrEmbeddingUnsupported` |
+| `ReasoningEffort` | `reasoning.effort` | `output_config.effort` |
+| `MaxOutputTokens` of zero | Provider default | 16,000, because the API requires a limit |
+
+Model IDs are the provider's own, for example `claude-opus-5-6`; check the provider's model list
+rather than copying one from here. Reasoning counts against `MaxOutputTokens` on both.
 
 ## Request Contract
 
@@ -60,14 +82,75 @@ values are immutable for the process lifetime; changing them requires restart.
 - `Provider` and `Model` are opaque identifiers, not framework enums.
 - `ReasoningEffort` is an optional provider-owned identifier. FastBuild validates its shape but does not
   freeze a model-specific value list that would become stale.
+- `MaxOutputTokens` is optional and bounds the generated tokens, up to 1,000,000. The model may
+  allow less.
+- `OutputSchema` is optional and asks for JSON; see [Structured Output](#structured-output).
 
 The manager trims surrounding whitespace, applies configured defaults, validates the request, and
 rejects invalid input before any provider call. Provider adapters repeat the safety validation so a
 direct adapter call cannot bypass the limits.
 
+`TextResponse.FinishReason` has the same meaning as for a
+[stream](#streaming-and-retry-semantics): anything but `completed` means `Text` was cut short.
+`Usage` is nil when the provider reported no token counts. When the model declines, `GenerateText`
+and a tool turn fail with `ErrRefused`; a stream, which may already have sent text, ends with the
+finish reason `refusal`.
+
 `TextResponse.ProviderResponseID` is explicitly provider-owned. A downstream starter must generate
 its own conversation, message, and run IDs rather than treating the provider identifier as a domain
 identity.
+
+## Structured Output
+
+`GenerateStructured` asks for JSON that matches a schema and decodes it into a Go value:
+
+```go
+type Invoice struct {
+    Number string `json:"number"`
+    Cents  int64  `json:"cents"`
+}
+
+invoice, resp, err := ai.GenerateStructured[Invoice](ctx, manager, &ai.TextRequest{
+    Input: document,
+    OutputSchema: &ai.OutputSchema{Name: "invoice", Schema: json.RawMessage(`{
+        "type": "object",
+        "properties": {"number": {"type": "string"}, "cents": {"type": "integer"}},
+        "required": ["number", "cents"],
+        "additionalProperties": false
+    }`)},
+})
+```
+
+| Error | Meaning |
+|---|---|
+| `ErrInvalidOutputSchema` | The schema is unusable. Nothing was sent. |
+| `ErrRefused` | The model or a content filter declined. |
+| `ErrOutputTruncated` | The answer was cut short. Raise `MaxOutputTokens` or ask for less. |
+| `ErrOutputMismatch` | The answer is not JSON, breaks the schema, or does not fit the Go type. |
+
+Each adapter uses the provider's own mechanism (`text.format` for OpenAI with `strict`,
+`output_config.format` for Anthropic), and the answer is checked again here. No error contains
+generated text. A matching value is well formed, not true: check it against your own rules.
+
+Providers accept only part of JSON Schema. For a schema that works with both, set
+`"additionalProperties": false` on every object, list every property in `required` and use a
+`["string", "null"]` type for an optional one, and leave out recursion and ranges such as `minimum`
+or `maxLength`. A schema the provider does not accept fails as a `ProviderError` with status 400.
+
+`OutputSchema` also works on `GenerateText` and `GenerateTextStream`, which return the JSON text
+without checking it.
+
+### Checked JSON Schema Keywords
+
+`GenerateStructured` and the tool loop check values themselves. They support `type`, `enum`, `const`,
+`properties`, `required`, `additionalProperties`, `items`, `anyOf`, `allOf`, `oneOf`, `minimum`,
+`maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`, `minLength`, `maxLength`, `pattern`
+(Go syntax), `minItems`, `maxItems`, `uniqueItems`, and `$ref` to `#` or to the root `$defs`.
+`format` is an annotation and is not checked. Any other keyword is an error before the provider is
+called, so a constraint is never silently ignored.
+
+A property whose name differs from a declared one only by case is rejected, because Go's JSON
+decoder would take it for the declared one.
 
 ## Embeddings
 
@@ -95,8 +178,9 @@ usage attribution, which stays with the calling module.
 ## Tool Calling
 
 `Manager.GenerateWithTools` runs one turn of a conversation in which the model may ask for tools.
-The capability describes the tools to the model and returns what it asked for. It never runs a
-tool and never loops; a provider without the seam returns `ErrToolsUnsupported`.
+It describes the tools to the model and returns what it asked for, without running anything; a
+provider without the seam returns `ErrToolsUnsupported`. Use it when the caller needs its own
+control flow, and the [tool loop](#tool-loop) otherwise.
 
 ```go
 resp, err := manager.GenerateWithTools(ctx, &ai.ToolRequest{Input: question, Tools: tools})
@@ -114,6 +198,10 @@ for err == nil && len(resp.Calls) > 0 && turns < maxTurns {
 - The first turn sets `Input`. Each later turn sends the previous response's `State` and exactly
   one `ToolResult` per pending call; skipped, repeated, or unknown call IDs fail with
   `ErrToolResultsMismatch` before any provider call.
+- Set `ToolResult.IsError` when the tool failed. Anthropic receives it as a flag; OpenAI has no
+  such field, so `Output` must say so as well.
+- Keep `Instructions` and `Tools` the same for the whole conversation: a provider may reject a
+  conversation that changed under signed reasoning.
 - `State` is opaque and provider-owned. It contains the conversation so far, so store it with the
   same care as the conversation, and never accept it from an untrusted client: a client that can
   edit it can put words in the model's or a tool's mouth.
@@ -128,9 +216,96 @@ checks above only means the call is well formed. Before running a tool, validate
 against the tool's own rules and check that the current user may perform the action; treat a tool
 that changes data as if the user had typed the arguments themselves, or require confirmation.
 
+## Tool Loop
+
+`Manager.RunTools` repeats that turn until the model answers: it asks the model, runs the tools it
+calls, and returns the results.
+
+```go
+result, err := manager.RunTools(ctx, &ai.LoopRequest{
+    Input:        question,
+    Instructions: instructions,
+    Tools: []ai.LoopTool{{
+        Tool: ai.Tool{Name: "lookup_order", Description: "Find one of the user's orders", Parameters: schema},
+        Run: func(ctx context.Context, call ai.ToolCall) (string, error) {
+            return orders.Lookup(ctx, userID, call.Arguments) // authorizes userID
+        },
+    }},
+    OnToolError: func(ctx context.Context, call ai.ToolCall, err error) { /* log it */ },
+})
+```
+
+- Arguments are checked against the tool's `Parameters` first, using the
+  [keywords above](#checked-json-schema-keywords). A call that fails is not run, and the model is
+  told why. `Run` receives the checked value and still has to authorize the action.
+- The calls of one turn run one after another, in the model's order.
+- An error from `Run` reaches the model as "The tool failed.", because its text can expose
+  internals. Return `*ai.ToolError` for a message meant for the model. A panic is an error too.
+  `OnToolError` sees the original of each.
+- `Run` must stop when its context ends. The loop stops waiting for a tool that does not, but
+  cannot stop its goroutine, and the tool may still take effect.
+
+| Limit | Default | Maximum | Bounds |
+|---|---:|---:|---|
+| `MaxTurns` | 8 | 64 | Requests to the model |
+| `MaxToolCalls` | 32 | 256 | Calls the model requests, including rejected and denied ones |
+| `MaxDuration` | 5m | 1h | Running time; waiting for approval does not count |
+| `ToolTimeout` | 30s | 15m | One call; `LoopTool.Timeout` overrides it |
+| `MaxTokens` | 200,000 | 10,000,000 | Input plus output tokens over all turns |
+| `MaxResultBytes` | 64 KiB | 1 MiB | One tool result; a longer one is cut and marked |
+
+Reaching one of the first three or `MaxTokens` ends the run with a `LoopLimitError`
+(`errors.Is(err, ai.ErrLoopLimit)`). Limits are checked before a turn's tools run, so no tool acts
+when the turns, calls, or tokens for reading its result are already used up. `AI_REQUEST_TIMEOUT`
+still bounds each turn. `AI_MAX_INPUT_BYTES` bounds the conversation; results that push it over fail
+the next turn with `ErrInputTooLarge`, after their tools ran, so keep `MaxResultBytes` well below it.
+`MaxOutputTokens` applies to each turn and is 16,000 when zero, whichever the provider.
+
+`MaxTokens` relies on the provider's counts. Each turn's output is capped to what is left after
+the previous input is sent again, so a run can pass the limit only by the input added since then. A
+provider that reports no usage fails with `ErrUsageUnavailable`.
+
+A run that started returns its `LoopResult` next to the error, with turns, calls, and usage so far.
+Tools may have run by then: do not repeat a failed run without considering what they did.
+
+### Approval
+
+Set `RequiresApproval` on a tool a person must agree to. When a turn calls one, nothing in that turn
+runs, and `LoopResult.Pending` holds the conversation and the calls. Store it as JSON, show the
+person each call's `Name` and `Arguments`, and continue with their decisions:
+
+```go
+result, err = manager.ResumeTools(ctx, sameRequest, pending, []ai.ApprovalDecision{
+    {CallID: call.ID, Fingerprint: call.Fingerprint, Approve: true},
+})
+```
+
+- Every call with `NeedsApproval` needs a decision. A missing one fails with `ErrApprovalRequired`;
+  a repeated or unknown one, or one whose `Fingerprint` does not belong to the call, with
+  `ErrApprovalMismatch`. Nothing has run in either case.
+- The fingerprint covers the call ID, tool, arguments, and conversation. Take it from what the
+  person was shown, not from the stored state at the time of the decision.
+- A denied call never runs. The model reads that it was denied, with the optional `Reason`, and may
+  answer or try something else, which needs its own approval.
+- Limits cover the whole run: turns, calls, tokens, and running time carry over.
+- A `PendingRun` that was changed, or a request with other tools, instructions, effort, provider,
+  or model, fails with `ErrInvalidToolState`. A deploy that changes a tool's definition therefore
+  ends the runs waiting on it.
+
+The capability has no table, route, or user interface for this. The caller owns:
+
+- **Storage.** A pending run contains the conversation. Keep it on the server, scope it to its
+  owner, and expire it. Set `StateKey` to a secret of at least 32 random bytes to authenticate it
+  with HMAC-SHA-256. Without a key only accidental changes are detected.
+- **Resuming once.** Within one resume a call runs at most once, but the capability cannot know that
+  a state was resumed before. Claim the stored row atomically, such as with `DELETE ... RETURNING`,
+  before calling `ResumeTools`.
+- **Authorization.** Check that the person deciding may do so, and authorize again in `Run`, since
+  time has passed.
+
 ## Transport And Privacy
 
-The built-in OpenAI Responses adapter uses one reusable HTTP client with:
+Each built-in adapter uses one reusable HTTP client, from the same code, with:
 
 - caller cancellation plus a total timeout for both one-shot and complete streaming sessions;
 - bounded dialing, TLS handshake, response-header wait, and 64 KiB response headers;
@@ -143,7 +318,7 @@ failures return `ProviderError`, which carries only the provider name, status co
 classification. Callers can use `errors.Is(err, ErrProviderRequestFailed)` and `errors.As` instead of
 parsing human text. This is a Go capability error contract, not a public HTTP `error_code` contract.
 
-The adapter does not log prompts, instructions, generated text, API keys, or raw provider bodies.
+The adapters do not log prompts, instructions, generated text, API keys, or raw provider bodies.
 Higher layers must preserve that privacy boundary in logs, traces, audit metadata, and exception
 reporting.
 
@@ -159,8 +334,9 @@ deltas followed by exactly one terminal chunk, after which the channel closes:
 | `StreamEventError` | `Err` | The stream failed. Text already received is incomplete. |
 
 `FinishReason` is `completed` for a normal end. When the provider cuts a response short it is the
-provider's own reason, such as `max_output_tokens` or `content_filter`, or `incomplete` when none
-was given. Treat any value other than `completed` as an early end. `Usage` is the provider's
+reason: `max_output_tokens` when the output limit was reached, `refusal` when the model declined,
+and otherwise the provider's own, such as `content_filter` or `model_context_window_exceeded`, or
+`incomplete` when none was given. Treat any value other than `completed` as an early end. `Usage` is the provider's
 count; attribution and billing stay with the caller.
 
 The configured request timeout covers the entire stream, including callers that pass
@@ -222,7 +398,10 @@ that exposes deltas to users owns moderation and policy enforcement before adopt
    `NewManager`. A project-owned adapter can instead be added with `Manager.RegisterProvider`
    while the manager is assembled, before it serves requests.
 3. Extend startup validation and `doctor` checks. Do not read environment variables in the adapter.
-4. Apply the same timeout, redirect, byte-limit, error privacy, and request-validation contract.
+4. Build a new adapter in this package on `providerClient`, which applies the timeout, redirect,
+   byte-limit, tracing, and error-privacy rules. An adapter elsewhere must provide them itself.
+   Map a refusal to `ErrRefused` and an output limit to `FinishReasonMaxOutputTokens`, report
+   `Usage` on tool turns, and honor `OutputSchema` or reject it.
 5. Add `httptest` coverage for success, provider status, oversized responses, redirects, timeout,
    malformed/truncated streams, and response-body privacy.
 6. Update this document and the AI boundary governance script.
@@ -241,9 +420,14 @@ go test ./internal/capabilities/ai ./internal/infra/config ./internal/infra/cons
 go test -race ./internal/capabilities/ai
 ```
 
-The adapter follows the official [Responses API reference](https://developers.openai.com/api/reference/resources/responses/methods/create)
+The OpenAI adapter follows the official [Responses API reference](https://developers.openai.com/api/reference/resources/responses/methods/create)
 and [streaming event guidance](https://developers.openai.com/api/docs/guides/streaming-responses).
 Terminal events (`response.completed`, `response.incomplete`, `response.failed`, `error`) and the
 `response.usage` fields are read as the
 [streaming events reference](https://developers.openai.com/api/reference/resources/responses/streaming-events)
 defines them.
+
+The Anthropic adapter follows the [Messages API reference](https://platform.claude.com/docs/en/api/messages),
+[streaming](https://platform.claude.com/docs/en/build-with-claude/streaming),
+[stop reasons](https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons), and
+[structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs).

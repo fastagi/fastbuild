@@ -220,9 +220,12 @@ policy independently of application validation. See [`WEBHOOKS.md`](WEBHOOKS.md)
 
 `AI_ENABLED` defaults to `false`. Enabling it requires an explicit `AI_DEFAULT_MODEL` and the secret
 for the selected registered provider; FastBuild intentionally does not choose a model whose behavior and
-availability can change independently of the scaffold. The built-in provider requires
-`OPENAI_API_KEY`. `OPENAI_BASE_URL` must be an absolute HTTP(S) URL without credentials, query, or
-fragment, and production requires HTTPS.
+availability can change independently of the scaffold. `AI_DEFAULT_PROVIDER` is
+`openai` or `anthropic` and requires `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. Setting both keys makes
+both providers available. For each provider with a key, `OPENAI_BASE_URL` or `ANTHROPIC_BASE_URL` must
+be an absolute HTTP(S) URL without credentials, query, or fragment, and production requires HTTPS.
+`ANTHROPIC_BASE_URL` must not end in `/v1`, which the adapter adds. Startup errors name the key and
+never its value.
 
 `AI_REQUEST_TIMEOUT` defaults to `120s` and bounds both a one-shot request and the complete lifetime
 of a streaming session. `AI_MAX_INPUT_BYTES`, `AI_MAX_RESPONSE_BYTES`, and

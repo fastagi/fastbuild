@@ -164,9 +164,20 @@ The provider also implements embeddings and tool conversations:
 ```go
 provider.ReplyEmbedding([]float32{1, 0}, []float32{0, 1}) // one vector per input
 provider.AlwaysEmbed(8)                                    // stable vectors derived from the input text
-provider.ReplyTools(ai.ToolResponse{Calls: []ai.ToolCall{{ID: "call_1", Name: "lookup_order", Arguments: args}}})
+provider.ReplyToolCalls(aitest.ToolCall("call_1", "lookup_order", `{"id":"o1"}`))
 provider.ReplyTools(ai.ToolResponse{Text: "Your order shipped."})
 ```
+
+This also drives `RunTools` and `ResumeTools`: queue one reply per model turn, then read the results
+the model received from `provider.ToolRequests()`. A turn with calls gets a conversation state, and
+the next turn must answer exactly those calls or fails with `ai.ErrToolResultsMismatch`. Give every
+call in a conversation its own ID. `HangTools` queues a turn that answers only when the request ends,
+for deadline and cancellation tests.
+
+Text and tool replies report one token per byte unless the test sets `Usage`; `aitest.WithoutUsage()`
+makes the provider report none. For `GenerateStructured`, queue the JSON with `ReplyText`, a refusal
+with `FailText(ai.ErrRefused)`, and a truncated answer with
+`ReplyTextResponse(ai.TextResponse{Text: "{", FinishReason: ai.FinishReasonMaxOutputTokens})`.
 
 `FailText`, `FailEmbedding`, and `FailTools` queue errors. `aitest.WithName("backup")` names a
 second provider, and `aitest.NewManager(t, primary, backup)` registers both. Outside tests,

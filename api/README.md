@@ -360,13 +360,13 @@ make test-kest
 ## AI Capability
 
 See [`internal/capabilities/README.md`](internal/capabilities/README.md) for the capability catalog.
-`internal/capabilities/ai` is a provider-neutral technical capability with an OpenAI Responses API
-adapter. It is disabled by default and does not own prompts, conversations, runs, billing, or other
+`internal/capabilities/ai` is a provider-neutral technical capability with OpenAI Responses
+and Anthropic Messages adapters, structured output, and a bounded tool loop. It is disabled by default and does not own prompts, conversations, runs, billing, or other
 product semantics.
 
 ```bash
 AI_ENABLED=true
-AI_DEFAULT_PROVIDER=openai
+AI_DEFAULT_PROVIDER=openai # or anthropic, with ANTHROPIC_API_KEY
 AI_DEFAULT_MODEL=provider-model
 OPENAI_API_KEY=replace-me
 ```

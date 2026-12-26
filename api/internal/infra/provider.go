@@ -79,6 +79,10 @@ func NewAIManager(cfg *config.Config) *ai.Manager {
 			APIKey:  cfg.AI.OpenAI.APIKey,
 			BaseURL: cfg.AI.OpenAI.BaseURL,
 		},
+		Anthropic: ai.ProviderConfig{
+			APIKey:  cfg.AI.Anthropic.APIKey,
+			BaseURL: cfg.AI.Anthropic.BaseURL,
+		},
 	})
 }
 

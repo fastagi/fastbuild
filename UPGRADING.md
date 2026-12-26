@@ -43,6 +43,19 @@ custom `StreamingProvider` must emit a terminal chunk.
 `MIDDLEWARE_STREAM_MAX_DURATION` is optional. Raise reverse-proxy read timeouts on streaming
 paths to at least that value.
 
+### Low — AI refusals, failed responses, and new fields
+
+- `GenerateText` returns `ai.ErrRefused` when an OpenAI model declines, where it returned
+  `ai.ErrEmptyResponseText`. A response OpenAI marks as failed is now an `*ai.ProviderError`. A
+  stream that ends in a refusal has the finish reason `refusal` instead of `completed`.
+- `TextRequest`, `TextResponse`, `ToolRequest`, `ToolResponse`, and `ToolResult` have new fields. Keyed
+  literals are unaffected.
+- `AI_DEFAULT_PROVIDER=anthropic` now names a built-in provider. A fork that registers its own
+  adapter under that name keeps using it, because `RegisterProvider` replaces the built-in one.
+- With `ANTHROPIC_API_KEY` set and AI enabled, `ANTHROPIC_BASE_URL` is validated at startup.
+- A custom `ToolProvider` must report `Usage` to be used with `RunTools`.
+- `aitest` fills `Usage`, `FinishReason`, and the state of a tool turn when a test leaves them empty.
+
 ### Low — The `feature` starter is opt-in
 
 Enable it with `OPTIONAL_STARTERS=organization,feature` for the API, migration, and seeder

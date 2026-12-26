@@ -675,7 +675,7 @@ func TestLoad_LogOutputEnvironment(t *testing.T) {
 }
 
 func TestLoadAIConfigDoesNotRequireServerRuntimeSecrets(t *testing.T) {
-	withoutEnv(t, "AI_ENABLED", "AI_DEFAULT_PROVIDER", "AI_DEFAULT_MODEL", "AI_REQUEST_TIMEOUT", "AI_MAX_INPUT_BYTES", "AI_MAX_RESPONSE_BYTES", "AI_MAX_STREAM_EVENT_BYTES", "OPENAI_API_KEY", "OPENAI_BASE_URL", "DB_PASSWORD")
+	withoutEnv(t, "AI_ENABLED", "AI_DEFAULT_PROVIDER", "AI_DEFAULT_MODEL", "AI_REQUEST_TIMEOUT", "AI_MAX_INPUT_BYTES", "AI_MAX_RESPONSE_BYTES", "AI_MAX_STREAM_EVENT_BYTES", "OPENAI_API_KEY", "OPENAI_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "DB_PASSWORD")
 	t.Setenv("AI_ENABLED", "true")
 	t.Setenv("AI_DEFAULT_PROVIDER", "openai")
 	t.Setenv("AI_DEFAULT_MODEL", "provider-model")
@@ -705,7 +705,7 @@ func TestLoadAIConfigDoesNotRequireServerRuntimeSecrets(t *testing.T) {
 }
 
 func TestLoadAIConfigDefaultsToDisabledWithoutModel(t *testing.T) {
-	withoutEnv(t, "AI_ENABLED", "AI_DEFAULT_PROVIDER", "AI_DEFAULT_MODEL", "AI_REQUEST_TIMEOUT", "AI_MAX_INPUT_BYTES", "AI_MAX_RESPONSE_BYTES", "AI_MAX_STREAM_EVENT_BYTES", "OPENAI_API_KEY", "OPENAI_BASE_URL")
+	withoutEnv(t, "AI_ENABLED", "AI_DEFAULT_PROVIDER", "AI_DEFAULT_MODEL", "AI_REQUEST_TIMEOUT", "AI_MAX_INPUT_BYTES", "AI_MAX_RESPONSE_BYTES", "AI_MAX_STREAM_EVENT_BYTES", "OPENAI_API_KEY", "OPENAI_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL")
 	if err := pkgenv.LoadFresh(); err != nil {
 		t.Fatalf("env.LoadFresh() error = %v", err)
 	}
@@ -720,7 +720,7 @@ func TestLoadAIConfigDefaultsToDisabledWithoutModel(t *testing.T) {
 }
 
 func TestLoadAIConfigRejectsIncompleteEnabledProvider(t *testing.T) {
-	withoutEnv(t, "APP_ENV", "AI_ENABLED", "AI_DEFAULT_PROVIDER", "AI_DEFAULT_MODEL", "AI_REQUEST_TIMEOUT", "AI_MAX_INPUT_BYTES", "AI_MAX_RESPONSE_BYTES", "AI_MAX_STREAM_EVENT_BYTES", "OPENAI_API_KEY", "OPENAI_BASE_URL")
+	withoutEnv(t, "APP_ENV", "AI_ENABLED", "AI_DEFAULT_PROVIDER", "AI_DEFAULT_MODEL", "AI_REQUEST_TIMEOUT", "AI_MAX_INPUT_BYTES", "AI_MAX_RESPONSE_BYTES", "AI_MAX_STREAM_EVENT_BYTES", "OPENAI_API_KEY", "OPENAI_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL")
 	t.Setenv("APP_ENV", "development")
 	t.Setenv("AI_ENABLED", "true")
 	t.Setenv("AI_DEFAULT_PROVIDER", "openai")
@@ -737,7 +737,7 @@ func TestLoadAIConfigRejectsIncompleteEnabledProvider(t *testing.T) {
 }
 
 func TestLoadAIConfigRejectsInsecureProductionEndpoint(t *testing.T) {
-	withoutEnv(t, "APP_ENV", "AI_ENABLED", "AI_DEFAULT_PROVIDER", "AI_DEFAULT_MODEL", "AI_REQUEST_TIMEOUT", "AI_MAX_INPUT_BYTES", "AI_MAX_RESPONSE_BYTES", "AI_MAX_STREAM_EVENT_BYTES", "OPENAI_API_KEY", "OPENAI_BASE_URL")
+	withoutEnv(t, "APP_ENV", "AI_ENABLED", "AI_DEFAULT_PROVIDER", "AI_DEFAULT_MODEL", "AI_REQUEST_TIMEOUT", "AI_MAX_INPUT_BYTES", "AI_MAX_RESPONSE_BYTES", "AI_MAX_STREAM_EVENT_BYTES", "OPENAI_API_KEY", "OPENAI_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL")
 	t.Setenv("APP_ENV", "production")
 	t.Setenv("AI_ENABLED", "true")
 	t.Setenv("AI_DEFAULT_PROVIDER", "openai")
