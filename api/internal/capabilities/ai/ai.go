@@ -1,15 +1,12 @@
 // Package ai provides a provider-neutral AI capability surface.
 //
-// The package exposes two contracts:
+// [Provider] is the minimum contract every provider must satisfy (one-shot text generation).
+// [StreamingProvider], [EmbeddingProvider], and [ToolProvider] are optional extensions; callers
+// ask the [Manager] and get an "unsupported" error when the selected provider lacks one.
+// [GenerateStructured] and [Manager.RunTools] are built on those contracts and work with every
+// provider.
 //
-//   - [Provider] — the minimum contract every provider must satisfy
-//     (one-shot text generation).
-//   - [StreamingProvider] — an OPTIONAL extension. Providers that can
-//     deliver tokens incrementally implement it; callers ask the
-//     [Manager] for a stream and get [ErrStreamingUnsupported] when the
-//     selected provider only supports one-shot.
-//
-// Today the only built-in provider is OpenAI. Adding another provider requires
+// The built-in providers are OpenAI and Anthropic. Adding another provider requires
 // an adapter, typed configuration and validation, and registration in
 // [NewManager]; see api/docs/AI.md for the complete boundary.
 package ai
@@ -28,6 +25,8 @@ import (
 const (
 	// ProviderOpenAI is the built-in OpenAI Responses-API provider.
 	ProviderOpenAI = "openai"
+	// ProviderAnthropic is the built-in Anthropic Messages-API provider.
+	ProviderAnthropic = "anthropic"
 
 	// DefaultRequestTimeout bounds both one-shot calls and complete streaming sessions.
 	DefaultRequestTimeout = 120 * time.Second
@@ -37,6 +36,9 @@ const (
 	DefaultMaxResponseBytes int64 = 4 * 1024 * 1024
 	// DefaultMaxStreamEventBytes bounds one SSE line from a streaming provider.
 	DefaultMaxStreamEventBytes = 1024 * 1024
+
+	// MaxOutputTokensLimit is the largest MaxOutputTokens a request may ask for.
+	MaxOutputTokensLimit = 1_000_000
 
 	minRequestLimitBytes     = 1024
 	maxRequestTimeout        = 15 * time.Minute
@@ -65,6 +67,14 @@ var (
 	ErrInvalidProviderResponse  = errors.New("ai: provider returned an invalid response")
 	ErrEmptyResponseText        = errors.New("ai: provider returned empty text")
 	ErrStreamingUnsupported     = errors.New("ai: provider does not support streaming")
+	// ErrInvalidMaxOutputTokens reports a negative or implausibly large MaxOutputTokens.
+	ErrInvalidMaxOutputTokens = errors.New("ai: maximum output tokens is invalid")
+	// ErrRefused reports that the model or the provider's safety system declined to answer.
+	// Repeating the same request is unlikely to help.
+	ErrRefused = errors.New("ai: provider refused the request")
+	// ErrOutputTruncated reports an answer that ended before it was complete, usually because it
+	// reached the output token limit.
+	ErrOutputTruncated = errors.New("ai: provider output was truncated")
 )
 
 // ProviderError reports a provider failure without retaining or exposing its response body.
@@ -114,6 +124,7 @@ type Config struct {
 	RequestTimeout  time.Duration
 	Limits          RequestLimits
 	OpenAI          ProviderConfig
+	Anthropic       ProviderConfig
 }
 
 // TextRequest is a provider-neutral text generation request.
@@ -123,6 +134,13 @@ type TextRequest struct {
 	Input           string
 	Instructions    string
 	ReasoningEffort string
+	// MaxOutputTokens caps the answer, including reasoning the provider bills as output. Zero
+	// keeps the provider's own default; Anthropic has none, so its adapter sends
+	// [DefaultAnthropicMaxOutputTokens].
+	MaxOutputTokens int
+	// OutputSchema asks for an answer that is one JSON value matching the schema. Prefer
+	// [GenerateStructured], which also checks the answer.
+	OutputSchema *OutputSchema
 }
 
 // TextResponse is a provider-neutral text generation response.
@@ -131,6 +149,11 @@ type TextResponse struct {
 	Provider           string
 	Model              string
 	Text               string
+	// FinishReason is FinishReasonCompleted, or why the provider ended the answer early; Text is
+	// then incomplete. A provider that does not report one leaves it empty.
+	FinishReason string
+	// Usage is nil when the provider did not report token counts.
+	Usage *TokenUsage
 }
 
 // StreamEventKind says what one [StreamChunk] carries. The zero value is a text delta, so a
@@ -153,6 +176,11 @@ const (
 	FinishReasonCompleted = "completed"
 	// FinishReasonIncomplete means the provider cut the response short without saying why.
 	FinishReasonIncomplete = "incomplete"
+	// FinishReasonMaxOutputTokens means the answer reached the output token limit.
+	FinishReasonMaxOutputTokens = "max_output_tokens"
+	// FinishReasonRefusal means the model or the provider's safety system declined. Discard any
+	// text received before it.
+	FinishReasonRefusal = "refusal"
 )
 
 // TokenUsage is the provider's own token count for one response. Attribution, budgets, and
@@ -232,6 +260,9 @@ func NewManager(cfg Config) *Manager {
 
 	if strings.TrimSpace(cfg.OpenAI.APIKey) != "" {
 		manager.providers[ProviderOpenAI] = NewOpenAIProvider(cfg.OpenAI, timeout, limits)
+	}
+	if strings.TrimSpace(cfg.Anthropic.APIKey) != "" {
+		manager.providers[ProviderAnthropic] = NewAnthropicProvider(cfg.Anthropic, timeout, limits)
 	}
 
 	return manager
@@ -374,7 +405,57 @@ func inputExceedsLimit(req *TextRequest, maxInputBytes int) bool {
 	if maxInputBytes <= 0 {
 		maxInputBytes = DefaultMaxInputBytes
 	}
-	return len(req.Input) > maxInputBytes || len(req.Instructions) > maxInputBytes-len(req.Input)
+	if len(req.Input) > maxInputBytes || len(req.Instructions) > maxInputBytes-len(req.Input) {
+		return true
+	}
+	if req.OutputSchema == nil {
+		return false
+	}
+	remaining := maxInputBytes - len(req.Input) - len(req.Instructions)
+	return len(req.OutputSchema.Schema) > remaining || len(req.OutputSchema.Description) > remaining-len(req.OutputSchema.Schema)
+}
+
+// prepareTextRequest is the validation a provider adapter repeats, so a direct adapter call
+// cannot bypass the manager's limits. It returns a trimmed copy.
+func prepareTextRequest(req *TextRequest, maxInputBytes int) (*TextRequest, error) {
+	if req == nil {
+		return nil, ErrInputRequired
+	}
+	normalized := *req
+	if inputExceedsLimit(&normalized, maxInputBytes) {
+		return nil, ErrInputTooLarge
+	}
+	normalizeTextRequest(&normalized)
+	if err := validateTextRequest(&normalized, maxInputBytes); err != nil {
+		return nil, err
+	}
+	return &normalized, nil
+}
+
+// finishTextResponse turns an adapter's text parts into the response, or into the error that
+// explains why there is no usable text. A refusal is always an error, because text produced
+// before it is not an answer. With an output schema the answer is the last part.
+func finishTextResponse(resp *TextResponse, parts []string, structured bool) (*TextResponse, error) {
+	if resp.FinishReason == FinishReasonRefusal {
+		return nil, ErrRefused
+	}
+	kept := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part = strings.TrimSpace(part); part != "" {
+			kept = append(kept, part)
+		}
+	}
+	if structured && len(kept) > 1 {
+		kept = kept[len(kept)-1:]
+	}
+	resp.Text = strings.Join(kept, "\n")
+	if resp.Text == "" {
+		if resp.FinishReason != FinishReasonCompleted {
+			return nil, fmt.Errorf("%w: %w", ErrEmptyResponseText, ErrOutputTruncated)
+		}
+		return nil, ErrEmptyResponseText
+	}
+	return resp, nil
 }
 
 func validateTextRequest(req *TextRequest, maxInputBytes int) error {
@@ -402,7 +483,10 @@ func validateTextRequest(req *TextRequest, maxInputBytes int) error {
 	if req.ReasoningEffort != "" && !validOpaqueName(req.ReasoningEffort, maxReasoningValueBytes) {
 		return ErrInvalidReasoningEffort
 	}
-	return nil
+	if req.MaxOutputTokens < 0 || req.MaxOutputTokens > MaxOutputTokensLimit {
+		return ErrInvalidMaxOutputTokens
+	}
+	return req.OutputSchema.validate()
 }
 
 func validOpaqueName(value string, maxBytes int) bool {

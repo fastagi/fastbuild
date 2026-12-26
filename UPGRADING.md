@@ -103,6 +103,20 @@ configuration change is required: existing rows keep decrypting with the same
 - A fork that called `crypto.NewAESEncryptorFromString` for its own stored data is unaffected.
   Move it to `crypto.NewKeyRing` to get rotation; the key ring reads what the encryptor wrote.
 
+### Low — AI refusals, failed responses, and new fields
+
+- `GenerateText` returns `ai.ErrRefused` when an OpenAI model declines, where it returned
+  `ai.ErrEmptyResponseText`. A response OpenAI marks as failed is now an `*ai.ProviderError`. A
+  stream that ends in a refusal has the finish reason `refusal` instead of `completed`. The
+  `ai:chat` command exits with an error on such a stream.
+- `TextRequest`, `TextResponse`, `ToolRequest`, `ToolResponse`, and `ToolResult` have new fields. Keyed
+  literals are unaffected.
+- `AI_DEFAULT_PROVIDER=anthropic` now names a built-in provider. A fork that registers its own
+  adapter under that name keeps using it, because `RegisterProvider` replaces the built-in one.
+- With `ANTHROPIC_API_KEY` set and AI enabled, `ANTHROPIC_BASE_URL` is validated at startup.
+- A custom `ToolProvider` must report `Usage` to be used with `RunTools`.
+- `aitest` fills `Usage`, `FinishReason`, and the state of a tool turn when a test leaves them empty.
+
 ### Low — The `feature` starter is opt-in
 
 Enable it with `OPTIONAL_STARTERS=organization,feature` for the API, migration, and seeder

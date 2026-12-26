@@ -8,9 +8,11 @@ package aitest
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"slices"
 	"sync"
 	"testing"
 
@@ -31,8 +33,9 @@ var ErrUnscripted = errors.New("aitest: no scripted response")
 // Provider is a scripted AI provider. Each operation consumes its scripted replies in the order
 // they were queued; an Always reply answers once the queue is empty. It is safe for concurrent use.
 type Provider struct {
-	tb   testing.TB
-	name string
+	tb      testing.TB
+	name    string
+	noUsage bool
 
 	mu         sync.Mutex
 	responses  int
@@ -93,6 +96,7 @@ type embeddingReply struct {
 type toolReply struct {
 	response ai.ToolResponse
 	err      error
+	hang     bool
 }
 
 // Option configures a Provider.
@@ -101,6 +105,12 @@ type Option func(*Provider)
 // WithName registers the provider under another name, for tests with several providers.
 func WithName(name string) Option {
 	return func(p *Provider) { p.name = name }
+}
+
+// WithoutUsage makes the provider report no token counts for text and tool replies that do not
+// script them, like a provider that omits usage.
+func WithoutUsage() Option {
+	return func(p *Provider) { p.noUsage = true }
 }
 
 // NewProvider returns a provider with nothing scripted. A call with nothing scripted fails tb.
@@ -141,7 +151,9 @@ func (p *Provider) ReplyText(texts ...string) *Provider {
 }
 
 // ReplyTextResponse queues one text response. Empty Provider, Model, and ProviderResponseID are
-// filled from the request and a deterministic counter.
+// filled from the request and a deterministic counter, an empty FinishReason becomes "completed",
+// and a nil Usage becomes one token per byte. Script a truncated answer with FinishReason
+// ai.FinishReasonMaxOutputTokens, and a refusal with FailText(ai.ErrRefused).
 func (p *Provider) ReplyTextResponse(response ai.TextResponse) *Provider {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -231,11 +243,33 @@ func (p *Provider) FailEmbedding(err error) *Provider {
 }
 
 // ReplyTools queues the answer to one turn of a tool conversation. Empty Provider, Model, and
-// ProviderResponseID are filled from the request and a deterministic counter.
+// ProviderResponseID are filled from the request and a deterministic counter, a nil Usage becomes
+// one token per byte, and a reply with calls but no State gets a state of its own. The next turn
+// must then answer exactly those calls, as with a real provider.
 func (p *Provider) ReplyTools(response ai.ToolResponse) *Provider {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.tools.queued = append(p.tools.queued, toolReply{response: response})
+	return p
+}
+
+// ReplyToolCalls queues a turn in which the model asks for the given calls. Build them with
+// ToolCall. Give every call in a conversation its own ID, as real providers do.
+func (p *Provider) ReplyToolCalls(calls ...ai.ToolCall) *Provider {
+	return p.ReplyTools(ai.ToolResponse{Calls: calls})
+}
+
+// ToolCall builds a call for ReplyToolCalls. arguments is the JSON the model wrote.
+func ToolCall(id, name, arguments string) ai.ToolCall {
+	return ai.ToolCall{ID: id, Name: name, Arguments: json.RawMessage(arguments)}
+}
+
+// HangTools queues a turn that answers only when the request context ends, with the error a real
+// provider returns then. It scripts a stuck provider for deadline and cancellation tests.
+func (p *Provider) HangTools() *Provider {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.tools.queued = append(p.tools.queued, toolReply{hang: true})
 	return p
 }
 
@@ -265,6 +299,10 @@ func (p *Provider) GenerateText(ctx context.Context, req *ai.TextRequest) (*ai.T
 	}
 	response := reply.response
 	fillIdentity(&response.Provider, &response.Model, &response.ProviderResponseID, p.name, req.Model, id)
+	if response.FinishReason == "" {
+		response.FinishReason = ai.FinishReasonCompleted
+	}
+	response.Usage = p.usage(response.Usage, len(req.Input)+len(req.Instructions), len(response.Text))
 	return &response, nil
 }
 
@@ -368,12 +406,38 @@ func (p *Provider) GenerateWithTools(ctx context.Context, req *ai.ToolRequest) (
 	if !ok {
 		return nil, p.unscripted("GenerateWithTools")
 	}
+	if reply.hang {
+		<-ctx.Done()
+		return nil, requestError(ctx, false)
+	}
 	if reply.err != nil {
 		return nil, reply.err
+	}
+	if err := matchResults(req); err != nil {
+		return nil, err
 	}
 	response := reply.response
 	response.Calls = append([]ai.ToolCall(nil), response.Calls...)
 	response.State = bytes.Clone(response.State)
+	if len(response.State) == 0 && len(response.Calls) > 0 {
+		state := toolState{Turn: id}
+		for _, call := range response.Calls {
+			state.Pending = append(state.Pending, call.ID)
+		}
+		encoded, err := json.Marshal(state)
+		if err != nil {
+			return nil, fmt.Errorf("aitest: encode state: %w", err)
+		}
+		response.State = encoded
+	}
+	sent, received := len(req.Input)+len(req.Instructions)+len(req.State), len(response.Text)
+	for _, result := range req.Results {
+		sent += len(result.Output)
+	}
+	for _, call := range response.Calls {
+		received += len(call.Name) + len(call.Arguments)
+	}
+	response.Usage = p.usage(response.Usage, sent, received)
 	fillIdentity(&response.Provider, &response.Model, &response.ProviderResponseID, p.name, req.Model, id)
 	return &response, nil
 }
@@ -430,6 +494,48 @@ func (p *Provider) AssertScriptConsumed() {
 	if left > 0 {
 		p.tb.Errorf("aitest: %d scripted reply(ies) of provider %q were never requested", left, p.name)
 	}
+}
+
+// toolState is the conversation state of a scripted tool turn that did not bring its own.
+type toolState struct {
+	Turn    string   `json:"fake_turn"`
+	Pending []string `json:"pending"`
+}
+
+// matchResults applies the rule real adapters enforce: results answer exactly the pending calls.
+// A state the test scripted itself is not interpreted.
+func matchResults(req *ai.ToolRequest) error {
+	state, ok := scriptedState(req.State)
+	if !ok {
+		return nil
+	}
+	answered := make([]string, 0, len(req.Results))
+	for _, result := range req.Results {
+		answered = append(answered, result.CallID)
+	}
+	slices.Sort(answered)
+	slices.Sort(state.Pending)
+	if !slices.Equal(answered, state.Pending) {
+		return ai.ErrToolResultsMismatch
+	}
+	return nil
+}
+
+func scriptedState(raw []byte) (toolState, bool) {
+	var state toolState
+	err := json.Unmarshal(raw, &state)
+	return state, err == nil && state.Turn != ""
+}
+
+func (p *Provider) usage(scripted *ai.TokenUsage, sent, received int) *ai.TokenUsage {
+	if scripted != nil {
+		reported := *scripted
+		return &reported
+	}
+	if p.noUsage {
+		return nil
+	}
+	return &ai.TokenUsage{InputTokens: int64(sent), OutputTokens: int64(received), TotalTokens: int64(sent + received)}
 }
 
 func (p *Provider) unscripted(operation string) error {

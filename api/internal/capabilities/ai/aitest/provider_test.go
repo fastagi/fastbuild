@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -47,7 +48,10 @@ func TestProviderRepliesInOrderAndRecordsNormalizedRequests(t *testing.T) {
 	var providerErr *ai.ProviderError
 	require.ErrorAs(t, err, &providerErr)
 	assert.Equal(t, 429, providerErr.StatusCode)
-	assert.Equal(t, &ai.TextResponse{ProviderResponseID: "resp_fake_1", Provider: "fake", Model: aitest.Model, Text: "first"}, first)
+	assert.Equal(t, &ai.TextResponse{
+		ProviderResponseID: "resp_fake_1", Provider: "fake", Model: aitest.Model, Text: "first", FinishReason: ai.FinishReasonCompleted,
+		Usage: &ai.TokenUsage{InputTokens: 13, OutputTokens: 5, TotalTokens: 18},
+	}, first)
 	assert.Equal(t, "other-model", second.Model)
 	assert.Equal(t, "resp_fake_2", second.ProviderResponseID)
 
@@ -250,6 +254,30 @@ func TestProviderScriptsAToolConversation(t *testing.T) {
 	require.Len(t, turns, 3)
 	assert.Equal(t, []byte("turn-1"), turns[1].State)
 	assert.Equal(t, "call_1", turns[1].Results[0].CallID)
+}
+
+func TestProviderKeepsAToolConversationHonest(t *testing.T) {
+	provider := aitest.NewProvider(t, aitest.WithoutUsage()).
+		ReplyToolCalls(aitest.ToolCall("call_1", "lookup_order", `{}`)).
+		ReplyTools(ai.ToolResponse{Text: "never sent"}).
+		HangTools()
+	manager := aitest.NewManager(t, provider)
+	tools := []ai.Tool{{Name: "lookup_order", Parameters: []byte(`{"type":"object"}`)}}
+
+	first, err := manager.GenerateWithTools(context.Background(), &ai.ToolRequest{Input: "where is o1?", Tools: tools})
+	require.NoError(t, err)
+	assert.NotEmpty(t, first.State)
+	assert.Nil(t, first.Usage)
+	_, err = manager.GenerateWithTools(context.Background(), &ai.ToolRequest{
+		Tools: tools, State: first.State, Results: []ai.ToolResult{{CallID: "call_2"}},
+	})
+	assert.ErrorIs(t, err, ai.ErrToolResultsMismatch)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	_, err = manager.GenerateWithTools(ctx, &ai.ToolRequest{Input: "x", Tools: tools})
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	provider.AssertScriptConsumed()
 }
 
 func TestUnscriptedCallsAndLeftoverScriptFailTheTest(t *testing.T) {

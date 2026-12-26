@@ -1,12 +1,10 @@
 package ai
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -56,6 +54,9 @@ type ToolCall struct {
 type ToolResult struct {
 	CallID string
 	Output string
+	// IsError marks a call that failed or was not run. Output then says why, in words that are
+	// safe for the model to read. A provider without such a flag receives only Output.
+	IsError bool
 }
 
 // ToolRequest is one turn of a tool conversation.
@@ -70,6 +71,7 @@ type ToolRequest struct {
 	Input           string
 	Instructions    string
 	ReasoningEffort string
+	MaxOutputTokens int // zero keeps the provider's default, as in TextRequest
 	Tools           []Tool
 	State           []byte
 	Results         []ToolResult
@@ -86,6 +88,8 @@ type ToolResponse struct {
 	Text               string
 	Calls              []ToolCall
 	State              []byte
+	// Usage is nil when the provider did not report token counts.
+	Usage *TokenUsage
 }
 
 // ToolProvider is an optional extension implemented by providers that can offer tools to the
@@ -95,9 +99,9 @@ type ToolProvider interface {
 	GenerateWithTools(ctx context.Context, req *ToolRequest) (*ToolResponse, error)
 }
 
-// GenerateWithTools runs one turn of a tool conversation on the selected provider. The capability
-// never runs a tool and never loops: the caller owns execution, authorization, the turn limit, and
-// persistence. It returns [ErrToolsUnsupported] if the provider does not implement [ToolProvider].
+// GenerateWithTools runs one turn of a tool conversation on the selected provider. It never runs a
+// tool and never loops: the caller owns execution, authorization, the turn limit, and
+// persistence. [Manager.RunTools] is the bounded loop built on it. It returns [ErrToolsUnsupported] if the provider does not implement [ToolProvider].
 func (m *Manager) GenerateWithTools(ctx context.Context, req *ToolRequest) (*ToolResponse, error) {
 	if ctx == nil {
 		return nil, ErrContextRequired
@@ -155,6 +159,7 @@ func normalizeToolRequest(req *ToolRequest, maxInputBytes int) (*ToolRequest, er
 		Input:           strings.TrimSpace(req.Input),
 		Instructions:    strings.TrimSpace(req.Instructions),
 		ReasoningEffort: strings.TrimSpace(req.ReasoningEffort),
+		MaxOutputTokens: req.MaxOutputTokens,
 		State:           req.State,
 	}
 
@@ -233,6 +238,9 @@ func normalizeToolRequest(req *ToolRequest, maxInputBytes int) (*ToolRequest, er
 	if out.ReasoningEffort != "" && !validOpaqueName(out.ReasoningEffort, maxReasoningValueBytes) {
 		return nil, ErrInvalidReasoningEffort
 	}
+	if out.MaxOutputTokens < 0 || out.MaxOutputTokens > MaxOutputTokensLimit {
+		return nil, ErrInvalidMaxOutputTokens
+	}
 	return out, nil
 }
 
@@ -244,11 +252,12 @@ func isJSONObject(raw json.RawMessage) bool {
 // --- OpenAI Responses adapter ---
 
 type openAIToolRequest struct {
-	Model        string            `json:"model"`
-	Input        []json.RawMessage `json:"input"`
-	Instructions string            `json:"instructions,omitempty"`
-	Reasoning    *openAIReasoning  `json:"reasoning,omitempty"`
-	Tools        []openAIFunction  `json:"tools"`
+	Model           string            `json:"model"`
+	Input           []json.RawMessage `json:"input"`
+	Instructions    string            `json:"instructions,omitempty"`
+	MaxOutputTokens int               `json:"max_output_tokens,omitempty"`
+	Reasoning       *openAIReasoning  `json:"reasoning,omitempty"`
+	Tools           []openAIFunction  `json:"tools"`
 }
 
 type openAIFunction struct {
@@ -259,10 +268,12 @@ type openAIFunction struct {
 }
 
 type openAIToolResponse struct {
-	ID     string            `json:"id"`
-	Model  string            `json:"model"`
-	Status string            `json:"status"`
-	Output []json.RawMessage `json:"output"`
+	ID                string                   `json:"id"`
+	Model             string                   `json:"model"`
+	Status            string                   `json:"status"`
+	IncompleteDetails *openAIIncompleteDetails `json:"incomplete_details"`
+	Usage             *openAIUsage             `json:"usage"`
+	Output            []json.RawMessage        `json:"output"`
 }
 
 // openAIOutputItem reads the fields of one output item this adapter interprets. The item itself
@@ -299,10 +310,11 @@ func (p *OpenAIProvider) GenerateWithTools(ctx context.Context, req *ToolRequest
 	}
 
 	body := openAIToolRequest{
-		Model:        normalized.Model,
-		Input:        items,
-		Instructions: normalized.Instructions,
-		Tools:        make([]openAIFunction, 0, len(normalized.Tools)),
+		Model:           normalized.Model,
+		Input:           items,
+		Instructions:    normalized.Instructions,
+		MaxOutputTokens: normalized.MaxOutputTokens,
+		Tools:           make([]openAIFunction, 0, len(normalized.Tools)),
 	}
 	if normalized.ReasoningEffort != "" {
 		body.Reasoning = &openAIReasoning{Effort: normalized.ReasoningEffort}
@@ -329,7 +341,14 @@ func (p *OpenAIProvider) GenerateWithTools(ctx context.Context, req *ToolRequest
 	}
 	if decoded.Status != "" && decoded.Status != "completed" {
 		// An incomplete turn can hold half-written calls; acting on them would be wrong.
+		if decoded.Status == "incomplete" && decoded.IncompleteDetails.finishReason() == FinishReasonMaxOutputTokens {
+			return nil, fmt.Errorf("%w: %w", ErrInvalidProviderResponse, ErrOutputTruncated)
+		}
 		return nil, fmt.Errorf("%w: response status %q", ErrInvalidProviderResponse, decoded.Status)
+	}
+	usage, ok := decoded.Usage.neutral()
+	if !ok {
+		return nil, fmt.Errorf("%w: negative token count", ErrInvalidProviderResponse)
 	}
 
 	text, calls, err := readOpenAIToolOutput(decoded.Output, declared)
@@ -350,36 +369,8 @@ func (p *OpenAIProvider) GenerateWithTools(ctx context.Context, req *ToolRequest
 		Text:               text,
 		Calls:              calls,
 		State:              state,
+		Usage:              usage,
 	}, nil
-}
-
-// postJSON sends one bounded JSON request and returns the bounded response body.
-func (p *OpenAIProvider) postJSON(ctx context.Context, endpoint string, payload []byte) ([]byte, error) {
-	reqCtx, cancel := context.WithTimeout(ctx, p.timeout)
-	defer cancel()
-
-	httpReq, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, bytes.NewReader(payload))
-	if err != nil {
-		return nil, fmt.Errorf("%w: build request: %v", ErrProviderRequestFailed, err)
-	}
-	httpReq.Header.Set("Authorization", "Bearer "+p.apiKey)
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Accept", "application/json")
-
-	httpResp, err := p.client.Do(httpReq)
-	if err != nil {
-		if reqCtx.Err() != nil {
-			return nil, providerRequestError(reqCtx.Err())
-		}
-		return nil, providerRequestError(err)
-	}
-	defer httpResp.Body.Close()
-
-	if httpResp.StatusCode < http.StatusOK || httpResp.StatusCode >= http.StatusMultipleChoices {
-		drainProviderErrorBody(httpResp.Body)
-		return nil, newProviderStatusError(httpResp.StatusCode)
-	}
-	return readProviderBody(httpResp.Body, p.limits.MaxResponseBytes)
 }
 
 // openAIConversationItems rebuilds the input item list for this turn: the items in State, then one
@@ -453,6 +444,9 @@ func readOpenAIToolOutput(output []json.RawMessage, declared map[string]struct{}
 		switch item.Type {
 		case "message":
 			for _, content := range item.Content {
+				if content.Type == "refusal" {
+					return "", nil, ErrRefused
+				}
 				if text := strings.TrimSpace(content.Text); content.Type == "output_text" && text != "" {
 					texts = append(texts, text)
 				}

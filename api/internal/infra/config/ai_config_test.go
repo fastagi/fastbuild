@@ -43,6 +43,15 @@ func TestValidateAIConfig(t *testing.T) {
 		{name: "endpoint credentials rejected", mutate: func(cfg *AIConfig) { cfg.OpenAI.BaseURL = "https://user:pass@provider.example/v1" }, wantError: "without credentials"},
 		{name: "endpoint query rejected", mutate: func(cfg *AIConfig) { cfg.OpenAI.BaseURL = "https://provider.example/v1?secret=value" }, wantError: "query"},
 		{name: "production HTTPS", production: true, mutate: func(cfg *AIConfig) { cfg.OpenAI.BaseURL = "http://provider.example/v1" }, wantError: "https in production"},
+		{name: "Anthropic default", production: true, mutate: useAnthropic("claude-key", "https://api.anthropic.com")},
+		{name: "Anthropic key required", mutate: useAnthropic("", "https://api.anthropic.com"), wantError: "ANTHROPIC_API_KEY"},
+		{name: "Anthropic endpoint credentials rejected", mutate: useAnthropic("claude-key", "https://user:pass@provider.example"), wantError: "ANTHROPIC_BASE_URL must be an absolute"},
+		{name: "Anthropic version segment rejected", mutate: useAnthropic("claude-key", "https://provider.example/v1/"), wantError: "must not end in /v1"},
+		{name: "Anthropic production HTTPS", production: true, mutate: useAnthropic("claude-key", "http://provider.example"), wantError: "ANTHROPIC_BASE_URL must use https in production"},
+		{name: "second provider endpoint checked", production: true, mutate: func(cfg *AIConfig) {
+			cfg.Anthropic = AIProviderConfig{APIKey: "claude-key", BaseURL: "http://provider.example"}
+		}, wantError: "ANTHROPIC_BASE_URL"},
+		{name: "provider without a key is not checked", production: true, mutate: func(cfg *AIConfig) { cfg.Anthropic.BaseURL = "http://provider.example" }},
 	}
 
 	for _, tt := range tests {
@@ -61,10 +70,23 @@ func TestValidateAIConfig(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tt.wantError) {
 				t.Fatalf("validateAIConfig() error = %v, want %q", err, tt.wantError)
 			}
+			for _, private := range []string{"test-key", "claude-key", "user:pass"} {
+				if strings.Contains(err.Error(), private) {
+					t.Fatalf("validateAIConfig() error exposes a credential: %v", err)
+				}
+			}
 		})
 	}
 
 	if err := validateAIConfig(AIConfig{}, true); err != nil {
 		t.Fatalf("disabled zero-value AI config error = %v", err)
+	}
+}
+
+func useAnthropic(apiKey, baseURL string) func(*AIConfig) {
+	return func(cfg *AIConfig) {
+		cfg.DefaultProvider = "anthropic"
+		cfg.OpenAI = AIProviderConfig{BaseURL: "https://api.openai.com/v1"}
+		cfg.Anthropic = AIProviderConfig{APIKey: apiKey, BaseURL: baseURL}
 	}
 }

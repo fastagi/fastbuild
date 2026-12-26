@@ -27,7 +27,7 @@ func NewAIChatCommand() *AIChatCommand {
 func (c *AIChatCommand) Name() string        { return "ai:chat" }
 func (c *AIChatCommand) Description() string { return "Send a prompt to the configured AI provider" }
 func (c *AIChatCommand) Usage() string {
-	return `ai:chat [--provider=openai] [--model=provider-model] [--system="You are terse"] [--effort=low] [--no-stream] "prompt"`
+	return `ai:chat [--provider=openai|anthropic] [--model=provider-model] [--system="You are terse"] [--effort=low] [--no-stream] "prompt"`
 }
 
 func (c *AIChatCommand) Run(args []string) error {
@@ -82,6 +82,10 @@ func (c *AIChatCommand) runStream(ctx context.Context, m *ai.Manager, req *ai.Te
 			fmt.Fprintln(os.Stdout) // newline after partial output
 			return chunk.Err
 		}
+		if chunk.Completion != nil && chunk.Completion.FinishReason == ai.FinishReasonRefusal {
+			fmt.Fprintln(os.Stdout)
+			return ai.ErrRefused
+		}
 		// Write directly to stdout so terminals flush per chunk.
 		fmt.Fprint(os.Stdout, chunk.Delta)
 	}
@@ -103,6 +107,10 @@ func aiRuntimeConfig(cfg config.AIConfig) ai.Config {
 		OpenAI: ai.ProviderConfig{
 			APIKey:  cfg.OpenAI.APIKey,
 			BaseURL: cfg.OpenAI.BaseURL,
+		},
+		Anthropic: ai.ProviderConfig{
+			APIKey:  cfg.Anthropic.APIKey,
+			BaseURL: cfg.Anthropic.BaseURL,
 		},
 	}
 }

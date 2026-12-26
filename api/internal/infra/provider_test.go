@@ -29,4 +29,13 @@ func TestNewAIManagerFollowsTheTypedConfig(t *testing.T) {
 	if _, err := enabled.GenerateText(context.Background(), &ai.TextRequest{}); !errors.Is(err, ai.ErrInputRequired) {
 		t.Fatalf("enabled manager error = %v, want ai.ErrInputRequired", err)
 	}
+
+	both := infra.NewAIManager(&config.Config{AI: config.AIConfig{
+		Enabled:   true,
+		OpenAI:    config.AIProviderConfig{APIKey: "test-key"},
+		Anthropic: config.AIProviderConfig{APIKey: "test-key"},
+	}})
+	if names := both.ProviderNames(); len(names) != 2 || names[0] != ai.ProviderAnthropic || names[1] != ai.ProviderOpenAI {
+		t.Fatalf("providers = %v, want both configured providers", names)
+	}
 }

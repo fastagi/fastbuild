@@ -40,6 +40,20 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   footer contact, and links come from configuration. With `QUEUE_DRIVER=postgres`, password-reset,
   welcome, and invitation mail is queued, sealed with `MAIL_QUEUE_ENCRYPTION_KEY`, and retried by a
   worker. See `api/docs/MAIL.md`.
+- **Anthropic provider.** `AI_DEFAULT_PROVIDER=anthropic` with `ANTHROPIC_API_KEY` uses the Anthropic
+  Messages API for text, streaming with the completion event, and tool turns, over the same bounded,
+  traced transport as OpenAI. With both keys set, a request can select either. Anthropic offers no
+  embeddings, so `Embed` returns `ErrEmbeddingUnsupported`. See `api/docs/AI.md`.
+- **Structured AI output.** `TextRequest.OutputSchema` carries a JSON Schema to each provider's
+  native mechanism. `ai.GenerateStructured[T]` checks the answer against the schema, decodes it, and
+  returns distinct errors for a refusal, a truncated answer, and a mismatch.
+- **Bounded AI tool loop.** `(*ai.Manager).RunTools` runs model turns and tools until the model
+  answers, within limits on turns, tool calls, time, and tokens, with arguments checked against each
+  tool's schema. A tool marked `RequiresApproval` stops the run and returns a serializable state;
+  `ResumeTools` continues it with decisions bound to exact calls. Storing that state is the
+  caller's job.
+- **AI output limit and usage.** `TextRequest` and `ToolRequest` accept `MaxOutputTokens`.
+  `TextResponse` reports `FinishReason` and `Usage`, and `ToolResponse` reports `Usage`.
 - **PostgreSQL search helper.** `internal/infra/database/search` builds an escaped
   case-insensitive substring match, and a `websearch_to_tsquery` full-text match and rank over a
   generated `tsvector` column with an optional substring fallback for Chinese and Japanese. It
@@ -65,6 +79,8 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 - **An incomplete AI stream is a completion, not an error.** OpenAI's `response.incomplete` now
   ends the stream with its reason, such as `max_output_tokens`. A stream that ends without a
   completion event is an error.
+- **An AI refusal has its own error.** When the model declines, `GenerateText` and
+  `GenerateWithTools` return `ai.ErrRefused`, and a stream finishes with the reason `refusal`.
 
 - **The Go mail API is template-based.** `email.Service` replaces `SendEmail`,
   `SendEmailIdempotent`, `SendPasswordResetEmail`, and `SendWelcomeEmail` with `SendTemplate`,

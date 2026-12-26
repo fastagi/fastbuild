@@ -439,6 +439,10 @@ func loadAIConfig() AIConfig {
 			APIKey:  env.Get("OPENAI_API_KEY", ""),
 			BaseURL: env.Get("OPENAI_BASE_URL", "https://api.openai.com/v1"),
 		},
+		Anthropic: AIProviderConfig{
+			APIKey:  env.Get("ANTHROPIC_API_KEY", ""),
+			BaseURL: env.Get("ANTHROPIC_BASE_URL", "https://api.anthropic.com"),
+		},
 	}
 }
 
