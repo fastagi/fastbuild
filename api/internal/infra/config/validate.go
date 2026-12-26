@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/mail"
 	"strings"
+	"time"
 )
 
 func validate(cfg *Config) error {
@@ -191,6 +192,11 @@ func validateServerTransport(server ServerConfig, middleware MiddlewareConfig) e
 		if item.value < 0 {
 			return fmt.Errorf("%s must not be negative", item.name)
 		}
+	}
+
+	// Zero selects the default, so a streaming route always has a limit.
+	if stream := middleware.StreamMaxDuration; stream != 0 && (stream < time.Second || stream > MaxStreamMaxDuration) {
+		return fmt.Errorf("MIDDLEWARE_STREAM_MAX_DURATION must be between 1s and %s", MaxStreamMaxDuration)
 	}
 
 	if server.ReadTimeout > 0 && server.ReadHeaderTimeout > server.ReadTimeout {

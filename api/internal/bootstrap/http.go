@@ -152,7 +152,12 @@ func newHTTPServer(cfg *config.Config, handler http.Handler) *http.Server {
 		host = config.DefaultServerHost
 	}
 
-	return &http.Server{
+	// Shutdown waits for open connections, and a stream can stay open for minutes. Routes
+	// declared streaming watch this context and end as soon as shutdown starts; ordinary
+	// requests do not see it and drain as before.
+	streamShutdown, endStreams := context.WithCancel(context.Background())
+
+	srv := &http.Server{
 		Addr:              net.JoinHostPort(host, strconv.Itoa(serverCfg.Port)),
 		Handler:           handler,
 		ReadTimeout:       time.Duration(serverCfg.ReadTimeout) * time.Second,
@@ -160,7 +165,12 @@ func newHTTPServer(cfg *config.Config, handler http.Handler) *http.Server {
 		WriteTimeout:      time.Duration(serverCfg.WriteTimeout) * time.Second,
 		IdleTimeout:       time.Duration(serverCfg.IdleTimeout) * time.Second,
 		MaxHeaderBytes:    serverCfg.MaxHeaderBytes,
+		BaseContext: func(net.Listener) context.Context {
+			return infraMiddleware.WithStreamShutdown(context.Background(), streamShutdown)
+		},
 	}
+	srv.RegisterOnShutdown(endStreams)
+	return srv
 }
 
 // gracefulShutdown handles graceful shutdown of the server and resources

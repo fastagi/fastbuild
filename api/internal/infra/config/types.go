@@ -47,6 +47,7 @@ type AuditConfig struct {
 // MiddlewareConfig holds middleware configuration
 type MiddlewareConfig struct {
 	RequestTimeout          int                           // Request timeout in seconds, default 180 (3 min)
+	StreamMaxDuration       time.Duration                 // Longest life of a route declared streaming, default 10m
 	BodyLimit               int64                         // Max body size in bytes, default 10MB
 	RateLimit               RateLimitConfig               // Production default request rate guardrail
 	AuthenticationRateLimit AuthenticationRateLimitConfig // Public authentication abuse guardrails

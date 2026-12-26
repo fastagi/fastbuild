@@ -6,6 +6,7 @@ import (
 	"github.com/google/wire"
 	"gorm.io/gorm"
 
+	"github.com/fastagi/fastbuild/api/internal/capabilities/ai"
 	"github.com/fastagi/fastbuild/api/internal/capabilities/workflow"
 	"github.com/fastagi/fastbuild/api/internal/capabilities/workflow/durable"
 
@@ -49,12 +50,36 @@ var ConfiguredProviderSet = wire.NewSet(
 
 	// Durable workflows - PostgreSQL run ledger on the workflow queue; nil without a database
 	NewDurableWorkflows,
+
+	// AI capability - provider manager from the typed config; reports ai.ErrDisabled when off
+	NewAIManager,
 )
 
 // NewEventBus provides the process event bus. Asynchronous deliveries published with a
 // transaction context start only after that transaction commits.
 func NewEventBus() *events.EventBus {
 	return events.NewEventBus(events.WithAfterCommit(database.AfterCommit))
+}
+
+// NewAIManager provides the AI capability manager for modules that inject it. It is always
+// constructed: with AI_ENABLED=false every call returns ai.ErrDisabled, and a provider without
+// a secret is not registered.
+func NewAIManager(cfg *config.Config) *ai.Manager {
+	return ai.NewManager(ai.Config{
+		Enabled:         cfg.AI.Enabled,
+		DefaultProvider: cfg.AI.DefaultProvider,
+		DefaultModel:    cfg.AI.DefaultModel,
+		RequestTimeout:  cfg.AI.RequestTimeout,
+		Limits: ai.RequestLimits{
+			MaxInputBytes:       cfg.AI.MaxInputBytes,
+			MaxResponseBytes:    cfg.AI.MaxResponseBytes,
+			MaxStreamEventBytes: cfg.AI.MaxStreamEventBytes,
+		},
+		OpenAI: ai.ProviderConfig{
+			APIKey:  cfg.AI.OpenAI.APIKey,
+			BaseURL: cfg.AI.OpenAI.BaseURL,
+		},
+	})
 }
 
 // NewDurableWorkflows provides the durable workflow engine on the process workflow queue. Runs

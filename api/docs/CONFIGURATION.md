@@ -230,6 +230,14 @@ of a streaming session. `AI_MAX_INPUT_BYTES`, `AI_MAX_RESPONSE_BYTES`, and
 keeps each value inside its documented hard range and ensures the stream-event cap cannot exceed the
 response cap. See [`AI.md`](AI.md) for transport, privacy, error, retry, and product-boundary rules.
 
+## Streaming Route Configuration
+
+`MIDDLEWARE_STREAM_MAX_DURATION` defaults to `10m` and bounds a route declared with
+`middleware.Streaming`, in place of `MIDDLEWARE_REQUEST_TIMEOUT` and `SERVER_WRITE_TIMEOUT`. Startup
+validation accepts `1s` to `1h`; `0` selects the default, so a streaming route is never unbounded.
+An AI stream also ends at `AI_REQUEST_TIMEOUT`, whichever comes first. See
+[`MIDDLEWARE.md`](MIDDLEWARE.md#streaming-routes).
+
 ## Object Storage And Asset Configuration
 
 `OBJECT_STORAGE_DRIVER` selects the provider-neutral object adapter. It defaults to `disabled`,

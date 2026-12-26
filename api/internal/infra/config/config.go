@@ -200,8 +200,9 @@ func Load() (*Config, error) {
 			Endpoint:        env.Get("R2_ENDPOINT", ""),
 		},
 		Middleware: MiddlewareConfig{
-			RequestTimeout: env.GetInt("MIDDLEWARE_REQUEST_TIMEOUT", DefaultMiddlewareRequestTimeoutSeconds),
-			BodyLimit:      int64(env.GetInt("MIDDLEWARE_BODY_LIMIT_MB", 10)) * 1024 * 1024,
+			RequestTimeout:    env.GetInt("MIDDLEWARE_REQUEST_TIMEOUT", DefaultMiddlewareRequestTimeoutSeconds),
+			StreamMaxDuration: env.GetDuration("MIDDLEWARE_STREAM_MAX_DURATION", DefaultStreamMaxDuration),
+			BodyLimit:         int64(env.GetInt("MIDDLEWARE_BODY_LIMIT_MB", 10)) * 1024 * 1024,
 			RateLimit: RateLimitConfig{
 				Enabled:    env.GetBool("MIDDLEWARE_RATE_LIMIT_ENABLED", isProd),
 				Max:        env.GetInt("MIDDLEWARE_RATE_LIMIT_MAX", 600),
