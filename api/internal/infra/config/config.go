@@ -35,6 +35,7 @@ type Config struct {
 	Operator       OperatorConfig
 	R2             R2Config
 	Middleware     MiddlewareConfig
+	Realtime       RealtimeConfig
 	Metrics        MetricsConfig
 	Tracing        TracingConfig
 }
@@ -280,6 +281,13 @@ func Load() (*Config, error) {
 					},
 				},
 			},
+		},
+		Realtime: RealtimeConfig{
+			Driver:               strings.ToLower(strings.TrimSpace(env.Get("REALTIME_DRIVER", RealtimeDriverPostgres))),
+			ListenDSN:            strings.TrimSpace(env.Get("REALTIME_LISTEN_DSN", "")),
+			MaxStreams:           env.GetInt("REALTIME_MAX_STREAMS", DefaultRealtimeMaxStreams),
+			MaxStreamsPerUser:    env.GetInt("REALTIME_MAX_STREAMS_PER_USER", DefaultRealtimeMaxStreamsPerUser),
+			SessionCheckInterval: env.GetDuration("REALTIME_SESSION_CHECK_INTERVAL", DefaultRealtimeSessionCheckInterval),
 		},
 		Metrics: MetricsConfig{
 			Enabled: env.GetBool("METRICS_ENABLED", !isProd),

@@ -137,6 +137,7 @@ function isNotificationRoute(path: string): boolean {
   return (
     route === 'notifications/route.ts' ||
     route.startsWith('notifications/') ||
+    route === 'notification-events/route.ts' ||
     route === 'notification-status/route.ts' ||
     route === 'notification-read-state/route.ts' ||
     route === 'notification-preferences/route.ts'

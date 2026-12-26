@@ -126,7 +126,8 @@ A downstream production deployment must inject at least:
 - `DB_DRIVER`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, and a TLS-requiring
   `DB_SSLMODE` when the default database-backed starters remain installed. Budget
   `DB_MAX_OPEN_CONNS` per API, worker, and command replica against PostgreSQL or pooler capacity;
-  see [`DATABASE.md`](DATABASE.md).
+  see [`DATABASE.md`](DATABASE.md). Each API process that serves event streams holds one more
+  connection, which cannot use a transaction-mode pooler; see [`REALTIME.md`](REALTIME.md).
 - `SERVER_TRUSTED_PROXIES`: only exact ingress/load-balancer IPs or CIDRs when forwarding headers are
   trusted.
 - `OPTIONAL_STARTERS`: one identical additive selection for every API replica, migration job, and

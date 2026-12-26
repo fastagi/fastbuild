@@ -67,6 +67,8 @@ const (
 	CodeNotificationNotFound            = "NOTIFICATION.NOT_FOUND"
 	CodeNotificationIdempotencyConflict = "NOTIFICATION.IDEMPOTENCY_CONFLICT"
 	CodeNotificationInvalidChannel      = "NOTIFICATION.INVALID_CHANNEL"
+	CodeNotificationStreamLimit         = "NOTIFICATION.STREAM_LIMIT_REACHED"
+	CodeNotificationStreamCapacity      = "NOTIFICATION.STREAM_CAPACITY_REACHED"
 
 	CodeAssetNotFound            = "ASSET.NOT_FOUND"
 	CodeAssetNotReady            = "ASSET.NOT_READY"
@@ -164,6 +166,8 @@ func ErrorCodes() []string {
 		CodeNotificationNotFound,
 		CodeNotificationIdempotencyConflict,
 		CodeNotificationInvalidChannel,
+		CodeNotificationStreamLimit,
+		CodeNotificationStreamCapacity,
 		CodeAssetNotFound,
 		CodeAssetNotReady,
 		CodeAssetIdempotencyConflict,

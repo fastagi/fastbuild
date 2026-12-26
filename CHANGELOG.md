@@ -52,6 +52,13 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   MFA and webhook secrets to the current key in batches while the API serves traffic, and is safe
   to interrupt and repeat. `crypto.KeyRing` is the shared implementation. Until now, replacing the
   MFA key made every enrolled user's MFA unusable. See `api/docs/KEY_ROTATION.md`.
+- **Realtime notifications.** `GET /v1/notification-events` streams change hints for the signed-in
+  user's notifications as Server-Sent Events, whichever API replica made the change, and the Web
+  notification center refreshes from it instead of polling every minute. Hints travel over
+  PostgreSQL LISTEN/NOTIFY through the new product-neutral `internal/capabilities/realtime`, are sent
+  only on commit, and carry no content. Streams have per-user and per-process limits, and end when
+  their session does. `handler.SSEOptions.WriteTimeout` drops a client that stops reading. See
+  `api/docs/REALTIME.md`.
 
 ### Changed
 
@@ -71,6 +78,10 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   `Enqueue`, `DeliverTemplate`, and `Deliver`.
 - **An invitation can report `email_send_status: queued`.** The value was added to the OpenAPI
   contract and the Web app.
+
+- **Publishing a notification joins the caller's transaction.** Notification publication and
+  read-state changes made inside `database.RunInTransaction` now commit or roll back with it. They
+  used to commit on their own.
 
 ### Fixed
 

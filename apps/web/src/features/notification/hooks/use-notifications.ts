@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { LOCAL_ERROR_HANDLING_META } from '@/config/query-meta';
+import { useNotificationStream } from '@/features/notification/hooks/use-notification-stream';
 import { notificationService } from '@/features/notification/services/notification-service';
 import type { NotificationPreference } from '@/features/notification/types';
 
@@ -13,12 +14,19 @@ export const notificationKeys = {
   preference: () => [...notificationKeys.all, 'preference'] as const,
 };
 
+/** Without a stream the badge polls every minute. With one, polling is only a safety net. */
+const fallbackPollMs = 60_000;
+const livePollMs = 5 * 60_000;
+
+/** The unread count, kept current by the notification stream. Mount it once per page. */
 export function useNotificationStatus() {
+  const queryClient = useQueryClient();
+  const live = useNotificationStream(() => refreshNotificationState(queryClient));
   return useQuery({
     queryKey: notificationKeys.status(),
     queryFn: () => notificationService.status(),
     staleTime: 30_000,
-    refetchInterval: 60_000,
+    refetchInterval: live ? livePollMs : fallbackPollMs,
     meta: LOCAL_ERROR_HANDLING_META,
   });
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/fastagi/fastbuild/api/internal/capabilities/mail"
 	"github.com/fastagi/fastbuild/api/internal/domain"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
+	"github.com/fastagi/fastbuild/api/internal/infra/database"
 	"github.com/fastagi/fastbuild/api/internal/infra/email"
 	infraevents "github.com/fastagi/fastbuild/api/internal/infra/events"
 	auditstarter "github.com/fastagi/fastbuild/api/internal/modules/audit"
@@ -122,11 +123,13 @@ func (s *service) Publish(
 		return nil, domain.ErrServiceUnavailable
 	}
 	if result.Created && s.events != nil {
-		if eventErr := s.events.Publish(ctx, domain.NewNotificationCreatedEvent(result.Notification)); eventErr != nil {
-			slog.WarnContext(ctx, "notification.created_event_failed",
-				"notification_id", result.Notification.ID,
-			)
-		}
+		database.AfterCommit(ctx, func(ctx context.Context) {
+			if eventErr := s.events.Publish(ctx, domain.NewNotificationCreatedEvent(result.Notification)); eventErr != nil {
+				slog.WarnContext(ctx, "notification.created_event_failed",
+					"notification_id", result.Notification.ID,
+				)
+			}
+		})
 	}
 	return result.Notification, nil
 }

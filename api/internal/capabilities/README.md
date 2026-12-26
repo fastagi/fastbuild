@@ -26,6 +26,7 @@ capabilities may depend on `pkg/` and the standard library, but must not depend 
 | **crypto** | `capabilities/crypto` | Encryption with rotating key rings, hashing, and password utilities |
 | **ai** | `capabilities/ai` | Provider-neutral, bounded AI execution with an OpenAI Responses API adapter |
 | **lock** | `capabilities/lock` | Named lease locks across replicas with owner tokens, renewal, and fencing tokens |
+| **realtime** | `capabilities/realtime` | Publish/subscribe hints for event streams, with bounded subscribers and connection limits; `infra/realtime` carries them across replicas |
 | **storage** | `capabilities/storage` | Provider-neutral object storage seam with rooted local and R2 adapters |
 | **workflow** | `capabilities/workflow` | Queue, retry, and scheduler primitives with memory and PostgreSQL durable-task drivers |
 | **workflow/durable** | `capabilities/workflow/durable` | Durable multi-step workflow engine on the PostgreSQL queue: checkpointed steps, sleep, typed tokens, leases |

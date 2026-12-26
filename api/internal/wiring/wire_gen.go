@@ -14,6 +14,7 @@ import (
 	"github.com/fastagi/fastbuild/api/internal/infra/email"
 	"github.com/fastagi/fastbuild/api/internal/infra/migration"
 	"github.com/fastagi/fastbuild/api/internal/infra/ratelimit"
+	"github.com/fastagi/fastbuild/api/internal/infra/realtime"
 	"github.com/fastagi/fastbuild/api/internal/infra/storage"
 	"github.com/fastagi/fastbuild/api/internal/modules/apikey"
 	"github.com/fastagi/fastbuild/api/internal/modules/asset"
@@ -55,6 +56,10 @@ func InitApplication() (*app.Application, error) {
 	if err != nil {
 		return nil, err
 	}
+	broker, err := realtime.ProvideBroker(configConfig, db)
+	if err != nil {
+		return nil, err
+	}
 	auditRepository := audit.NewRepository(db)
 	auditService := audit.ProvideService(auditRepository, configConfig)
 	handler := audit.NewHandler(auditService)
@@ -88,11 +93,11 @@ func InitApplication() (*app.Application, error) {
 	permissionService := permission.NewService(permissionRepository, catalog)
 	guard := permission.NewGuard(permissionService, catalog)
 	permissionHandler := permission.NewHandler(permissionService, guard)
-	notificationRepository := notification.NewRepository(db)
+	notificationRepository := notification.NewRepository(db, broker)
 	emailSender := notification.ProvideEmailSender(service)
 	eventPublisher := notification.ProvideEventPublisher(eventBus)
 	notificationService := notification.NewService(configConfig, notificationRepository, emailSender, eventPublisher)
-	notificationHandler := notification.NewHandler(notificationService)
+	notificationHandler := notification.NewHandler(configConfig, notificationService, broker, sessionService)
 	assetRepository := asset.NewRepository(db)
 	objectStore, err := storage.NewObjectStore(configConfig)
 	if err != nil {
@@ -179,6 +184,7 @@ func InitApplication() (*app.Application, error) {
 		Migrator:                 migrator,
 		RateLimitStores:          stores,
 		Workflows:                engine,
+		Realtime:                 broker,
 		Starters:                 registry,
 		AuditRecorder:            auditService,
 		AuditMaintainer:          auditService,
@@ -225,6 +231,10 @@ func InitApplicationWithConfig(cfg *config.Config) (*app.Application, error) {
 	if err != nil {
 		return nil, err
 	}
+	broker, err := realtime.ProvideBroker(cfg, db)
+	if err != nil {
+		return nil, err
+	}
 	auditRepository := audit.NewRepository(db)
 	auditService := audit.ProvideService(auditRepository, cfg)
 	handler := audit.NewHandler(auditService)
@@ -258,11 +268,11 @@ func InitApplicationWithConfig(cfg *config.Config) (*app.Application, error) {
 	permissionService := permission.NewService(permissionRepository, catalog)
 	guard := permission.NewGuard(permissionService, catalog)
 	permissionHandler := permission.NewHandler(permissionService, guard)
-	notificationRepository := notification.NewRepository(db)
+	notificationRepository := notification.NewRepository(db, broker)
 	emailSender := notification.ProvideEmailSender(service)
 	eventPublisher := notification.ProvideEventPublisher(eventBus)
 	notificationService := notification.NewService(cfg, notificationRepository, emailSender, eventPublisher)
-	notificationHandler := notification.NewHandler(notificationService)
+	notificationHandler := notification.NewHandler(cfg, notificationService, broker, sessionService)
 	assetRepository := asset.NewRepository(db)
 	objectStore, err := storage.NewObjectStore(cfg)
 	if err != nil {
@@ -349,6 +359,7 @@ func InitApplicationWithConfig(cfg *config.Config) (*app.Application, error) {
 		Migrator:                 migrator,
 		RateLimitStores:          stores,
 		Workflows:                engine,
+		Realtime:                 broker,
 		Starters:                 registry,
 		AuditRecorder:            auditService,
 		AuditMaintainer:          auditService,

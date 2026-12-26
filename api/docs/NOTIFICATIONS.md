@@ -96,13 +96,22 @@ After a newly created publication commits, the starter best-effort publishes
 `notification.created`. Its payload contains notification ID, user ID, and kind only. A failed
 in-process event publication does not roll back the durable notification.
 
+Publication and read-state changes also send a realtime hint in the same transaction, which open
+`GET /v1/notification-events` streams on every replica deliver to that user. The hint holds a change
+type and a notification ID. See [`REALTIME.md`](REALTIME.md) for delivery, limits, and proxies.
+
+A publication joins the caller's transaction when there is one: if that transaction rolls back,
+the notification and its hint are gone too.
+
 User-initiated read and preference changes emit minimized audit metadata. The delivery ledger and
 logs store stable local failure codes, internal IDs, and hashes; they do not store recipient
 addresses, provider response bodies, free-form provider errors, title/body copies, or credentials.
 
 Notification content still belongs to application data retention. A downstream app must choose
 retention and deletion policy for old notifications and terminal deliveries. Do not prune pending or
-processing rows without an explicit operational policy.
+processing rows without an explicit operational policy. The starter deletes nothing itself; a
+retention job that does should publish `notification.ChangeDeleted` to `notification.UserTopic(userID)`
+in the deleting transaction, once per user, so that open notification centers refresh.
 
 ## Replacement Or Removal
 
@@ -126,5 +135,5 @@ go run ./cmd/fastbuild route:list
 ```
 
 The default route list must contain no notification routes. The selected list must add exactly the
-six authenticated resources from the contract. Migration verification must exercise both `Up` and
+seven authenticated operations from the contract. Migration verification must exercise both `Up` and
 `Down` against the production database driver.

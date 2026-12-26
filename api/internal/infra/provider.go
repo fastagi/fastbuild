@@ -7,6 +7,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/fastagi/fastbuild/api/internal/capabilities/ai"
+	realtimecapability "github.com/fastagi/fastbuild/api/internal/capabilities/realtime"
 	"github.com/fastagi/fastbuild/api/internal/capabilities/workflow"
 	"github.com/fastagi/fastbuild/api/internal/capabilities/workflow/durable"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/fastagi/fastbuild/api/internal/infra/events"
 	"github.com/fastagi/fastbuild/api/internal/infra/migration"
 	"github.com/fastagi/fastbuild/api/internal/infra/ratelimit"
+	"github.com/fastagi/fastbuild/api/internal/infra/realtime"
 	"github.com/fastagi/fastbuild/api/internal/infra/storage"
 )
 
@@ -47,6 +49,11 @@ var ConfiguredProviderSet = wire.NewSet(
 
 	// Rate-limit stores - process-local or shared PostgreSQL, from the typed config
 	ratelimit.ProvideStores,
+
+	// Realtime hints - PostgreSQL LISTEN/NOTIFY, process-local, or disabled, from the typed config
+	realtime.ProvideBroker,
+	wire.Bind(new(realtimecapability.Publisher), new(realtimecapability.Broker)),
+	wire.Bind(new(realtimecapability.Subscriber), new(realtimecapability.Broker)),
 
 	// Durable workflows - PostgreSQL run ledger on the workflow queue; nil without a database
 	NewDurableWorkflows,

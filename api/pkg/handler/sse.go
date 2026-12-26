@@ -52,6 +52,9 @@ func IsStreaming(c *gin.Context) bool {
 type SSEOptions struct {
 	// KeepAlive is the idle time before a comment line is sent. Zero means DefaultSSEKeepAlive.
 	KeepAlive time.Duration
+	// WriteTimeout bounds each write. A client that stops reading fails the write, which ends the
+	// stream. Zero leaves only the route's own limit, so a stalled client can hold it that long.
+	WriteTimeout time.Duration
 }
 
 // SSEErrorEvent is the data of the terminal "error" event. Once the first byte of a stream is
@@ -85,9 +88,10 @@ func (e *sseError) Unwrap() error { return e.cause }
 // SSEStream writes Server-Sent Events to one client. It is safe for concurrent use and is only
 // valid inside the function passed to StreamSSE.
 type SSEStream struct {
-	c         *gin.Context
-	ctx       context.Context
-	keepAlive time.Duration
+	c            *gin.Context
+	ctx          context.Context
+	keepAlive    time.Duration
+	writeTimeout time.Duration
 
 	mu        sync.Mutex
 	closed    bool
@@ -138,7 +142,7 @@ func StreamSSE(c *gin.Context, opts SSEOptions, fn func(stream *SSEStream) error
 	c.Writer.WriteHeader(http.StatusOK)
 	c.Writer.Flush()
 
-	stream := &SSEStream{c: c, ctx: c.Request.Context(), keepAlive: keepAlive, lastWrite: time.Now()}
+	stream := &SSEStream{c: c, ctx: c.Request.Context(), keepAlive: keepAlive, writeTimeout: opts.WriteTimeout, lastWrite: time.Now()}
 
 	stop := make(chan struct{})
 	stopped := make(chan struct{})
@@ -154,6 +158,10 @@ func StreamSSE(c *gin.Context, opts SSEOptions, fn func(stream *SSEStream) error
 	close(stop)
 	<-stopped
 	stream.mu.Lock()
+	if !stream.closed {
+		// The server still has to write the end of the body, and the last deadline may have passed.
+		stream.extendWriteDeadline()
+	}
 	stream.closed = true
 	stream.mu.Unlock()
 	return nil
@@ -188,6 +196,7 @@ func (s *SSEStream) write(frame string) error {
 	if s.closed {
 		return ErrSSEClosed
 	}
+	s.extendWriteDeadline()
 	if _, err := s.c.Writer.WriteString(frame); err != nil {
 		s.closed = true
 		return fmt.Errorf("handler: write event: %w", err)
@@ -195,6 +204,15 @@ func (s *SSEStream) write(frame string) error {
 	s.c.Writer.Flush()
 	s.lastWrite = time.Now()
 	return nil
+}
+
+// extendWriteDeadline is a no-op without a WriteTimeout or when the connection has no deadlines.
+func (s *SSEStream) extendWriteDeadline() {
+	if s.writeTimeout <= 0 {
+		return
+	}
+	//nolint:errcheck // a connection without deadlines keeps the route's own limit
+	_ = http.NewResponseController(s.c.Writer).SetWriteDeadline(time.Now().Add(s.writeTimeout))
 }
 
 func (s *SSEStream) keepAliveLoop(stop <-chan struct{}) {
