@@ -96,6 +96,21 @@ queue.Clock.Advance(time.Hour)
 ran, err = queue.RunDue(ctx) // the reminder that was delayed by an hour
 ```
 
+A batch is recorded with its jobs. `AssertBatched` finds it and `BatchJobs` decodes its jobs;
+`AssertNothingBatched` covers the opposite. `RunPending` moves the batch along by the real rules: a
+failure cancels it unless failures are allowed, skipped jobs get `StatusCanceled`, and the completion
+job is pushed and run when the last job ended. Jobs of a paused queue stay pending.
+
+```go
+batch := queue.AssertBatched(func(b workflowtest.PushedBatch) bool { return b.Name == "import:7" })[0]
+pages := workflowtest.BatchJobs[*ImportPage](queue, batch)
+require.Len(t, pages, 3)
+
+_, err := queue.RunPending(ctx)
+require.NoError(t, err)
+workflowtest.AssertPushedTimes[*FinishImport](queue, 1) // the completion job
+```
+
 A failed job is not retried. It keeps `StatusFailed` and its error, and `RunPending` returns the
 joined errors. Other controls:
 

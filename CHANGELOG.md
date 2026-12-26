@@ -54,6 +54,16 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   caller's job.
 - **AI output limit and usage.** `TextRequest` and `ToolRequest` accept `MaxOutputTokens`.
   `TextResponse` reports `FinishReason` and `Usage`, and `ToolResponse` reports `Usage`.
+- **Job batches.** `DispatchBatch` dispatches jobs as one named batch, tracks total, pending,
+  succeeded, failed, and skipped jobs, and dispatches a completion job once when all have ended, on
+  success only or always. The first permanent failure cancels the batch unless failures are allowed;
+  `CancelBatch` skips waiting jobs; a job adds more jobs to its own batch through `CurrentBatch`. On
+  `postgres` the counters commit with the task that ended. `memory` and the `workflowtest` fake follow
+  the same rules; `sync` returns `ErrBatchUnsupported`.
+- **Pausing a queue.** `workflow:pause <queue>`, with an optional end time, stops every replica from
+  taking tasks of a queue while running tasks finish and dispatches are accepted. `workflow:resume`
+  and `workflow:paused` complete it, and `PauseQueue`, `ResumeQueue`, and `PausedQueues` do the same
+  from code. See `api/docs/WORKFLOW.md`.
 - **PostgreSQL search helper.** `internal/infra/database/search` builds an escaped
   case-insensitive substring match, and a `websearch_to_tsquery` full-text match and rank over a
   generated `tsvector` column with an optional substring fallback for Chinese and Japanese. It
@@ -76,6 +86,8 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 - **Schedules hold a lease instead of an advisory lock.** Built-in schedules no longer take a
   PostgreSQL session advisory lock on a dedicated connection. Workers now run through a
   transaction-mode pooler and need no spare pool connection per running schedule.
+- **`queue.go` is split into files of the same package.** Job types, driver seams, global helpers,
+  and the sync and memory drivers have their own files. No name or behavior changed.
 - **An incomplete AI stream is a completion, not an error.** OpenAI's `response.incomplete` now
   ends the stream with its reason, such as `max_output_tokens`. A stream that ends without a
   completion event is an error.

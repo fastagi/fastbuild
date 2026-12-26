@@ -332,7 +332,7 @@ func openWorkflowTasks(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(2)
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, db.AutoMigrate(&workflow.TaskPO{}, &transactionProbePO{}))
+	require.NoError(t, db.AutoMigrate(&workflow.TaskPO{}, &workflow.BatchPO{}, &workflow.QueuePausePO{}, &transactionProbePO{}))
 	require.NoError(t, db.Exec(`CREATE UNIQUE INDEX idx_workflow_tasks_queue_idempotency ON workflow_tasks (queue, idempotency_key) WHERE idempotency_key IS NOT NULL`).Error)
 	return db
 }

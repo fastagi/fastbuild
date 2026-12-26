@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -42,6 +43,11 @@ const (
 	StatusPopped Status = "popped"
 	// StatusCleared is a pending job removed by Clear.
 	StatusCleared Status = "cleared"
+	// StatusCanceled is a batch job that was skipped because its batch was canceled.
+	StatusCanceled Status = "canceled"
+	// StatusUndispatched is a batch's completion job that was declared and not dispatched. It
+	// appears only in PushedBatch.Completion.
+	StatusUndispatched Status = "undispatched"
 )
 
 // PushedJob is one task the fake recorded. A debounced burst and a repeated idempotent dispatch
@@ -73,6 +79,10 @@ type PushedJob struct {
 	Status Status
 	// Err is why a failed job failed.
 	Err error
+	// BatchID is the batch the job belongs to, or empty.
+	BatchID string
+	// BatchCompletion is true for the completion job of BatchID, which is not one of its jobs.
+	BatchCompletion bool
 
 	payload []byte
 }
@@ -93,6 +103,9 @@ type Queue struct {
 
 	mu      sync.Mutex
 	jobs    []*PushedJob
+	ledger  *workflow.MemoryBatches
+	batches []*recordedBatch
+	pauses  map[string]workflow.QueuePause
 	pushErr error
 	closed  bool
 }
@@ -158,6 +171,7 @@ func install(tb testing.TB, manager *workflow.QueueManager, opts []Option) *Queu
 			opt(queue)
 		}
 	}
+	queue.ledger = workflow.NewMemoryBatches(queue.Clock.Now)
 	manager.RegisterDriver(DriverName, queue)
 	if err := manager.SetDefaultDriver(DriverName); err != nil {
 		tb.Fatalf("workflowtest: install fake driver: %v", err)
@@ -368,7 +382,7 @@ func (q *Queue) Pop(ctx context.Context, queue string) ([]byte, error) {
 	}
 	now := q.Clock.Now()
 	for _, job := range q.jobs {
-		if job.Status == StatusPending && job.Queue == queue && !job.AvailableAt.After(now) {
+		if job.Queue == queue && !job.AvailableAt.After(now) && q.startLocked(job) {
 			job.Status = StatusPopped
 			return bytes.Clone(job.payload), nil
 		}
@@ -392,16 +406,21 @@ func (q *Queue) Size(_ context.Context, queue string) (int64, error) {
 	return size, nil
 }
 
-// Clear drops the pending jobs of a queue. They stay in Jobs with StatusCleared.
+// Clear drops the pending jobs of a queue. They stay in Jobs with StatusCleared, and their batches
+// count them as skipped.
 func (q *Queue) Clear(_ context.Context, queue string) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.closed {
 		return workflow.ErrDriverClosed
 	}
-	for _, job := range q.jobs {
-		if job.Status == StatusPending && job.Queue == queue {
-			job.Status = StatusCleared
+	for _, job := range slices.Clone(q.jobs) {
+		if job.Status != StatusPending || job.Queue != queue {
+			continue
+		}
+		job.Status = StatusCleared
+		if job.batchMember() {
+			q.recordCompletionLocked(q.ledger.Skip(job.BatchID, job.ID))
 		}
 	}
 	return nil
@@ -415,11 +434,14 @@ func (q *Queue) Close() error {
 	return nil
 }
 
-// Reset forgets every recorded job and clears FailPushes.
+// Reset forgets every recorded job, batch, and pause, and clears FailPushes.
 func (q *Queue) Reset() {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.jobs = nil
+	q.ledger = workflow.NewMemoryBatches(q.Clock.Now)
+	q.batches = nil
+	q.pauses = nil
 	q.pushErr = nil
 }
 
@@ -443,25 +465,32 @@ func (q *Queue) snapshot(keep func(*PushedJob) bool) []PushedJob {
 	defer q.mu.Unlock()
 	jobs := make([]PushedJob, 0, len(q.jobs))
 	for _, job := range q.jobs {
-		if !keep(job) {
-			continue
+		if keep(job) {
+			jobs = append(jobs, job.snapshot())
 		}
-		copied := *job
-		copied.Data = bytes.Clone(job.Data)
-		copied.payload = nil
-		if job.Debounce != nil {
-			options := *job.Debounce
-			copied.Debounce = &options
-		}
-		jobs = append(jobs, copied)
 	}
 	return jobs
+}
+
+func (j *PushedJob) snapshot() PushedJob {
+	copied := *j
+	copied.Data = bytes.Clone(j.Data)
+	copied.payload = nil
+	if j.Debounce != nil {
+		options := *j.Debounce
+		copied.Debounce = &options
+	}
+	return copied
 }
 
 // RunPending runs every pending job through its real handler, in push order and without waiting
 // for delays or debounce windows, including jobs that the handlers dispatch while it runs. It
 // returns how many jobs ran and the joined errors of those that failed. A failed job is not
 // retried: it stays in Jobs with StatusFailed and its error.
+//
+// Batches progress as they do on a real driver: a failed job cancels its batch unless failures are
+// allowed, jobs of a canceled batch are skipped, and the completion job is pushed, and run, when the
+// last job ended. Jobs of a paused queue stay pending.
 func (q *Queue) RunPending(ctx context.Context) (int, error) {
 	return q.run(ctx, false)
 }
@@ -506,7 +535,7 @@ func (q *Queue) claim(dueOnly bool) *PushedJob {
 	defer q.mu.Unlock()
 	now := q.Clock.Now()
 	for _, job := range q.jobs {
-		if job.Status != StatusPending || (dueOnly && job.AvailableAt.After(now)) {
+		if (dueOnly && job.AvailableAt.After(now)) || !q.startLocked(job) {
 			continue
 		}
 		job.Status = StatusRunning
@@ -520,6 +549,15 @@ func (q *Queue) finish(job *PushedJob, status Status, err error) {
 	defer q.mu.Unlock()
 	job.Status = status
 	job.Err = err
+	if !job.batchMember() {
+		return
+	}
+	if status == StatusPending {
+		q.ledger.Retry(job.BatchID, job.ID)
+		return
+	}
+	q.recordCompletionLocked(q.ledger.Finish(job.BatchID, job.ID, err))
+	q.markSkippedLocked()
 }
 
 func (q *Queue) execute(ctx context.Context, job *PushedJob) error {
@@ -530,5 +568,5 @@ func (q *Queue) execute(ctx context.Context, job *PushedJob) error {
 	if err != nil {
 		return fmt.Errorf("decode: %w (register the job type with Queue.Register)", err)
 	}
-	return decoded.Handle(ctx)
+	return decoded.Handle(q.manager.ContextWithBatch(ctx, job.Queue, job.BatchID))
 }

@@ -209,7 +209,12 @@ func openWorkflowPostgresWith(t *testing.T, simpleProtocol bool) *gorm.DB {
 	require.NoError(t, err)
 	schema := fmt.Sprintf("workflow_%d", time.Now().UnixNano())
 	require.NoError(t, admin.Exec("CREATE SCHEMA "+schema).Error)
-	t.Cleanup(func() { admin.Exec("DROP SCHEMA IF EXISTS " + schema + " CASCADE") })
+	t.Cleanup(func() {
+		admin.Exec("DROP SCHEMA IF EXISTS " + schema + " CASCADE")
+		if pool, poolErr := admin.DB(); poolErr == nil {
+			_ = pool.Close()
+		}
+	})
 
 	schemaDSN := dsn + "&search_path=" + schema
 	if !strings.Contains(dsn, "?") {
@@ -217,9 +222,14 @@ func openWorkflowPostgresWith(t *testing.T, simpleProtocol bool) *gorm.DB {
 	}
 	db, err := gorm.Open(postgres.New(postgres.Config{DSN: schemaDSN, PreferSimpleProtocol: simpleProtocol}), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&TaskPO{}))
+	pool, err := db.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(20)
+	t.Cleanup(func() { _ = pool.Close() })
+	require.NoError(t, db.AutoMigrate(&TaskPO{}, &BatchPO{}, &QueuePausePO{}))
 	require.NoError(t, db.Exec(`CREATE UNIQUE INDEX idx_workflow_tasks_queue_idempotency ON workflow_tasks (queue, idempotency_key) WHERE idempotency_key IS NOT NULL`).Error)
 	require.NoError(t, db.Exec(`CREATE UNIQUE INDEX idx_workflow_tasks_queue_debounce ON workflow_tasks (queue, debounce_key) WHERE (debounce_key IS NOT NULL AND status = 'pending')`).Error)
+	require.NoError(t, db.Exec(`CREATE INDEX idx_workflow_tasks_batch_open ON workflow_tasks (status, batch_id) WHERE (batch_id IS NOT NULL AND batch_settled_at IS NULL)`).Error)
 	return db
 }
 

@@ -404,6 +404,28 @@ TABLE webhook_subscriptions
   COLUMN event_type character varying(100) NOT NULL
   COLUMN created_at timestamp with time zone
 
+TABLE workflow_batches
+  COLUMN id uuid NOT NULL
+  COLUMN name character varying(128) NOT NULL
+  COLUMN allow_failures boolean NOT NULL DEFAULT false
+  COLUMN total_jobs bigint NOT NULL DEFAULT 0
+  COLUMN pending_jobs bigint NOT NULL DEFAULT 0
+  COLUMN succeeded_jobs bigint NOT NULL DEFAULT 0
+  COLUMN failed_jobs bigint NOT NULL DEFAULT 0
+  COLUMN skipped_jobs bigint NOT NULL DEFAULT 0
+  COLUMN completion_queue character varying(128) NOT NULL DEFAULT ''::character varying
+  COLUMN completion_payload jsonb
+  COLUMN completion_on character varying(20) NOT NULL
+  COLUMN canceled_at timestamp with time zone
+  COLUMN finished_at timestamp with time zone
+  COLUMN created_at timestamp with time zone NOT NULL
+  COLUMN updated_at timestamp with time zone NOT NULL
+
+TABLE workflow_queue_pauses
+  COLUMN queue character varying(128) NOT NULL
+  COLUMN paused_at timestamp with time zone NOT NULL
+  COLUMN paused_until timestamp with time zone
+
 TABLE workflow_run_steps
   COLUMN id uuid NOT NULL
   COLUMN run_id uuid NOT NULL
@@ -458,6 +480,8 @@ TABLE workflow_tasks
   COLUMN updated_at timestamp with time zone NOT NULL
   COLUMN debounce_key character varying(128)
   COLUMN debounce_started_at timestamp with time zone
+  COLUMN batch_id uuid
+  COLUMN batch_settled_at timestamp with time zone
 
 CONSTRAINT api_keys.api_keys_pkey PRIMARY KEY (id)
 CONSTRAINT assets.assets_pkey PRIMARY KEY (id)
@@ -577,6 +601,10 @@ CONSTRAINT webhook_events.webhook_events_payload_check CHECK (((length(payload_j
 CONSTRAINT webhook_events.webhook_events_pkey PRIMARY KEY (id)
 CONSTRAINT webhook_subscriptions.fk_webhook_endpoints_subscriptions FOREIGN KEY (endpoint_id) REFERENCES webhook_endpoints(id) ON UPDATE CASCADE ON DELETE CASCADE
 CONSTRAINT webhook_subscriptions.webhook_subscriptions_pkey PRIMARY KEY (id)
+CONSTRAINT workflow_batches.workflow_batches_completion_on_check CHECK (((completion_on)::text = ANY ((ARRAY['success'::character varying, 'always'::character varying])::text[])))
+CONSTRAINT workflow_batches.workflow_batches_pending_check CHECK ((pending_jobs >= 0))
+CONSTRAINT workflow_batches.workflow_batches_pkey PRIMARY KEY (id)
+CONSTRAINT workflow_queue_pauses.workflow_queue_pauses_pkey PRIMARY KEY (queue)
 CONSTRAINT workflow_run_steps.fk_workflow_run_steps_run FOREIGN KEY (run_id) REFERENCES workflow_runs(id) ON DELETE CASCADE
 CONSTRAINT workflow_run_steps.workflow_run_steps_kind_check CHECK (((kind)::text = ANY ((ARRAY['step'::character varying, 'sleep'::character varying, 'wait'::character varying])::text[])))
 CONSTRAINT workflow_run_steps.workflow_run_steps_pkey PRIMARY KEY (id)
@@ -739,6 +767,9 @@ INDEX CREATE UNIQUE INDEX webhook_events_pkey ON webhook_events USING btree (id)
 INDEX CREATE UNIQUE INDEX idx_webhook_subscriptions_endpoint_type ON webhook_subscriptions USING btree (endpoint_id, event_type)
 INDEX CREATE INDEX idx_webhook_subscriptions_organization_type ON webhook_subscriptions USING btree (organization_id, event_type)
 INDEX CREATE UNIQUE INDEX webhook_subscriptions_pkey ON webhook_subscriptions USING btree (id)
+INDEX CREATE INDEX idx_workflow_batches_finished ON workflow_batches USING btree (finished_at) WHERE (finished_at IS NOT NULL)
+INDEX CREATE UNIQUE INDEX workflow_batches_pkey ON workflow_batches USING btree (id)
+INDEX CREATE UNIQUE INDEX workflow_queue_pauses_pkey ON workflow_queue_pauses USING btree (queue)
 INDEX CREATE UNIQUE INDEX idx_workflow_run_steps_run_name ON workflow_run_steps USING btree (run_id, name)
 INDEX CREATE UNIQUE INDEX workflow_run_steps_pkey ON workflow_run_steps USING btree (id)
 INDEX CREATE INDEX idx_workflow_runs_created ON workflow_runs USING btree (created_at)
@@ -746,6 +777,7 @@ INDEX CREATE INDEX idx_workflow_runs_finished ON workflow_runs USING btree (fini
 INDEX CREATE INDEX idx_workflow_runs_wake ON workflow_runs USING btree (status, wake_at)
 INDEX CREATE UNIQUE INDEX idx_workflow_runs_workflow_idempotency ON workflow_runs USING btree (workflow, idempotency_key) WHERE (idempotency_key IS NOT NULL)
 INDEX CREATE UNIQUE INDEX workflow_runs_pkey ON workflow_runs USING btree (id)
+INDEX CREATE INDEX idx_workflow_tasks_batch_open ON workflow_tasks USING btree (status, batch_id) WHERE ((batch_id IS NOT NULL) AND (batch_settled_at IS NULL))
 INDEX CREATE INDEX idx_workflow_tasks_claim ON workflow_tasks USING btree (queue, status, available_at)
 INDEX CREATE INDEX idx_workflow_tasks_lease ON workflow_tasks USING btree (status, lease_expires_at)
 INDEX CREATE UNIQUE INDEX idx_workflow_tasks_queue_debounce ON workflow_tasks USING btree (queue, debounce_key) WHERE ((debounce_key IS NOT NULL) AND ((status)::text = 'pending'::text))

@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/fastagi/fastbuild/api/database/migrations"
+	"github.com/fastagi/fastbuild/api/internal/bootstrap/schedules"
 	"github.com/fastagi/fastbuild/api/internal/capabilities/workflow"
 	"github.com/fastagi/fastbuild/api/internal/capabilities/workflow/durable"
 	"github.com/fastagi/fastbuild/api/internal/infra"
@@ -28,6 +29,8 @@ func openDurableWorkflowSchema(t *testing.T) *gorm.DB {
 		"2026_07_31_000000_create_workflow_tasks_table",
 		"2026_12_06_000000_create_workflow_runs_tables",
 		"2026_12_26_010000_add_workflow_task_debounce",
+		"2026_12_27_030000_create_workflow_batches_table",
+		"2026_12_27_040000_create_workflow_queue_pauses_table",
 	} {
 		migration, ok := migrations.All()[name]
 		require.True(t, ok, name)
@@ -204,6 +207,81 @@ func TestPostgresDurableWorkflowsRunOnTheMigratedSchemaAndFollowTransactions(t *
 	require.NoError(t, err)
 	assert.EqualValues(t, 4, deleted)
 	assert.Zero(t, count("workflow_run_steps"), "steps are deleted with their runs")
+}
+
+type countedJob struct {
+	Fail bool `json:"fail"`
+}
+
+func (j *countedJob) Handle(context.Context) error {
+	if j.Fail {
+		return errors.New("job failed")
+	}
+	return nil
+}
+func (*countedJob) MaxRetries() int { return 1 }
+
+type batchReport struct{}
+
+func (batchReport) Handle(context.Context) error { return nil }
+
+func TestPostgresBatchesAndPausesRunOnTheMigratedSchema(t *testing.T) {
+	db := openDurableWorkflowSchema(t)
+	manager := workflow.NewQueueManager()
+	driver, err := workflow.NewPostgresDriver(db, workflow.WithTransactionResolver(database.TransactionFromContext))
+	require.NoError(t, err)
+	manager.RegisterDriver("postgres", driver)
+	require.NoError(t, manager.SetDefaultDriver("postgres"))
+	manager.RegisterJob(&countedJob{})
+	manager.RegisterJob(&batchReport{})
+	ctx := context.Background()
+
+	options := workflow.BatchOptions{Name: "report", AllowFailures: true, Completion: &batchReport{}, CompletionOn: workflow.BatchAlways}
+	rollback := errors.New("business failure")
+	var id string
+	err = database.RunInTransaction(ctx, db, func(txCtx context.Context) error {
+		id, err = manager.DispatchBatch(txCtx, options, &countedJob{})
+		require.NoError(t, err)
+		return rollback
+	})
+	require.ErrorIs(t, err, rollback)
+	_, err = manager.FindBatch(ctx, id)
+	require.ErrorIs(t, err, workflow.ErrBatchNotFound)
+	require.NoError(t, database.RunInTransaction(ctx, db, func(txCtx context.Context) error {
+		var dispatchErr error
+		id, dispatchErr = manager.DispatchBatch(txCtx, options, &countedJob{}, &countedJob{Fail: true})
+		return dispatchErr
+	}))
+
+	require.NoError(t, manager.PauseQueue(ctx, "default", time.Time{}))
+	worker := manager.NewWorker(workflow.WorkerConfig{
+		Queue: "default", Concurrency: 2, Sleep: 10 * time.Millisecond, Timeout: 10 * time.Second,
+		FailedJobHandler: func(context.Context, *workflow.JobPayload, error) {},
+	})
+	require.NoError(t, worker.Start(ctx))
+	defer worker.Stop()
+	time.Sleep(60 * time.Millisecond)
+	batch, err := manager.FindBatch(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, 2, batch.Pending, "a paused queue starts nothing")
+	resumed, err := manager.ResumeQueue(ctx, "default")
+	require.NoError(t, err)
+	require.True(t, resumed)
+
+	require.Eventually(t, func() bool {
+		var completed int64
+		require.NoError(t, db.Raw("SELECT count(*) FROM workflow_tasks WHERE status = 'completed' AND payload->>'type' = 'batchReport'").Scan(&completed).Error)
+		return completed == 1
+	}, 10*time.Second, 10*time.Millisecond)
+	batch, err = manager.FindBatch(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, [3]int{2, 1, 1}, [3]int{batch.Total, batch.Succeeded, batch.Failed})
+
+	deleted, err := schedules.PruneWorkflowTasks(ctx, driver, -time.Hour, 100)
+	require.NoError(t, err)
+	assert.EqualValues(t, 3, deleted)
+	_, err = manager.FindBatch(ctx, id)
+	require.ErrorIs(t, err, workflow.ErrBatchNotFound)
 }
 
 func TestDurableWorkflowsAreUnavailableWithoutADatabase(t *testing.T) {

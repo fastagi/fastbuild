@@ -164,7 +164,8 @@ unless `--cascade` is explicit. `--env-file` selects another runtime file, and u
 same-directory replacement.
 
 With `QUEUE_DRIVER=postgres`, `workflow:tasks`, `workflow:retry`, `workflow:cancel`, and
-`workflow:prune` inspect and repair durable tasks; see [`docs/WORKFLOW.md`](docs/WORKFLOW.md).
+`workflow:prune` inspect and repair durable tasks, and `workflow:pause`, `workflow:resume`, and
+`workflow:paused` hold a queue on every worker; see [`docs/WORKFLOW.md`](docs/WORKFLOW.md).
 `workflow:runs`, `workflow:runs:show`, `workflow:runs:retry`, `workflow:runs:cancel`,
 `workflow:runs:prune`, and `workflow:runs:recover` do the same for durable workflow runs; see
 [`docs/DURABLE_WORKFLOWS.md`](docs/DURABLE_WORKFLOWS.md).
