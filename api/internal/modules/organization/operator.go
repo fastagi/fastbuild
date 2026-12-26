@@ -10,10 +10,14 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/fastagi/fastbuild/api/internal/domain"
+	"github.com/fastagi/fastbuild/api/internal/infra/database/search"
 	"github.com/fastagi/fastbuild/api/pkg/handler"
 	"github.com/fastagi/fastbuild/api/pkg/pagination"
 	"github.com/fastagi/fastbuild/api/pkg/response"
 )
+
+// operatorSearchColumns are the columns the operator organization list matches `q` against.
+var operatorSearchColumns = search.MustColumns("name", "slug")
 
 // OperatorOrganizationResponse is the platform-operator view of one organization.
 type OperatorOrganizationResponse struct {
@@ -147,8 +151,7 @@ func (r *repository) operatorList(
 	}
 	scope := db.Model(&OrganizationPO{})
 	if query != "" {
-		pattern := "%" + escapeOperatorLike(strings.ToLower(query)) + "%"
-		scope = scope.Where(`(LOWER(name) LIKE ? ESCAPE '\' OR LOWER(slug) LIKE ? ESCAPE '\')`, pattern, pattern)
+		scope = scope.Where(operatorSearchColumns.Contains(query))
 	}
 	var total int64
 	if countErr := scope.Count(&total).Error; countErr != nil {
@@ -276,8 +279,4 @@ func newOperatorOrganizationResponse(row *OrganizationPO, members int64) Operato
 		CreatedAt:   row.CreatedAt,
 		UpdatedAt:   row.UpdatedAt,
 	}
-}
-
-func escapeOperatorLike(value string) string {
-	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(value)
 }
