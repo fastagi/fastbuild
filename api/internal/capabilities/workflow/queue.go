@@ -534,6 +534,14 @@ func (m *QueueManager) deserializeJob(data []byte) (Job, *JobPayload, error) {
 	return job, &payload, nil
 }
 
+// DecodeJob rebuilds the job carried by a serialized payload the way a worker does: it creates the
+// registered type, through its factory when one is registered, and decodes the queued data into
+// it. It lets a driver outside this package, such as the workflowtest fake, run recorded payloads
+// through their real handlers.
+func (m *QueueManager) DecodeJob(payload []byte) (Job, *JobPayload, error) {
+	return m.deserializeJob(payload)
+}
+
 // Size returns the size of a queue
 func (m *QueueManager) Size(ctx context.Context, queue string) (int64, error) {
 	return m.DefaultDriver().Size(ctx, queue)

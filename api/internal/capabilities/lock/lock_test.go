@@ -11,27 +11,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/fastagi/fastbuild/api/pkg/clocktest"
 )
 
-type fakeClock struct {
-	mu  sync.Mutex
-	now time.Time
-}
-
-func (c *fakeClock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.now
-}
-
-func (c *fakeClock) Advance(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.now = c.now.Add(d)
-}
-
-func newClockedManager() (*Manager, *fakeClock) {
-	clock := &fakeClock{now: time.Unix(1_800_000_000, 0)}
+func newClockedManager() (*Manager, *clocktest.Clock) {
+	clock := clocktest.NewAt(time.Unix(1_800_000_000, 0))
 	store := NewMemoryStore()
 	store.SetClock(clock.Now)
 	return NewManager(store, WithPollInterval(time.Millisecond)), clock

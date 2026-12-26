@@ -219,12 +219,19 @@ that exposes deltas to users owns moderation and policy enforcement before adopt
 
 1. Implement `Provider`; implement `StreamingProvider` only when the adapter has real stream support.
 2. Add provider-specific typed secrets/endpoints to `AIConfig` and register the adapter in
-   `NewManager`.
+   `NewManager`. A project-owned adapter can instead be added with `Manager.RegisterProvider`
+   while the manager is assembled, before it serves requests.
 3. Extend startup validation and `doctor` checks. Do not read environment variables in the adapter.
 4. Apply the same timeout, redirect, byte-limit, error privacy, and request-validation contract.
 5. Add `httptest` coverage for success, provider status, oversized responses, redirects, timeout,
    malformed/truncated streams, and response-body privacy.
 6. Update this document and the AI boundary governance script.
+
+## Testing Code That Calls The Capability
+
+`aitest` provides a scripted provider behind a real `Manager`, so a caller is tested without HTTP:
+queued text replies, stream chunks with the completion event and mid-stream errors, embeddings,
+tool turns, and the recorded requests. See [TESTING_FAKES.md](TESTING_FAKES.md#ai).
 
 ## Verification
 

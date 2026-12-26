@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,19 +12,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
+
+	"github.com/fastagi/fastbuild/api/pkg/clocktest"
 )
-
-// debounceTestClock is a driver clock a test moves forward.
-type debounceTestClock struct{ nanos atomic.Int64 }
-
-func newDebounceTestClock() *debounceTestClock {
-	clock := &debounceTestClock{}
-	clock.nanos.Store(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixNano())
-	return clock
-}
-
-func (c *debounceTestClock) Now() time.Time          { return time.Unix(0, c.nanos.Load()).UTC() }
-func (c *debounceTestClock) Advance(d time.Duration) { c.nanos.Add(int64(d)) }
 
 func debounceTestPayload(t *testing.T, value int) []byte {
 	t.Helper()
@@ -45,7 +34,7 @@ func debounceTestRows(t *testing.T, db *gorm.DB, conditions string, args ...any)
 
 func TestPostgresDebounceConcurrentDispatchesRunOnceWithLatestPayload(t *testing.T) {
 	db := openWorkflowPostgres(t)
-	clock := newDebounceTestClock()
+	clock := clocktest.New()
 	driver, err := NewPostgresDriver(db, WithClock(clock.Now))
 	require.NoError(t, err)
 	recorder := &debounceRecorder{}
@@ -136,7 +125,7 @@ func TestPostgresDebounceKeysAndQueuesAreIndependent(t *testing.T) {
 
 func TestPostgresDebounceMaxWaitCapsPostponement(t *testing.T) {
 	db := openWorkflowPostgres(t)
-	clock := newDebounceTestClock()
+	clock := clocktest.New()
 	started := clock.Now()
 	driver, err := NewPostgresDriver(db, WithClock(clock.Now))
 	require.NoError(t, err)
@@ -190,7 +179,7 @@ func TestPostgresDebounceMaxWaitCapsPostponement(t *testing.T) {
 
 func TestPostgresDebounceDispatchAfterClaimCreatesNewTask(t *testing.T) {
 	db := openWorkflowPostgres(t)
-	clock := newDebounceTestClock()
+	clock := clocktest.New()
 	driver, err := NewPostgresDriver(db, WithClock(clock.Now))
 	require.NoError(t, err)
 	ctx := context.Background()
@@ -227,7 +216,7 @@ func TestPostgresDebounceDispatchAfterClaimCreatesNewTask(t *testing.T) {
 
 func TestPostgresDebounceNeverMergesIntoARetriedTask(t *testing.T) {
 	db := openWorkflowPostgres(t)
-	clock := newDebounceTestClock()
+	clock := clocktest.New()
 	driver, err := NewPostgresDriver(db, WithClock(clock.Now))
 	require.NoError(t, err)
 	ctx := context.Background()

@@ -2,20 +2,15 @@ package commands
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/fastagi/fastbuild/api/pkg/tracedhttp/tracedhttptest"
 )
-
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (fn roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
-	return fn(request)
-}
 
 func TestHealthCheckCommandAcceptsHealthyEndpoint(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
@@ -63,46 +58,22 @@ func TestHealthCheckCommandHonorsTimeout(t *testing.T) {
 func TestHealthCheckCommandDefaultsToLoopbackAndConfiguredPort(t *testing.T) {
 	t.Setenv("SERVER_PORT", "19025")
 	t.Setenv("HEALTHCHECK_URL", "")
-	var requestedURL string
-	command := &HealthCheckCommand{
-		client: &http.Client{
-			Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
-				requestedURL = request.URL.String()
-				return &http.Response{
-					StatusCode: http.StatusOK,
-					Body:       io.NopCloser(strings.NewReader("ok")),
-					Header:     make(http.Header),
-					Request:    request,
-				}, nil
-			}),
-		},
-		getenv: os.Getenv,
-	}
+	transport := tracedhttptest.NewTransport(t)
+	transport.On(http.MethodGet, "http://127.0.0.1:19025/health/live").Respond(http.StatusOK, "ok")
+	command := &HealthCheckCommand{client: transport.Client(), getenv: os.Getenv}
 
 	if err := command.Run(nil); err != nil {
 		t.Fatalf("Run() error = %v, want nil", err)
 	}
-	if requestedURL != "http://127.0.0.1:19025/health/live" {
-		t.Fatalf("request URL = %q, want loopback liveness endpoint", requestedURL)
-	}
+	transport.AssertRequestedTimes(http.MethodGet, "http://127.0.0.1:19025/health/live", 1)
 }
 
 func TestHealthCheckCommandExplicitURLDoesNotDependOnServerPort(t *testing.T) {
 	t.Setenv("SERVER_PORT", "invalid")
 	t.Setenv("HEALTHCHECK_URL", "")
-	command := &HealthCheckCommand{
-		client: &http.Client{
-			Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
-				return &http.Response{
-					StatusCode: http.StatusOK,
-					Body:       io.NopCloser(strings.NewReader("ok")),
-					Header:     make(http.Header),
-					Request:    request,
-				}, nil
-			}),
-		},
-		getenv: os.Getenv,
-	}
+	transport := tracedhttptest.NewTransport(t)
+	transport.On(http.MethodGet, "http://127.0.0.1:19025/health/live").Respond(http.StatusOK, "ok")
+	command := &HealthCheckCommand{client: transport.Client(), getenv: os.Getenv}
 
 	if err := command.Run([]string{"--url=http://127.0.0.1:19025/health/live"}); err != nil {
 		t.Fatalf("Run() error = %v, want explicit URL to bypass SERVER_PORT", err)
