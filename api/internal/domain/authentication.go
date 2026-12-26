@@ -12,6 +12,9 @@ type AuthenticationIdentity struct {
 	Username  string
 	SessionID string
 	Audience  SessionAudience
+	// AuthenticatedAt is when the holder last proved who they are by signing in. Refreshing a
+	// session does not move it. It is nil for sessions issued before the value was recorded.
+	AuthenticatedAt *time.Time
 }
 
 // SessionAudience records which sign-in surface issued a session. A surface accepts only sessions

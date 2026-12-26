@@ -46,6 +46,19 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 - **`NoCompress` sent gzip under `Content-Encoding: identity`.** The compression middleware now
   decides at the first write and leaves such responses, and event streams, uncompressed.
 
+### Security
+
+- **A first single sign-on no longer inherits credentials set by whoever registered the address.**
+  Linking an identity to an existing account whose email was never proven now replaces that
+  account's password and removes its sessions, MFA enrollment, other linked identities, reset
+  tokens and API keys in the same transaction. Before, someone could register with another person's address and keep signing in
+  with their own password after that person arrived through single sign-on. Accounts that
+  completed a password reset, or were created by a provider that verified the address, count as
+  proven. See `UPGRADING.md` for accounts linked before this release.
+- **Deleting an account needs a sign-in from the last 15 minutes.** `DELETE /v1/users/account`
+  answers `403 AUTH.REAUTHENTICATION_REQUIRED` for an older session, so a stolen session cannot
+  delete the account. Refreshing a native session does not count as signing in.
+
 ## v0.28.0 — 2026-12-23
 
 Embeddings and tool calling for the AI capability, rate limits that hold against IPv6 address

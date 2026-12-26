@@ -2,6 +2,7 @@ package user
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -262,6 +263,9 @@ func (h *Handler) ChangePassword(c *gin.Context) {
 func (h *Handler) DeleteAccount(c *gin.Context) {
 	userID, ok := handler.GetUserID(c)
 	if !ok {
+		return
+	}
+	if !requireRecentAuthentication(c, time.Now()) {
 		return
 	}
 

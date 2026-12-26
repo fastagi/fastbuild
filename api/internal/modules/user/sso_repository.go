@@ -6,8 +6,10 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/fastagi/fastbuild/api/internal/domain"
+	infradatabase "github.com/fastagi/fastbuild/api/internal/infra/database"
 )
 
 // SSOOIDCStatePO stores one short-lived single-use OIDC PKCE state/nonce record.
@@ -48,7 +50,14 @@ type ssoRepository interface {
 	CreateOIDCState(ctx context.Context, record *SSOOIDCStatePO) error
 	ConsumeOIDCState(ctx context.Context, providerSlug, stateHash string, now time.Time) (*SSOOIDCStatePO, error)
 	FindUserIdentity(ctx context.Context, providerSlug, subject string) (*UserIdentityPO, error)
-	CreateUserIdentity(ctx context.Context, record *UserIdentityPO) error
+	LinkNewUser(ctx context.Context, record *UserIdentityPO, emailVerified bool) error
+	LinkExistingUser(
+		ctx context.Context,
+		record *UserIdentityPO,
+		replacementPasswordHash string,
+		now time.Time,
+		revoke func(context.Context, uint, time.Time) error,
+	) (bool, error)
 }
 
 type ssoRepo struct {
@@ -118,10 +127,97 @@ func (r *ssoRepo) FindUserIdentity(ctx context.Context, providerSlug, subject st
 	return &po, nil
 }
 
-func (r *ssoRepo) CreateUserIdentity(ctx context.Context, record *UserIdentityPO) error {
+// LinkNewUser attaches an identity to the account just provisioned for it. The address counts as
+// proven only when the provider vouches for it.
+func (r *ssoRepo) LinkNewUser(ctx context.Context, record *UserIdentityPO, emailVerified bool) error {
 	db, err := r.requireDB()
 	if err != nil {
 		return err
 	}
-	return db.WithContext(ctx).Create(record).Error
+	if record == nil || record.UserID == 0 {
+		return domain.ErrInvalidInput
+	}
+	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if emailVerified {
+			if updateErr := tx.Model(&UserPO{}).Where("id = ?", record.UserID).
+				Update("email_verified_at", record.CreatedAt).Error; updateErr != nil {
+				return updateErr
+			}
+		}
+		return tx.Create(record).Error
+	})
+}
+
+// LinkExistingUser attaches a verified identity to an account that already exists with the same
+// email address. An account whose address was never proven may have been registered by someone
+// else to capture this sign-in, so every credential it held is discarded in the same transaction:
+// the password is replaced, sessions are revoked, MFA enrollment and other linked identities are
+// removed, and revoke discards credentials that other starters own. It reports whether
+// credentials were discarded.
+func (r *ssoRepo) LinkExistingUser(
+	ctx context.Context,
+	record *UserIdentityPO,
+	replacementPasswordHash string,
+	now time.Time,
+	revoke func(context.Context, uint, time.Time) error,
+) (bool, error) {
+	db, err := r.requireDB()
+	if err != nil {
+		return false, err
+	}
+	if record == nil || record.UserID == 0 || replacementPasswordHash == "" || revoke == nil {
+		return false, domain.ErrInvalidInput
+	}
+	discarded := false
+	err = infradatabase.RunInTransaction(ctx, db, func(transactionContext context.Context) error {
+		tx := infradatabase.ResolveContextDB(transactionContext, db)
+		var account UserPO
+		if findErr := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&account, record.UserID).Error; findErr != nil {
+			if errors.Is(findErr, gorm.ErrRecordNotFound) {
+				return domain.ErrUserNotFound
+			}
+			return findErr
+		}
+		if account.EmailVerifiedAt == nil {
+			discarded = true
+			if discardErr := discardUserCredentialsDB(tx, account.ID, replacementPasswordHash, now); discardErr != nil {
+				return discardErr
+			}
+			if revokeErr := revoke(transactionContext, account.ID, now); revokeErr != nil {
+				return revokeErr
+			}
+		}
+		return tx.Create(record).Error
+	})
+	if err != nil {
+		return false, err
+	}
+	return discarded, nil
+}
+
+// discardUserCredentialsDB removes every way into an account that this starter owns and marks the
+// address as proven for its new holder.
+func discardUserCredentialsDB(tx *gorm.DB, userID uint, replacementPasswordHash string, now time.Time) error {
+	if err := tx.Model(&UserPO{}).Where("id = ?", userID).Updates(map[string]any{
+		"password":          replacementPasswordHash,
+		"email_verified_at": now,
+		"updated_at":        now,
+	}).Error; err != nil {
+		return err
+	}
+	if err := revokeUserSessionsDB(tx, userID, now, sessionRevocationIdentityLinked); err != nil {
+		return err
+	}
+	for _, credential := range []any{
+		&UserIdentityPO{},
+		&UserMFARecoveryCodePO{},
+		&UserMFAMethodPO{},
+		&MFAChallengePO{},
+		&PasswordResetTokenPO{},
+	} {
+		if err := tx.Where("user_id = ?", userID).Delete(credential).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }

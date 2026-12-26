@@ -614,7 +614,9 @@ paths:
     delete:
       operationId: deleteUserAccount
       summary: Delete the authenticated user's account
-      description: Deletion revokes every session of the account in the same transaction.
+      description: Deletion revokes every session of the account in the same transaction. The session
+        must come from a sign-in within the last 15 minutes; an older one gets
+        `403 AUTH.REAUTHENTICATION_REQUIRED`, and the client signs in again and repeats the request.
       tags:
         - Users
       security:
@@ -625,7 +627,12 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/AuthenticationAccountDisabled'
+          description: '`AUTH.ACCOUNT_DISABLED`, or `AUTH.REAUTHENTICATION_REQUIRED` when the session
+            is older than the recent sign-in window.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -4709,6 +4716,7 @@ components:
         - AUTH.PASSWORD_RESET_TOKEN_INVALID
         - AUTH.PASSWORD_RESET_TOKEN_EXPIRED
         - AUTH.MFA_REQUIRED
+        - AUTH.REAUTHENTICATION_REQUIRED
         - AUTH.MFA_INVALID_CODE
         - AUTH.MFA_CHALLENGE_INVALID
         - AUTH.MFA_ALREADY_ENABLED

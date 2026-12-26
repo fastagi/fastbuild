@@ -50,6 +50,35 @@ processes, then run migrations. Four `FEATURE.*` error codes were added to the O
 enum and to the Web and Admin `ApiErrorCode` maps. A fork that hard-codes the optional starter
 list must add `feature`.
 
+### Medium — Deleting an account needs a recent sign-in
+
+`DELETE /v1/users/account` now answers `403 AUTH.REAUTHENTICATION_REQUIRED` unless the session
+comes from a sign-in within the last 15 minutes. Clients that offer account deletion handle the
+code by sending the user through sign-in and repeating the request. Sessions issued before this
+release have no recorded sign-in time and always get the code once. Run the migrations before
+deploying the new API: it reads `authentication_sessions.authenticated_at`.
+
+### Medium — Single sign-on resets accounts whose email was never proven
+
+When a person arrives through an identity provider that verified their address, and a local account
+with that email exists but is not linked to that identity, the account keeps its credentials only
+if its email was proven: `users.email_verified_at` is set by a completed password reset and by
+provisioning from a provider that verified the address. The migration marks accounts with a
+completed reset. Any other account gets an unusable password and loses its sessions, MFA
+enrollment, other linked identities, reset tokens and API keys; the audit log records
+`sso_link_reset_unverified_credentials`. Such users sign in through the provider, or set a new
+password with a reset.
+
+**Accounts linked before this release are not repaired.** If you ran single sign-on together with
+open registration, an account in `user_identities` may still hold a password, sessions, MFA or API
+keys set by whoever registered the address first. Review accounts that were registered with a
+password before their first identity link (`users.created_at` well before
+`user_identities.created_at`), and reset their credentials.
+
+A starter that issues its own long-lived credentials registers a `user.CredentialRevoker` when it
+activates, as the API key starter does. `apikey.NewHandler` and `user.NewSSOService` take the
+`user.CredentialRevocationPolicy`; run `make wire` if you construct them yourself.
+
 ## v0.28.0 — IPv6 rate limits, AI embeddings and tools, patched dependencies
 
 ### Medium — Rate limits count an IPv6 `/64` as one client

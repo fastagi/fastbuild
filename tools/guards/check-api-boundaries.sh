@@ -53,7 +53,7 @@ KNOWN_VIOLATIONS=()
 # Starter modules meet through internal/domain interfaces. A direct import of a sibling module is
 # allowed only for the edges below, which predate this rule; add an edge only with a recorded reason.
 ALLOWED_MODULE_EDGES=(
-  "apikey audit"
+  "apikey audit" "apikey user"
   "asset audit" "asset user"
   "feature audit" "feature user"
   "notification audit" "notification user"

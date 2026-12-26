@@ -24,6 +24,7 @@ type authenticationSessionRow struct {
 	RefreshExpiresAt *time.Time `gorm:"column:refresh_expires_at"`
 	LastSeenAt       time.Time  `gorm:"column:last_seen_at"`
 	RevokedAt        *time.Time `gorm:"column:revoked_at"`
+	AuthenticatedAt  *time.Time `gorm:"column:authenticated_at"`
 }
 
 func (r *repository) createAuthenticationSession(ctx context.Context, session *AuthenticationSessionPO) error {
@@ -63,6 +64,7 @@ func (r *repository) authenticateSession(
 			"sessions.refresh_expires_at",
 			"sessions.last_seen_at",
 			"sessions.revoked_at",
+			"sessions.authenticated_at",
 			"users.username",
 			"users.status AS user_status",
 			"users.deleted_at AS user_deleted_at",
@@ -125,10 +127,11 @@ func (r *repository) authenticateSession(
 	}
 
 	return &domain.AuthenticationIdentity{
-		UserID:    row.UserID,
-		Username:  row.Username,
-		SessionID: row.SessionID,
-		Audience:  domain.SessionAudience(row.Audience),
+		UserID:          row.UserID,
+		Username:        row.Username,
+		SessionID:       row.SessionID,
+		Audience:        domain.SessionAudience(row.Audience),
+		AuthenticatedAt: row.AuthenticatedAt,
 	}, nil
 }
 
@@ -310,6 +313,8 @@ func (r *repository) rotateNativeSession(
 			IdleExpiresAt:    nextAccessExpiry,
 			RefreshExpiresAt: &refreshExpiry,
 			LastSeenAt:       now,
+			// A refresh proves possession of a token, not the holder, so the sign-in time carries over.
+			AuthenticatedAt: current.AuthenticatedAt,
 		}
 		if err := tx.Create(successor).Error; err != nil {
 			return authenticationPersistenceError("rotate create", err)

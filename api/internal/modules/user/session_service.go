@@ -23,6 +23,7 @@ const (
 	sessionRevocationLogout          = "logout"
 	sessionRevocationPasswordChange  = "password_change"
 	sessionRevocationPasswordReset   = "password_reset"
+	sessionRevocationIdentityLinked  = "identity_linked"
 	sessionRevocationAccountDeleted  = "account_deleted"
 	sessionRevocationAccountDisabled = "account_disabled"
 	sessionRevocationExpired         = "expired"
@@ -109,13 +110,14 @@ func (s *SessionService) Issue(
 	idleExpiresAt := minTime(now.Add(s.policy.SessionIdleTimeout), expiresAt)
 	credential := base64.RawURLEncoding.EncodeToString(credentialBytes)
 	record := &AuthenticationSessionPO{
-		ID:            base64.RawURLEncoding.EncodeToString(sessionIDBytes),
-		UserID:        user.ID,
-		Audience:      string(audience),
-		TokenHash:     crypto.SHA256Hex(credential),
-		ExpiresAt:     expiresAt,
-		IdleExpiresAt: idleExpiresAt,
-		LastSeenAt:    now,
+		ID:              base64.RawURLEncoding.EncodeToString(sessionIDBytes),
+		UserID:          user.ID,
+		Audience:        string(audience),
+		TokenHash:       crypto.SHA256Hex(credential),
+		ExpiresAt:       expiresAt,
+		IdleExpiresAt:   idleExpiresAt,
+		LastSeenAt:      now,
+		AuthenticatedAt: &now,
 	}
 	if err := s.repo.createAuthenticationSession(ctx, record); err != nil {
 		return nil, err
@@ -178,6 +180,7 @@ func (s *SessionService) IssueNative(
 		IdleExpiresAt:    accessExpiresAt,
 		RefreshExpiresAt: &refreshExpiresAt,
 		LastSeenAt:       now,
+		AuthenticatedAt:  &now,
 	}
 	if err := s.repo.createAuthenticationSession(ctx, record); err != nil {
 		return nil, err
@@ -366,6 +369,7 @@ func normalizeSessionRevocationReason(value string) string {
 	case sessionRevocationLogout,
 		sessionRevocationPasswordChange,
 		sessionRevocationPasswordReset,
+		sessionRevocationIdentityLinked,
 		sessionRevocationAccountDeleted,
 		sessionRevocationAccountDisabled,
 		sessionRevocationExpired,

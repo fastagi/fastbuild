@@ -74,6 +74,7 @@ TABLE authentication_sessions
   COLUMN family_id character varying(32) NOT NULL DEFAULT ''::character varying
   COLUMN refresh_token_hash character varying(64)
   COLUMN refresh_expires_at timestamp with time zone
+  COLUMN authenticated_at timestamp with time zone
 
 TABLE feature_overrides
   COLUMN id bigint NOT NULL DEFAULT nextval('feature_overrides_id_seq'::regclass)
@@ -328,6 +329,7 @@ TABLE users
   COLUMN bio character varying(500)
   COLUMN status bigint DEFAULT 1
   COLUMN last_login timestamp with time zone
+  COLUMN email_verified_at timestamp with time zone
 
 TABLE webhook_deliveries
   COLUMN id bigint NOT NULL DEFAULT nextval('webhook_deliveries_id_seq'::regclass)

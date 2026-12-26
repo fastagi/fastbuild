@@ -42,7 +42,7 @@ The Go `user` starter exposes server-side authentication-session endpoints under
 | Profile | `GET /v1/users/profile` | Bearer token | API user |
 | Update profile | `PUT /v1/users/profile` | `{ nickname?, avatar?, phone?, bio? }` | API user |
 | Change password | `PUT /v1/users/password` | `{ old_password, new_password }` | `{ message }`; every session is revoked |
-| Delete account | `DELETE /v1/users/account` | Bearer token | No content (`204`) |
+| Delete account | `DELETE /v1/users/account` | Bearer token from a sign-in in the last 15 minutes, else `403 AUTH.REAUTHENTICATION_REQUIRED` | No content (`204`) |
 
 `access_token` is an opaque, cryptographically random session credential. It is not a JWT and has
 no client-readable claims. The API stores only its SHA-256 hash and resolves identity, account
@@ -330,7 +330,7 @@ The Go `user` starter provides fail-closed OpenID Connect (OIDC) authentication 
 - **Disabled by default (fail-closed)**: `AUTH_SSO_OIDC_PROVIDERS` defaults to empty; `GET /v1/auth/sso/providers` returns `[]` and unknown or disabled providers fail closed with `404 AUTH.SSO_PROVIDER_NOT_FOUND`. `client_secret` is never returned in API responses or logs.
 - **PKCE S256 & single-use state**: `POST /v1/auth/sso/oidc/start` generates CSPRNG `state`, `nonce`, and PKCE `S256` `code_verifier`/`code_challenge` stored with a short TTL (`AUTH_SSO_OIDC_STATE_TTL`, default `10m`). Optional `redirect_uri` overrides are validated against the provider's configured `redirect_uri` / `allowed_redirect_uris`.
 - **Token exchange & ID token verification**: `POST /v1/auth/sso/oidc/callback` atomically consumes the single-use `state`, exchanges the authorization `code` + `code_verifier` over a bounded traced HTTP client (`AUTH_SSO_OIDC_TIMEOUT`, default `10s`), and verifies the ID token signature, `iss`, `aud`, `exp`, and `nonce`.
-- **Account linking & JIT provisioning**: Verified identities resolve an existing `user_identities` link, link to an existing user with a verified matching email, or JIT-provision a new active user with a `user_identities` record. Disabled accounts receive `403 AUTH.ACCOUNT_DISABLED`. If MFA is enabled on the resolved user, an MFA challenge is returned instead of an active session.
+- **Account linking & JIT provisioning**: Verified identities resolve an existing `user_identities` link, link to an existing user with a verified matching email (a local account whose own email was never proven loses its password, sessions, MFA enrollment, other linked identities and API keys at that moment), or JIT-provision a new active user with a `user_identities` record. Disabled accounts receive `403 AUTH.ACCOUNT_DISABLED`. If MFA is enabled on the resolved user, an MFA challenge is returned instead of an active session.
 
 ```dotenv
 AUTH_SSO_OIDC_PROVIDERS=

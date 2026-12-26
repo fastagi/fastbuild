@@ -28,6 +28,8 @@ import (
 )
 
 type memorySSORepo struct {
+	verified   map[uint]bool
+	linkedWith []string
 	states     map[string]*SSOOIDCStatePO
 	identities map[string]*UserIdentityPO
 }
@@ -66,10 +68,26 @@ func (r *memorySSORepo) FindUserIdentity(_ context.Context, providerSlug, subjec
 	return &cp, nil
 }
 
-func (r *memorySSORepo) CreateUserIdentity(_ context.Context, record *UserIdentityPO) error {
+func (r *memorySSORepo) LinkNewUser(_ context.Context, record *UserIdentityPO, emailVerified bool) error {
 	cp := *record
 	r.identities[record.ProviderSlug+":"+record.Subject] = &cp
+	if r.verified == nil {
+		r.verified = map[uint]bool{}
+	}
+	r.verified[record.UserID] = emailVerified
 	return nil
+}
+
+func (r *memorySSORepo) LinkExistingUser(_ context.Context, record *UserIdentityPO, replacementHash string, _ time.Time, _ func(context.Context, uint, time.Time) error) (bool, error) {
+	cp := *record
+	r.identities[record.ProviderSlug+":"+record.Subject] = &cp
+	r.linkedWith = append(r.linkedWith, replacementHash)
+	discard := !r.verified[record.UserID]
+	if r.verified == nil {
+		r.verified = map[uint]bool{}
+	}
+	r.verified[record.UserID] = true
+	return discard, nil
 }
 
 type stubOIDCClient struct {
@@ -108,7 +126,7 @@ func (c *stubOIDCClient) ExchangeAndVerify(
 }
 
 func TestSSOProvidersDisabledByDefaultAndNeverExposeSecret(t *testing.T) {
-	svcEmpty := NewSSOService(newMemorySSORepo(), newMockUserRepo(), &stubMFASessionAuthority{}, nil, &stubOIDCClient{}, &config.Config{})
+	svcEmpty := NewSSOService(newMemorySSORepo(), newMockUserRepo(), &stubMFASessionAuthority{}, nil, &stubOIDCClient{}, nil, &config.Config{})
 	assert.Empty(t, svcEmpty.ListProviders(context.Background()))
 	assert.NotNil(t, svcEmpty.ListProviders(context.Background()))
 
@@ -139,7 +157,7 @@ func TestSSOProvidersDisabledByDefaultAndNeverExposeSecret(t *testing.T) {
 			},
 		},
 	}
-	svc := NewSSOService(newMemorySSORepo(), newMockUserRepo(), &stubMFASessionAuthority{}, nil, &stubOIDCClient{}, cfg)
+	svc := NewSSOService(newMemorySSORepo(), newMockUserRepo(), &stubMFASessionAuthority{}, nil, &stubOIDCClient{}, nil, cfg)
 	providers := svc.ListProviders(context.Background())
 	require.Len(t, providers, 1)
 	assert.Equal(t, SSOProviderSummary{Slug: "okta", Name: "Okta Enterprise"}, providers[0])
@@ -187,7 +205,7 @@ func TestSSOPKCEStartSingleUseStateAndJITLinking(t *testing.T) {
 			},
 		},
 	}
-	svc := NewSSOService(ssoRepo, userRepo, sessions, nil, oidcStub, cfg)
+	svc := NewSSOService(ssoRepo, userRepo, sessions, nil, oidcStub, nil, cfg)
 	svc.now = func() time.Time { return now }
 
 	// Disallowed redirect_uri fails closed.
@@ -312,7 +330,7 @@ func TestSSOCallbackRespectsMFA(t *testing.T) {
 			EmailVerified: true,
 		},
 	}
-	ssoSvc := NewSSOService(newMemorySSORepo(), userRepo, sessions, mfaSvc, oidcStub, cfg)
+	ssoSvc := NewSSOService(newMemorySSORepo(), userRepo, sessions, mfaSvc, oidcStub, nil, cfg)
 	ssoSvc.now = func() time.Time { return now }
 
 	started, err := ssoSvc.StartOIDC(ctx, &SSOOIDCStartRequest{Provider: "okta"})
@@ -412,7 +430,7 @@ func TestVerifyOIDCIDTokenRS256AndES256(t *testing.T) {
 
 func TestSSOHandlerEndpoints(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	ssoSvc := NewSSOService(newMemorySSORepo(), newMockUserRepo(), &stubMFASessionAuthority{}, nil, &stubOIDCClient{}, &config.Config{})
+	ssoSvc := NewSSOService(newMemorySSORepo(), newMockUserRepo(), &stubMFASessionAuthority{}, nil, &stubOIDCClient{}, nil, &config.Config{})
 	h := NewHandler(nil, nil, nil, nil, nil, newAuthAbuseGuard(config.AuthenticationRateLimitConfig{}), nil, ssoSvc)
 	h.RegisterErrorMappings(response.DefaultErrorMapper)
 

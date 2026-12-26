@@ -30,6 +30,7 @@ const (
 	CodePasswordResetTokenInvalid = "AUTH.PASSWORD_RESET_TOKEN_INVALID"
 	CodePasswordResetTokenExpired = "AUTH.PASSWORD_RESET_TOKEN_EXPIRED"
 	CodeMFARequired               = "AUTH.MFA_REQUIRED"
+	CodeReauthenticationRequired  = "AUTH.REAUTHENTICATION_REQUIRED"
 	CodeMFAInvalidCode            = "AUTH.MFA_INVALID_CODE"
 	CodeMFAChallengeInvalid       = "AUTH.MFA_CHALLENGE_INVALID"
 	CodeMFAAlreadyEnabled         = "AUTH.MFA_ALREADY_ENABLED"
@@ -130,6 +131,7 @@ func ErrorCodes() []string {
 		CodePasswordResetTokenInvalid,
 		CodePasswordResetTokenExpired,
 		CodeMFARequired,
+		CodeReauthenticationRequired,
 		CodeMFAInvalidCode,
 		CodeMFAChallengeInvalid,
 		CodeMFAAlreadyEnabled,

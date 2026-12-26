@@ -6,6 +6,7 @@ import (
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
 	"github.com/fastagi/fastbuild/api/internal/infra/middleware"
 	"github.com/fastagi/fastbuild/api/internal/infra/router"
+	"github.com/fastagi/fastbuild/api/internal/modules/user"
 	"github.com/fastagi/fastbuild/api/internal/starter/assembly"
 	"github.com/fastagi/fastbuild/api/pkg/handler"
 	"github.com/fastagi/fastbuild/api/pkg/pagination"
@@ -14,18 +15,27 @@ import (
 
 // Handler handles API key HTTP requests.
 type Handler struct {
-	service Service
+	service     Service
+	revoker     user.CredentialRevoker
+	credentials *user.CredentialRevocationPolicy
 }
 
 var (
 	_ assembly.Module           = (*Handler)(nil)
 	_ assembly.RouteModule      = (*Handler)(nil)
 	_ assembly.MiddlewareModule = (*Handler)(nil)
+	_ assembly.ActivationModule = (*Handler)(nil)
 )
 
 // NewHandler creates a new API key handler.
-func NewHandler(service Service) *Handler {
-	return &Handler{service: service}
+func NewHandler(service Service, repo *repository, credentials *user.CredentialRevocationPolicy) *Handler {
+	return &Handler{service: service, revoker: repo, credentials: credentials}
+}
+
+// Activate revokes a user's keys together with the account's other credentials, only when the
+// starter is selected.
+func (h *Handler) Activate() error {
+	return h.credentials.Register(h.revoker)
 }
 
 // Name returns the module name.

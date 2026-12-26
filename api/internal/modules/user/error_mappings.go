@@ -19,6 +19,7 @@ func (h *Handler) RegisterErrorMappings(mapper *response.ErrorMapper) {
 	mapper.Register(domain.ErrEmailAlreadyExists, http.StatusConflict, domain.CodeEmailAlreadyExists)
 	mapper.Register(domain.ErrUsernameAlreadyExists, http.StatusConflict, domain.CodeUsernameAlreadyExists)
 	mapper.Register(domain.ErrMFARequired, http.StatusUnauthorized, domain.CodeMFARequired)
+	mapper.Register(domain.ErrReauthenticationRequired, http.StatusForbidden, domain.CodeReauthenticationRequired)
 	mapper.Register(domain.ErrMFAInvalidCode, http.StatusUnauthorized, domain.CodeMFAInvalidCode)
 	mapper.Register(domain.ErrMFAChallengeInvalid, http.StatusUnauthorized, domain.CodeMFAChallengeInvalid)
 	mapper.Register(domain.ErrMFAAlreadyEnabled, http.StatusConflict, domain.CodeMFAAlreadyEnabled)
