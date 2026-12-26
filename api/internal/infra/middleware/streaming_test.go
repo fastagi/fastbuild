@@ -336,3 +336,63 @@ func TestCompressLeavesStreamingRoutesAlone(t *testing.T) {
 		}
 	})
 }
+
+type routeValueKey struct{}
+
+func TestStreamingKeepsContextValuesSetByRouteMiddleware(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	engine.Use(Timeout(testGlobalTimeout))
+	// Stands in for organization, audit, and feature middleware, which run after the global
+	// timeout and store what they resolved in the request context.
+	engine.Use(func(c *gin.Context) {
+		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), routeValueKey{}, "org_42"))
+		c.Next()
+	})
+	engine.GET("/stream", Streaming(testStreamLimit, func(c *gin.Context) {
+		value, _ := c.Request.Context().Value(routeValueKey{}).(string)
+		// The value must still be there after the global deadline has passed.
+		time.Sleep(testGlobalTimeout * 2)
+		if err := c.Request.Context().Err(); err != nil {
+			c.String(http.StatusInternalServerError, "context ended early: %v", err)
+			return
+		}
+		c.String(http.StatusOK, value)
+	}))
+
+	recorder := httptest.NewRecorder()
+	engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/stream", nil))
+
+	if recorder.Code != http.StatusOK || recorder.Body.String() != "org_42" {
+		t.Fatalf("status %d body %q: the streaming handler lost a context value set by route middleware",
+			recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestStreamingStillEndsWhenTheClientGoesAway(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	engine.Use(Timeout(testGlobalTimeout))
+	ended := make(chan error, 1)
+	engine.GET("/stream", Streaming(testStreamLimit, func(c *gin.Context) {
+		<-c.Request.Context().Done()
+		ended <- context.Cause(c.Request.Context())
+	}))
+
+	clientCtx, disconnect := context.WithCancel(context.Background())
+	request := httptest.NewRequest(http.MethodGet, "/stream", nil).WithContext(clientCtx)
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		disconnect()
+	}()
+	engine.ServeHTTP(httptest.NewRecorder(), request)
+
+	select {
+	case cause := <-ended:
+		if cause != context.Canceled {
+			t.Fatalf("cause = %v, want the client's cancellation", cause)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stream did not end when the client disconnected")
+	}
+}

@@ -22,6 +22,9 @@ ran, err := locks.TryRun(ctx, "invoice-export:"+organizationID, time.Minute,
 `TryRun` returns `false` without running the function when another holder owns the lock. While the
 function runs, the lease is renewed three times per TTL. If a renewal finds the lease gone, the
 function's context is canceled with `lock.ErrLost` as its cause and `TryRun` returns `lock.ErrLost`.
+When renewals fail without an answer, for example because the database is unreachable, the context
+is canceled no later than the lease can have expired, measured on the local clock from when the
+last successful acquire or renew was sent.
 
 | Call | Behavior |
 |---|---|

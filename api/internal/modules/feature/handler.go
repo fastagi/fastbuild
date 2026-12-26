@@ -68,7 +68,7 @@ func (h *Handler) List(c *gin.Context) {
 	listFlags(c, h.service, domain.FeatureSubject{
 		UserID:         organization.UserID,
 		OrganizationID: organization.OrganizationID,
-	})
+	}, organizationAudience)
 }
 
 // SetOrganizationOverride creates or replaces the active organization's override; owner/admin only.
@@ -120,13 +120,42 @@ func manageableOrganization(c *gin.Context) (domain.OrganizationContext, bool) {
 	return organization, true
 }
 
-func listFlags(c *gin.Context, service Service, subject domain.FeatureSubject) {
+// listAudience says who reads a flag list.
+type listAudience int
+
+const (
+	// organizationAudience is a member of the active organization.
+	organizationAudience listAudience = iota
+	// operatorAudience is a platform operator.
+	operatorAudience
+)
+
+func listFlags(c *gin.Context, service Service, subject domain.FeatureSubject, audience listAudience) {
 	states, err := service.ListFlags(c.Request.Context(), subject)
 	if err != nil {
 		response.HandleError(c, "Failed to load feature flags", err)
 		return
 	}
-	response.Success(c, toFeatureFlagResponses(states))
+	flags := toFeatureFlagResponses(states)
+	if audience == organizationAudience {
+		hideOperatorActors(flags)
+	}
+	response.Success(c, flags)
+}
+
+// hideOperatorActors removes who set an app or user override. Operators set those, and an
+// organization member has no business learning an operator's user ID.
+func hideOperatorActors(flags []*FeatureFlagResponse) {
+	for _, flag := range flags {
+		if flag == nil {
+			continue
+		}
+		for _, override := range flag.Overrides {
+			if override != nil && override.Scope != domain.FeatureScopeOrganization {
+				override.UpdatedBy = nil
+			}
+		}
+	}
 }
 
 func setOverride(c *gin.Context, service Service, target domain.FeatureTarget) {

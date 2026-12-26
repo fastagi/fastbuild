@@ -94,6 +94,9 @@ type Held struct {
 
 	mu    sync.Mutex
 	lease Lease
+	// heldUntil is a local-clock bound on the lease: the time the last successful acquire or
+	// renew was sent, plus the TTL. The store's expiry is never earlier than this.
+	heldUntil time.Time
 }
 
 // Name returns the lock name.
@@ -116,14 +119,22 @@ func (h *Held) ExpiresAt() time.Time {
 // Renew extends the lease by its original TTL. It returns ErrLost when the lease already expired
 // or another holder took the lock; the caller must then stop the protected work.
 func (h *Held) Renew(ctx context.Context) error {
+	sent := time.Now()
 	lease, err := h.manager.store.Renew(ctx, h.name, h.owner, h.ttl)
 	if err != nil {
 		return err
 	}
 	h.mu.Lock()
 	h.lease = lease
+	h.heldUntil = sent.Add(h.ttl)
 	h.mu.Unlock()
 	return nil
+}
+
+func (h *Held) localDeadline() time.Time {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.heldUntil
 }
 
 // Release frees the lock. It still runs when ctx is already canceled, so a stopped caller does
@@ -220,25 +231,28 @@ func (m *Manager) runHeld(ctx context.Context, held *Held, fn func(context.Conte
 }
 
 // keepAlive renews the lease until ctx ends. It cancels with ErrLost when the store reports the
-// lease gone, or when renewals keep failing past the lease's own lifetime.
+// lease gone, and no later than the moment the lease can have expired: a renewal that is still
+// failing or hanging when the local deadline passes does not keep the work running.
 func (h *Held) keepAlive(ctx context.Context, cancel context.CancelCauseFunc) {
 	interval := h.ttl / renewalsPerTTL
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
-	lastRenewed := time.Now()
 	for {
+		expiry := time.NewTimer(time.Until(h.localDeadline()))
 		select {
 		case <-ctx.Done():
+			expiry.Stop()
+			return
+		case <-expiry.C:
+			cancel(ErrLost)
 			return
 		case <-ticker.C:
+			expiry.Stop()
 		}
-		renewCtx, stop := context.WithTimeout(ctx, interval)
+		renewCtx, stop := context.WithDeadline(ctx, h.localDeadline())
 		err := h.Renew(renewCtx)
 		stop()
-		switch {
-		case err == nil:
-			lastRenewed = time.Now()
-		case errors.Is(err, ErrLost), time.Since(lastRenewed) >= h.ttl:
+		if errors.Is(err, ErrLost) || (err != nil && !time.Now().Before(h.localDeadline())) {
 			cancel(ErrLost)
 			return
 		}
@@ -246,11 +260,12 @@ func (h *Held) keepAlive(ctx context.Context, cancel context.CancelCauseFunc) {
 }
 
 func (m *Manager) tryAcquire(ctx context.Context, name, owner string, ttl time.Duration) (*Held, bool, error) {
+	sent := time.Now()
 	lease, ok, err := m.store.Acquire(ctx, name, owner, ttl)
 	if err != nil || !ok {
 		return nil, false, err
 	}
-	return &Held{manager: m, name: name, owner: owner, ttl: ttl, lease: lease}, true, nil
+	return &Held{manager: m, name: name, owner: owner, ttl: ttl, lease: lease, heldUntil: sent.Add(ttl)}, true, nil
 }
 
 func (m *Manager) validate(name string, ttl time.Duration) error {

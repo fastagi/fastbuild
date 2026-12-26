@@ -263,3 +263,25 @@ func TestRegisterMiddlewareGivesEveryRouteAnEvaluationScope(t *testing.T) {
 		assert.Equal(t, request, store.loadCount(), "one query per request, none shared between requests")
 	}
 }
+
+func TestHideOperatorActorsKeepsOnlyOrganizationActors(t *testing.T) {
+	operator, admin := uint(7), uint(42)
+	flags := []*FeatureFlagResponse{{
+		Name: "billing.new_checkout",
+		Overrides: []*FeatureOverrideResponse{
+			{Scope: domain.FeatureScopeApp, UpdatedBy: &operator},
+			{Scope: domain.FeatureScopeUser, UpdatedBy: &operator},
+			{Scope: domain.FeatureScopeOrganization, UpdatedBy: &admin},
+		},
+	}, nil}
+
+	hideOperatorActors(flags)
+
+	overrides := flags[0].Overrides
+	if overrides[0].UpdatedBy != nil || overrides[1].UpdatedBy != nil {
+		t.Fatal("an organization member must not see who set an app or user override")
+	}
+	if overrides[2].UpdatedBy == nil || *overrides[2].UpdatedBy != admin {
+		t.Fatal("the organization's own override keeps its actor")
+	}
+}

@@ -959,7 +959,9 @@ func (d *MemoryDriver) scheduleDelayed(ctx context.Context, queue string, payloa
 // replaces its payload and postpones it; otherwise it starts one, which takes a slot of the delayed
 // delivery budget until it is delivered. The waiting delivery outlives the dispatching context and
 // is dropped only when the driver closes. With WithAfterCommit and a transaction in ctx the
-// dispatch joins the burst after the commit. It returns the ID carried by payload.
+// dispatch joins the burst after the commit. It returns the ID carried by payload, which is the
+// ID of the task that runs only if no later dispatch replaces it; the PostgreSQL driver instead
+// keeps one stable task ID for the whole burst.
 func (d *MemoryDriver) PushTaskDebounced(ctx context.Context, queue string, payload []byte, debounce DebounceOptions) (string, error) {
 	if err := debounce.validate(); err != nil {
 		return "", err

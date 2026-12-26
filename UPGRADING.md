@@ -23,6 +23,9 @@ table every scheduled run fails and logs `schedule.run_failed`.
   `schedules.NewPostgresLeaseLocker`, or the lock capability directly (`api/docs/LOCK.md`).
 - A worker that dies mid-run now blocks that schedule on other replicas for up to one minute.
 - Workers no longer need a direct or session-mode connection.
+- The old and the new lock do not exclude each other. During a rolling deploy a schedule can run
+  once on an old worker and once on a new one in the same minute. Every built-in schedule is
+  idempotent and bounded; stop old workers first if a custom schedule is not.
 
 ### Medium — The queue writes new `workflow_tasks` columns
 

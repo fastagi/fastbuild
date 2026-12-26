@@ -60,17 +60,28 @@ func Streaming(limit time.Duration, next gin.HandlerFunc) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		handler.MarkStreaming(c)
 
-		// Start from the context that predates the global deadline; it still ends when the
-		// client disconnects.
-		base := c.Request.Context()
+		// A deadline cannot be extended, so the global one has to go. Keep everything route
+		// middleware stored in the context (organization, audit, feature scope) by detaching
+		// the current context from its deadline, then re-attach the cancellation of the
+		// context that predates the global deadline: it still ends when the client goes away.
+		current := c.Request.Context()
+		base := current
 		if stored, ok := c.Get(requestBaseContextKey); ok {
 			if original, ok := stored.(context.Context); ok {
 				base = original
 			}
 		}
 
-		cancellable, cancelCause := context.WithCancelCause(base)
+		cancellable, cancelCause := context.WithCancelCause(context.WithoutCancel(current))
 		defer cancelCause(nil)
+		if base != current {
+			stopBase := context.AfterFunc(base, func() { cancelCause(context.Cause(base)) })
+			defer stopBase()
+		} else {
+			// No global deadline was installed, so the current context is safe to follow.
+			stopCurrent := context.AfterFunc(current, func() { cancelCause(context.Cause(current)) })
+			defer stopCurrent()
+		}
 		ctx, cancel := context.WithTimeoutCause(cancellable, limit, ErrStreamDurationExceeded)
 		defer cancel()
 

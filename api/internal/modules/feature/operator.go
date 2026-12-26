@@ -31,7 +31,7 @@ func (h *OperatorHandler) List(c *gin.Context) {
 	if !httphandler.BindQuery(c, &query) {
 		return
 	}
-	listFlags(c, h.service, domain.FeatureSubject{UserID: query.UserID})
+	listFlags(c, h.service, domain.FeatureSubject{UserID: query.UserID}, operatorAudience)
 }
 
 // SetAppOverride creates or replaces the app-wide override of one flag.

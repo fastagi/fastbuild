@@ -227,6 +227,37 @@ func TestTryRunCancelsTheWorkWhenTheLeaseIsLost(t *testing.T) {
 	require.ErrorIs(t, err, ErrLost, "a caller must learn that its work ran past the lease")
 }
 
+// failingStore accepts acquisitions and then fails every renewal with a transient error, as when
+// the database becomes unreachable from one replica only.
+type failingStore struct{ *MemoryStore }
+
+func (failingStore) Renew(ctx context.Context, _, _ string, _ time.Duration) (Lease, error) {
+	<-ctx.Done() // A hung statement returns only when its deadline passes.
+	return Lease{}, errors.New("database unreachable")
+}
+
+func TestTryRunCancelsTheWorkByTheTimeTheLeaseCanExpire(t *testing.T) {
+	manager := NewManager(failingStore{NewMemoryStore()})
+	ttl := 300 * time.Millisecond
+	started := time.Now()
+
+	var canceledAfter time.Duration
+	ok, err := manager.TryRun(context.Background(), "export", ttl,
+		func(ctx context.Context, _ *Held) error {
+			select {
+			case <-ctx.Done():
+				canceledAfter = time.Since(started)
+				return nil
+			case <-time.After(10 * time.Second):
+				return errors.New("the work kept running after its lease could have expired")
+			}
+		})
+	assert.True(t, ok)
+	require.ErrorIs(t, err, ErrLost)
+	// Another holder may take the lock once the TTL has passed, so the work must not run on.
+	assert.LessOrEqual(t, canceledAfter, ttl+100*time.Millisecond)
+}
+
 func TestTryRunReturnsTheWorkErrorAndStillReleases(t *testing.T) {
 	manager := NewManager(NewMemoryStore())
 	boom := errors.New("boom")
