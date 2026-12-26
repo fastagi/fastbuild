@@ -44,4 +44,8 @@ type Application struct {
 	WebhookTester          domain.WebhookTester
 	WebhookMaintainer      domain.WebhookMaintainer
 	OperatorGrants         domain.OperatorGrantStore
+	// MFASecretReencrypter and WebhookSecretReencrypter move stored ciphertexts to the current
+	// encryption key after a key rotation.
+	MFASecretReencrypter     domain.MFASecretReencrypter
+	WebhookSecretReencrypter domain.WebhookSecretReencrypter
 }

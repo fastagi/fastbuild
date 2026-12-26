@@ -32,8 +32,19 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   returns migration SQL for the column, its GIN index, and an optional `pg_trgm` index. The
   operator user and organization lists use it with unchanged behavior. See `api/docs/SEARCH.md`.
 
+- **Encryption key rotation.** `AUTH_MFA_PREVIOUS_ENCRYPTION_KEYS` and
+  `WEBHOOK_PREVIOUS_ENCRYPTION_KEYS` keep retired keys readable while `AUTH_MFA_ENCRYPTION_KEY`
+  and `WEBHOOK_ENCRYPTION_KEY` encrypt everything new. `fastbuild keys:reencrypt` moves stored
+  MFA and webhook secrets to the current key in batches while the API serves traffic, and is safe
+  to interrupt and repeat. `crypto.KeyRing` is the shared implementation. Until now, replacing the
+  MFA key made every enrolled user's MFA unusable. See `api/docs/KEY_ROTATION.md`.
+
 ### Changed
 
+- **Stored MFA and webhook secrets carry a key identifier.** New ciphertexts are written as
+  `fbk1.<key id>.<base64>`, still AES-256-GCM with a random nonce. Ciphertexts written by earlier
+  releases keep decrypting and need no migration, but an earlier release cannot read the new
+  format.
 - **Schedules hold a lease instead of an advisory lock.** Built-in schedules no longer take a
   PostgreSQL session advisory lock on a dedicated connection. Workers now run through a
   transaction-mode pooler and need no spare pool connection per running schedule.

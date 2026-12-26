@@ -5,6 +5,7 @@ package config
 import (
 	"fmt"
 	"net/url"
+	"reflect"
 	"strings"
 	"time"
 	"unicode"
@@ -150,11 +151,17 @@ func validateAssetConfig(asset AssetConfig, selected, localTransfers bool) error
 
 func validateWebhookConfig(cfg *Config, selected bool) error {
 	webhook := cfg.Webhook
-	if !selected && webhook == (WebhookConfig{}) {
+	if !selected && reflect.DeepEqual(webhook, WebhookConfig{}) {
 		return nil
 	}
-	if selected && len(strings.TrimSpace(webhook.EncryptionKey)) < 32 {
-		return fmt.Errorf("WEBHOOK_ENCRYPTION_KEY must be at least 32 characters when the webhook starter is selected")
+	if selected && len(strings.TrimSpace(webhook.EncryptionKey)) < minEncryptionKeyLength {
+		return fmt.Errorf("WEBHOOK_ENCRYPTION_KEY must be at least %d characters when the webhook starter is selected", minEncryptionKeyLength)
+	}
+	if err := validatePreviousEncryptionKeys(
+		"WEBHOOK_PREVIOUS_ENCRYPTION_KEYS", "WEBHOOK_ENCRYPTION_KEY",
+		webhook.EncryptionKey, webhook.PreviousEncryptionKeys,
+	); err != nil {
+		return err
 	}
 	if webhook.RequestTimeout <= 0 || webhook.RequestTimeout > 30*time.Second {
 		return fmt.Errorf("WEBHOOK_REQUEST_TIMEOUT must be greater than 0 and no more than 30s")

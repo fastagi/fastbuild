@@ -43,6 +43,25 @@ custom `StreamingProvider` must emit a terminal chunk.
 `MIDDLEWARE_STREAM_MAX_DURATION` is optional. Raise reverse-proxy read timeouts on streaming
 paths to at least that value.
 
+### Medium — MFA and webhook secrets are stored in a new format
+
+MFA secrets and webhook signing secrets written by this release start with `fbk1.<key id>.`, so
+that their encryption key can be rotated (`api/docs/KEY_ROTATION.md`). No migration and no
+configuration change is required: existing rows keep decrypting with the same
+`AUTH_MFA_ENCRYPTION_KEY` and `WEBHOOK_ENCRYPTION_KEY`.
+
+- An earlier release cannot read the new format. During a rolling deploy, an old process
+  answers `503` for an MFA enrollment, and cannot deliver to a webhook endpoint, that a new process
+  just wrote. Finish the rollout before relying on either, and before running
+  `fastbuild keys:reencrypt`. After a rollback, secrets written since the upgrade stay
+  unreadable until you roll forward again.
+- Existing rows are not rewritten by the upgrade. `fastbuild keys:reencrypt` converts them; you
+  only need it when you rotate a key.
+- `config.WebhookConfig` now holds a slice and is no longer comparable with `==`. Use
+  `reflect.DeepEqual` if a fork compared it.
+- A fork that called `crypto.NewAESEncryptorFromString` for its own stored data is unaffected.
+  Move it to `crypto.NewKeyRing` to get rotation; the key ring reads what the encryptor wrote.
+
 ### Low — The `feature` starter is opt-in
 
 Enable it with `OPTIONAL_STARTERS=organization,feature` for the API, migration, and seeder

@@ -164,6 +164,7 @@ Capabilities should not gain HTTP files merely to match that template.
 | Text search predicates | [docs/SEARCH.md](docs/SEARCH.md) |
 | Cache capability | [docs/CACHE.md](docs/CACHE.md) |
 | Authentication | [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) |
+| Encryption key rotation | [docs/KEY_ROTATION.md](docs/KEY_ROTATION.md) |
 | Observability/privacy | [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) |
 | Benchmarks and k6 load baseline | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) |
 | Middleware | [docs/MIDDLEWARE.md](docs/MIDDLEWARE.md) |

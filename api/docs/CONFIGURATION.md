@@ -202,8 +202,12 @@ and the `__Host-` prefix is rejected outside production because it requires a `S
 
 Selecting `webhook` requires `WEBHOOK_ENCRYPTION_KEY` with at least 32 characters. It protects
 endpoint signing secrets at rest and must be supplied from the deployment secret store. Keep the
-same key available to HTTP replicas, workers, replay/prune jobs, and migration-safe rollback windows;
-changing it without an explicit data-key migration makes existing endpoints unreadable.
+same key available to HTTP replicas, workers, replay/prune jobs, and migration-safe rollback windows.
+To change it, list the old key in `WEBHOOK_PREVIOUS_ENCRYPTION_KEYS` and follow
+[KEY_ROTATION.md](KEY_ROTATION.md); replacing the key without that makes existing endpoints unreadable.
+`AUTH_MFA_ENCRYPTION_KEY` and `AUTH_MFA_PREVIOUS_ENCRYPTION_KEYS` rotate the same way. A
+previous-key list is comma-separated, holds at most 8 keys of at least 32 characters each, and is
+rejected at startup when it has an empty or repeated entry or its current key is unset.
 
 `WEBHOOK_REQUEST_TIMEOUT` bounds each receiver call and defaults to `15s` with a hard maximum of
 `30s`. `WEBHOOK_MAX_RESPONSE_BYTES` bounds response draining and defaults to 65,536 bytes. Responses
