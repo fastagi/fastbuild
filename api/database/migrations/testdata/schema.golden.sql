@@ -75,6 +75,19 @@ TABLE authentication_sessions
   COLUMN refresh_token_hash character varying(64)
   COLUMN refresh_expires_at timestamp with time zone
 
+TABLE feature_overrides
+  COLUMN id bigint NOT NULL DEFAULT nextval('feature_overrides_id_seq'::regclass)
+  COLUMN flag character varying(96) NOT NULL
+  COLUMN scope_type character varying(24) NOT NULL
+  COLUMN scope_id bigint NOT NULL
+  COLUMN organization_id bigint
+  COLUMN user_id bigint
+  COLUMN enabled boolean NOT NULL
+  COLUMN version bigint NOT NULL
+  COLUMN updated_by bigint
+  COLUMN created_at timestamp with time zone NOT NULL
+  COLUMN updated_at timestamp with time zone NOT NULL
+
 TABLE mfa_challenges
   COLUMN id character varying(32) NOT NULL
   COLUMN user_id bigint NOT NULL
@@ -443,6 +456,13 @@ CONSTRAINT assets.fk_assets_user FOREIGN KEY (user_id) REFERENCES users(id) ON U
 CONSTRAINT audit_logs.audit_logs_pkey PRIMARY KEY (id)
 CONSTRAINT authentication_sessions.authentication_sessions_pkey PRIMARY KEY (id)
 CONSTRAINT authentication_sessions.chk_authentication_sessions_audience CHECK (((audience)::text = ANY ((ARRAY['user'::character varying, 'operator'::character varying])::text[])))
+CONSTRAINT feature_overrides.feature_overrides_flag_check CHECK (((length((flag)::text) >= 1) AND (length((flag)::text) <= 96)))
+CONSTRAINT feature_overrides.feature_overrides_pkey PRIMARY KEY (id)
+CONSTRAINT feature_overrides.feature_overrides_scope_owner_check CHECK (((((scope_type)::text = 'app'::text) AND (scope_id = 0) AND (organization_id IS NULL) AND (user_id IS NULL)) OR (((scope_type)::text = 'organization'::text) AND (organization_id IS NOT NULL) AND (scope_id = organization_id) AND (user_id IS NULL)) OR (((scope_type)::text = 'user'::text) AND (user_id IS NOT NULL) AND (scope_id = user_id) AND (organization_id IS NULL))))
+CONSTRAINT feature_overrides.feature_overrides_scope_type_check CHECK (((scope_type)::text = ANY ((ARRAY['app'::character varying, 'organization'::character varying, 'user'::character varying])::text[])))
+CONSTRAINT feature_overrides.feature_overrides_version_check CHECK ((version > 0))
+CONSTRAINT feature_overrides.fk_feature_overrides_organization FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
+CONSTRAINT feature_overrides.fk_feature_overrides_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT mfa_challenges.mfa_challenges_pkey PRIMARY KEY (id)
 CONSTRAINT migrations.migrations_pkey PRIMARY KEY (id)
 CONSTRAINT notification_deliveries.fk_notifications_deliveries FOREIGN KEY (notification_id) REFERENCES notifications(id) ON UPDATE CASCADE ON DELETE CASCADE
@@ -588,6 +608,11 @@ INDEX CREATE UNIQUE INDEX idx_authentication_sessions_refresh_token_hash ON auth
 INDEX CREATE INDEX idx_authentication_sessions_revoked_at ON authentication_sessions USING btree (revoked_at)
 INDEX CREATE UNIQUE INDEX idx_authentication_sessions_token_hash ON authentication_sessions USING btree (token_hash)
 INDEX CREATE INDEX idx_authentication_sessions_user_id ON authentication_sessions USING btree (user_id)
+INDEX CREATE UNIQUE INDEX feature_overrides_pkey ON feature_overrides USING btree (id)
+INDEX CREATE UNIQUE INDEX idx_feature_overrides_flag_scope ON feature_overrides USING btree (flag, scope_type, scope_id)
+INDEX CREATE INDEX idx_feature_overrides_organization ON feature_overrides USING btree (organization_id) WHERE (organization_id IS NOT NULL)
+INDEX CREATE INDEX idx_feature_overrides_scope ON feature_overrides USING btree (scope_type, scope_id)
+INDEX CREATE INDEX idx_feature_overrides_user ON feature_overrides USING btree (user_id) WHERE (user_id IS NOT NULL)
 INDEX CREATE INDEX idx_mfa_challenges_expires_at ON mfa_challenges USING btree (expires_at)
 INDEX CREATE UNIQUE INDEX idx_mfa_challenges_token_hash ON mfa_challenges USING btree (token_hash)
 INDEX CREATE INDEX idx_mfa_challenges_user_id ON mfa_challenges USING btree (user_id)

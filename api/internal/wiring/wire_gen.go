@@ -18,6 +18,7 @@ import (
 	"github.com/fastagi/fastbuild/api/internal/modules/apikey"
 	"github.com/fastagi/fastbuild/api/internal/modules/asset"
 	"github.com/fastagi/fastbuild/api/internal/modules/audit"
+	"github.com/fastagi/fastbuild/api/internal/modules/feature"
 	"github.com/fastagi/fastbuild/api/internal/modules/notification"
 	"github.com/fastagi/fastbuild/api/internal/modules/operator"
 	"github.com/fastagi/fastbuild/api/internal/modules/organization"
@@ -135,13 +136,22 @@ func InitApplication() (*app.Application, error) {
 	operatorHandler := organization.NewOperatorHandler(organizationRepository)
 	webhookOperatorHandler := webhook.NewOperatorHandler(webhookService)
 	notificationOperatorHandler := notification.NewOperatorHandler(notificationRepository)
+	featureCatalog, err := feature.NewDefaultCatalog()
+	if err != nil {
+		return nil, err
+	}
+	featureRepository := feature.NewRepository(db)
+	featureService := feature.NewService(featureCatalog, featureRepository, configConfig)
+	featureOperatorHandler := feature.NewOperatorHandler(featureService)
 	surfaces := operator.Surfaces{
 		Settings:      settingHandler,
 		Organizations: operatorHandler,
 		Webhooks:      webhookOperatorHandler,
 		Notifications: notificationOperatorHandler,
+		FeatureFlags:  featureOperatorHandler,
 	}
 	handler2 := operator.NewHandler(operatorService, authAbuseGuard, configConfig, surfaces)
+	featureHandler := feature.NewHandler(featureService, accountDeletionPolicy)
 	handlers := &starter.Handlers{
 		Audit:        handler,
 		APIKey:       apikeyHandler,
@@ -154,6 +164,7 @@ func InitApplication() (*app.Application, error) {
 		Usage:        usageHandler,
 		Webhook:      webhookHandler,
 		Operator:     handler2,
+		Feature:      featureHandler,
 	}
 	registry, err := starter.NewConfiguredRegistry(configConfig, migrator, handlers)
 	if err != nil {
@@ -292,13 +303,22 @@ func InitApplicationWithConfig(cfg *config.Config) (*app.Application, error) {
 	operatorHandler := organization.NewOperatorHandler(organizationRepository)
 	webhookOperatorHandler := webhook.NewOperatorHandler(webhookService)
 	notificationOperatorHandler := notification.NewOperatorHandler(notificationRepository)
+	featureCatalog, err := feature.NewDefaultCatalog()
+	if err != nil {
+		return nil, err
+	}
+	featureRepository := feature.NewRepository(db)
+	featureService := feature.NewService(featureCatalog, featureRepository, cfg)
+	featureOperatorHandler := feature.NewOperatorHandler(featureService)
 	surfaces := operator.Surfaces{
 		Settings:      settingHandler,
 		Organizations: operatorHandler,
 		Webhooks:      webhookOperatorHandler,
 		Notifications: notificationOperatorHandler,
+		FeatureFlags:  featureOperatorHandler,
 	}
 	handler2 := operator.NewHandler(operatorService, authAbuseGuard, cfg, surfaces)
+	featureHandler := feature.NewHandler(featureService, accountDeletionPolicy)
 	handlers := &starter.Handlers{
 		Audit:        handler,
 		APIKey:       apikeyHandler,
@@ -311,6 +331,7 @@ func InitApplicationWithConfig(cfg *config.Config) (*app.Application, error) {
 		Usage:        usageHandler,
 		Webhook:      webhookHandler,
 		Operator:     handler2,
+		Feature:      featureHandler,
 	}
 	registry, err := starter.NewConfiguredRegistry(cfg, migrator, handlers)
 	if err != nil {

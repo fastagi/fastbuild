@@ -55,8 +55,9 @@ KNOWN_VIOLATIONS=()
 ALLOWED_MODULE_EDGES=(
   "apikey audit"
   "asset audit" "asset user"
+  "feature audit" "feature user"
   "notification audit" "notification user"
-  "operator audit" "operator notification" "operator organization" "operator setting" "operator user" "operator webhook"
+  "operator audit" "operator feature" "operator notification" "operator organization" "operator setting" "operator user" "operator webhook"
   "organization audit" "organization user"
   "permission audit" "permission organization"
   "setting audit" "setting organization" "setting user"
