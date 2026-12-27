@@ -64,12 +64,15 @@ def main() -> int:
             "SKIP LOCKED",
             "notification-email-<delivery_id>",
             "GET /v1/notification-status",
+            "GET /v1/notification-events",
             "PUT /v1/notification-read-state",
             "GET/PUT /api/notification-preferences",
             "private, no-store",
             "NOTIFICATION.NOT_FOUND",
             "NOTIFICATION.IDEMPOTENCY_CONFLICT",
             "NOTIFICATION.INVALID_CHANNEL",
+            "NOTIFICATION.STREAM_LIMIT_REACHED",
+            "NOTIFICATION.STREAM_CAPACITY_REACHED",
             "Deliberate Deferrals",
         ),
     )
@@ -157,12 +160,23 @@ def main() -> int:
     )
     require_all(
         failures,
+        "api/internal/modules/notification/stream.go",
+        (
+            "s.changes.Subscribe(ctx, UserTopic(userID))",
+            "s.sessions.VerifySession(ctx, sessionID)",
+            "s.limiter.Acquire(",
+        ),
+    )
+    require_all(
+        failures,
         "api/internal/modules/notification/routes.go",
         (
             'WithMiddleware("auth")',
             'GET("/notifications"',
             'PATCH("/notifications/:id"',
             'GET("/notification-status"',
+            'GET("/notification-events"',
+            "middleware.Streaming(",
             'PUT("/notification-read-state"',
             'GET("/notification-preferences"',
             'PUT("/notification-preferences"',
@@ -229,6 +243,8 @@ def main() -> int:
             '"NOTIFICATION.NOT_FOUND"',
             '"NOTIFICATION.IDEMPOTENCY_CONFLICT"',
             '"NOTIFICATION.INVALID_CHANNEL"',
+            '"NOTIFICATION.STREAM_LIMIT_REACHED"',
+            '"NOTIFICATION.STREAM_CAPACITY_REACHED"',
         ),
     )
     require_all(
@@ -270,6 +286,7 @@ def main() -> int:
             "readJsonBody(request, maxMutationBodyBytes)",
             "privateNoStoreResponse(response, ['Cookie'])",
             "path: 'notification-status'",
+            "path: 'notification-events'",
             "path: 'notification-read-state'",
             "path: 'notification-preferences'",
             "NOTIFICATION_NOT_FOUND",
@@ -290,7 +307,8 @@ def main() -> int:
         failures,
         "apps/web/src/features/notification/hooks/use-notifications.ts",
         (
-            "refetchInterval: 60_000",
+            "const fallbackPollMs = 60_000",
+            "refetchInterval: live ? livePollMs : fallbackPollMs",
             "useNotifications(enabled: boolean)",
             "useNotificationPreference(enabled: boolean)",
             "LOCAL_ERROR_HANDLING_META",
@@ -315,6 +333,7 @@ def main() -> int:
         "apps/web/src/app/api/notifications/route.ts",
         "apps/web/src/app/api/notifications/[notificationId]/route.ts",
         "apps/web/src/app/api/notification-status/route.ts",
+        "apps/web/src/app/api/notification-events/route.ts",
         "apps/web/src/app/api/notification-read-state/route.ts",
         "apps/web/src/app/api/notification-preferences/route.ts",
     ):

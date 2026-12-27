@@ -3,6 +3,7 @@ package app
 import (
 	"gorm.io/gorm"
 
+	"github.com/fastagi/fastbuild/api/internal/capabilities/realtime"
 	"github.com/fastagi/fastbuild/api/internal/capabilities/workflow/durable"
 	"github.com/fastagi/fastbuild/api/internal/domain"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
@@ -23,7 +24,9 @@ type Application struct {
 	Migrator        *migration.Migrator
 	RateLimitStores *ratelimit.Stores
 	// Workflows is the durable workflow engine; nil when the database is disabled.
-	Workflows              *durable.Engine
+	Workflows *durable.Engine
+	// Realtime carries change hints to open event streams. The HTTP server shuts it down.
+	Realtime               realtime.Broker
 	Starters               *starter.Registry
 	AuditRecorder          domain.AuditLogRecorder
 	AuditMaintainer        domain.AuditLogMaintainer

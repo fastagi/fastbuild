@@ -41,20 +41,10 @@ func (r *repository) createAuthenticationSession(ctx context.Context, session *A
 	return nil
 }
 
-func (r *repository) authenticateSession(
-	ctx context.Context,
-	tokenHash string,
-	now time.Time,
-	touchInterval time.Duration,
-	idleTimeout time.Duration,
-) (*domain.AuthenticationIdentity, error) {
-	db, err := r.withContext(ctx)
-	if err != nil {
-		return nil, err
-	}
-
+// findAuthenticationSessionRow reads one session with the state of its user.
+func findAuthenticationSessionRow(db *gorm.DB, condition, value string) (authenticationSessionRow, error) {
 	var row authenticationSessionRow
-	err = db.Table("authentication_sessions AS sessions").
+	err := db.Table("authentication_sessions AS sessions").
 		Select([]string{
 			"sessions.id AS session_id",
 			"sessions.user_id",
@@ -70,8 +60,49 @@ func (r *repository) authenticateSession(
 			"users.deleted_at AS user_deleted_at",
 		}).
 		Joins("LEFT JOIN users ON users.id = sessions.user_id").
-		Where("sessions.token_hash = ?", tokenHash).
+		Where(condition, value).
 		Take(&row).Error
+	return row, err
+}
+
+// verifySession reports whether a session is still active. It changes nothing: a session found
+// expired here is closed by the next request that presents it, or by retention.
+func (r *repository) verifySession(ctx context.Context, sessionID string, now time.Time) error {
+	db, err := r.withContext(ctx)
+	if err != nil {
+		return err
+	}
+	row, err := findAuthenticationSessionRow(db, "sessions.id = ?", sessionID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.ErrAuthenticationRequired
+	}
+	if err != nil {
+		return authenticationPersistenceError("verify", err)
+	}
+	switch {
+	case row.RevokedAt != nil, row.UserID == 0, row.UserDeletedAt != nil, row.Username == "":
+		return domain.ErrAuthenticationRequired
+	case row.UserStatus != 1:
+		return domain.ErrAccountDisabled
+	case !now.Before(row.ExpiresAt), !now.Before(row.IdleExpiresAt):
+		return domain.ErrAuthenticationRequired
+	}
+	return nil
+}
+
+func (r *repository) authenticateSession(
+	ctx context.Context,
+	tokenHash string,
+	now time.Time,
+	touchInterval time.Duration,
+	idleTimeout time.Duration,
+) (*domain.AuthenticationIdentity, error) {
+	db, err := r.withContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	row, err := findAuthenticationSessionRow(db, "sessions.token_hash = ?", tokenHash)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, domain.ErrAuthenticationRequired
 	}

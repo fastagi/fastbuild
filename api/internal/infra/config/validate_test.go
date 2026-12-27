@@ -837,6 +837,47 @@ func TestValidate_RejectsInvalidServerTransportBudgets(t *testing.T) {
 	}
 }
 
+func TestValidate_RealtimeConfig(t *testing.T) {
+	const listenDSN = "postgres://app:hunter2@db.internal:5432/app"
+	tests := []struct {
+		name     string
+		realtime RealtimeConfig
+		want     string
+	}{
+		{name: "defaults"},
+		{name: "every value", realtime: RealtimeConfig{
+			Driver: RealtimeDriverPostgres, ListenDSN: listenDSN + "?sslmode=verify-full",
+			MaxStreams: 1, MaxStreamsPerUser: 1, SessionCheckInterval: time.Second,
+		}},
+		{name: "memory", realtime: RealtimeConfig{Driver: RealtimeDriverMemory}},
+		{name: "disabled", realtime: RealtimeConfig{Driver: RealtimeDriverDisabled}},
+		{name: "unknown driver", realtime: RealtimeConfig{Driver: "redis"}, want: "REALTIME_DRIVER"},
+		{name: "keyword DSN", realtime: RealtimeConfig{ListenDSN: "host=db password=hunter2"}, want: "REALTIME_LISTEN_DSN"},
+		{name: "malformed DSN", realtime: RealtimeConfig{ListenDSN: "postgres://app:hunter2@db:bad/app"}, want: "REALTIME_LISTEN_DSN"},
+		{name: "production without TLS", realtime: RealtimeConfig{ListenDSN: listenDSN}, want: "sslmode"},
+		{name: "negative streams", realtime: RealtimeConfig{MaxStreams: -1}, want: "REALTIME_MAX_STREAMS"},
+		{name: "negative streams per user", realtime: RealtimeConfig{MaxStreamsPerUser: -1}, want: "REALTIME_MAX_STREAMS_PER_USER"},
+		{name: "busy session check", realtime: RealtimeConfig{SessionCheckInterval: time.Millisecond}, want: "REALTIME_SESSION_CHECK_INTERVAL"},
+		{name: "late session check", realtime: RealtimeConfig{SessionCheckInterval: time.Hour}, want: "REALTIME_SESSION_CHECK_INTERVAL"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := baseValidConfig("production")
+			cfg.Realtime = tt.realtime
+			err := validate(cfg)
+			if tt.want == "" {
+				if err != nil {
+					t.Fatalf("validate() error = %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), "hunter2") {
+				t.Fatalf("validate() error = %v, want %s without the password", err, tt.want)
+			}
+		})
+	}
+}
+
 func TestValidate_AcceptsBoundedStreamMaxDuration(t *testing.T) {
 	for _, limit := range []time.Duration{0, time.Second, DefaultStreamMaxDuration, MaxStreamMaxDuration} {
 		cfg := baseValidConfig("production")

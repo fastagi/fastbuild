@@ -96,6 +96,12 @@ func sessionAuth(authenticator domain.SessionAuthenticator) gin.HandlerFunc {
 	}
 }
 
+// AuthenticatedSessionID returns the ID of the session the "auth" middleware accepted, for a
+// starter that must re-check it with domain.SessionVerifier while a long response is open.
+func AuthenticatedSessionID(c *gin.Context) (string, bool) {
+	return authenticationSessionID(c)
+}
+
 func authenticationSessionID(c *gin.Context) (string, bool) {
 	if c == nil {
 		return "", false

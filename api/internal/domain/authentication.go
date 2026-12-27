@@ -31,6 +31,14 @@ type SessionAuthenticator interface {
 	Authenticate(ctx context.Context, credential string) (*AuthenticationIdentity, error)
 }
 
+// SessionVerifier tells a long-lived response whether the session that opened it is still valid.
+type SessionVerifier interface {
+	// VerifySession returns nil while the session is active, ErrAuthenticationRequired once it is
+	// revoked or expired, and ErrAccountDisabled when its user is disabled. It is read-only: unlike
+	// Authenticate it does not count as activity, so an open stream cannot keep an idle session alive.
+	VerifySession(ctx context.Context, sessionID string) error
+}
+
 // AuthenticationSessionMaintainer owns bounded retention cleanup for terminal sessions.
 type AuthenticationSessionMaintainer interface {
 	PruneAuthenticationSessions(ctx context.Context, batch int) (int64, error)

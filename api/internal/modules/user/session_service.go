@@ -60,6 +60,7 @@ type SessionService struct {
 var (
 	_ domain.SessionAuthenticator            = (*SessionService)(nil)
 	_ domain.AuthenticationSessionMaintainer = (*SessionService)(nil)
+	_ domain.SessionVerifier                 = (*SessionService)(nil)
 )
 
 // NewSessionService creates the default user starter's persistent session authority.
@@ -281,6 +282,17 @@ func (s *SessionService) Authenticate(ctx context.Context, credential string) (*
 		s.policy.SessionTouchInterval,
 		s.policy.SessionIdleTimeout,
 	)
+}
+
+// VerifySession reports whether the session is still active without counting as activity.
+func (s *SessionService) VerifySession(ctx context.Context, sessionID string) error {
+	if s == nil || s.repo == nil {
+		return domain.ErrServiceUnavailable
+	}
+	if sessionID == "" {
+		return domain.ErrAuthenticationRequired
+	}
+	return s.repo.verifySession(ctx, sessionID, s.currentTime())
 }
 
 // Revoke invalidates a credential without revealing whether it existed.

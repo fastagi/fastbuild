@@ -187,7 +187,167 @@ describe('notification browser route boundary', () => {
       `Bearer ${opaqueCredential()}`
     );
   });
+
+  it('relays the production event stream without exposing the API session', async () => {
+    configureGoApi();
+    const { stream, cancelled } = upstreamEvents('event: snapshot\ndata: {"unread_count":1}\n\n');
+    fetchMock.mockResolvedValueOnce(
+      new Response(stream, {
+        headers: {
+          'content-type': 'text/event-stream',
+          'cache-control': 'no-cache',
+          'set-cookie': 'upstream=secret',
+          'x-request-id': 'req-stream-1',
+        },
+      })
+    );
+    const { GET } = await import('@/app/api/notification-events/route');
+
+    const response = await GET(request('/api/notification-events?topic=other'));
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/event-stream');
+    // `no-transform` stops Next.js from compressing, and so buffering, the stream.
+    expect(response.headers.get('cache-control')).toBe('private, no-store, no-transform');
+    expect(response.headers.get('x-accel-buffering')).toBe('no');
+    expect(response.headers.get('vary')).toBe('Cookie');
+    expect(response.headers.get('x-request-id')).toBe('req-stream-1');
+    expect(response.headers.get('set-cookie')).toBeNull();
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe('https://api.example.com/v1/notification-events');
+    const headers = new Headers(init?.headers);
+    expect(headers.get('authorization')).toBe(`Bearer ${opaqueCredential()}`);
+    expect(headers.get('accept')).toBe('text/event-stream');
+
+    const reader = response.body!.getReader();
+    expect(await readText(reader)).toBe('event: snapshot\ndata: {"unread_count":1}\n\n');
+    await reader.cancel();
+    expect(cancelled).toHaveBeenCalled();
+  });
+
+  it('closes the upstream stream when the browser goes away', async () => {
+    configureGoApi();
+    fetchMock.mockResolvedValueOnce(
+      new Response(upstreamEvents('').stream, { headers: { 'content-type': 'text/event-stream' } })
+    );
+    const { getNotificationEventsRoute } =
+      await import('@/features/notification/server/notification-route');
+    const browser = new AbortController();
+
+    await getNotificationEventsRoute(
+      new Request('https://app.example.com/api/notification-events', { signal: browser.signal })
+    );
+    const upstreamSignal = fetchMock.mock.calls[0][1]?.signal;
+    expect(upstreamSignal?.aborted).toBe(false);
+    browser.abort();
+    expect(upstreamSignal?.aborted).toBe(true);
+  });
+
+  it('does not limit an open stream to the upstream response timeout', async () => {
+    process.env.API_UPSTREAM_TIMEOUT_MS = '100';
+    configureGoApi();
+    fetchMock.mockResolvedValueOnce(
+      new Response(upstreamEvents('').stream, { headers: { 'content-type': 'text/event-stream' } })
+    );
+    const { getNotificationEventsRoute } =
+      await import('@/features/notification/server/notification-route');
+
+    await getNotificationEventsRoute(request('/api/notification-events'));
+    await new Promise(resolve => setTimeout(resolve, 200));
+    expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(false);
+  });
+
+  it('keeps stream refusals as stable errors and drops a rejected session', async () => {
+    configureGoApi();
+    const { getNotificationEventsRoute } =
+      await import('@/features/notification/server/notification-route');
+
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { code: 429, error_code: 'NOTIFICATION.STREAM_LIMIT_REACHED', message: 'internal' },
+        { status: 429, headers: { 'retry-after': '30' } }
+      )
+    );
+    const limited = await getNotificationEventsRoute(request('/api/notification-events'));
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get('retry-after')).toBe('30');
+    await expect(limited.json()).resolves.toMatchObject({
+      error_code: 'NOTIFICATION.STREAM_LIMIT_REACHED',
+      message: 'Too many requests',
+    });
+
+    fetchMock.mockResolvedValueOnce(Response.json({ code: 0, message: 'success', data: {} }));
+    const notAStream = await getNotificationEventsRoute(request('/api/notification-events'));
+    expect(notAStream.status).toBe(503);
+    expect(cookieStore.set).not.toHaveBeenCalled();
+
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ code: 401, error_code: 'AUTH.UNAUTHORIZED', message: '' }, { status: 401 })
+    );
+    const rejected = await getNotificationEventsRoute(request('/api/notification-events'));
+    expect(rejected.status).toBe(401);
+    expect(cookieStore.set).toHaveBeenCalled();
+  });
+
+  it('streams only the mock user own changes and stops with the request', async () => {
+    process.env.MOCK_BFF_ENABLED = 'true';
+    getSessionUser.mockResolvedValue(mockUser('alice'));
+    const route = await import('@/features/notification/server/notification-route');
+    const { mockNotificationStore } =
+      await import('@/features/notification/server/mock-notification-store');
+    const alice = mockUser('alice');
+    const bob = mockUser('bob');
+    const browser = new AbortController();
+
+    const response = await route.getNotificationEventsRoute(
+      new Request('https://app.example.com/api/notification-events', { signal: browser.signal })
+    );
+    const reader = response.body!.getReader();
+    expect(await readText(reader)).toBe('event: snapshot\ndata: {"unread_count":1}\n\n');
+
+    const bobId = mockNotificationStore.list(bob, 1, 10, 'all').items[0].id;
+    const aliceId = mockNotificationStore.list(alice, 1, 10, 'all').items[0].id;
+    mockNotificationStore.replaceReadState(bob, bobId, true);
+    mockNotificationStore.replaceReadState(alice, aliceId, true);
+    expect(await readText(reader)).toBe(
+      `event: changed\ndata: {"type":"updated","notification_id":${aliceId}}\n\n`
+    );
+
+    browser.abort();
+    await expect(reader.read()).resolves.toMatchObject({ done: true });
+    mockNotificationStore.replaceReadState(alice, aliceId, false);
+  });
+
+  it('requires a session before opening a stream', async () => {
+    process.env.MOCK_BFF_ENABLED = 'true';
+    getSessionUser.mockResolvedValue(null);
+    const { getNotificationEventsRoute } =
+      await import('@/features/notification/server/notification-route');
+    const response = await getNotificationEventsRoute(request('/api/notification-events'));
+    expect(response.status).toBe(401);
+  });
 });
+
+function configureGoApi(): void {
+  process.env.API_ADAPTER_ENABLED = 'true';
+  process.env.API_UPSTREAM_URL = 'https://api.example.com/v1';
+  cookieStore.get.mockReturnValue({ value: opaqueCredential() });
+}
+
+/** An event stream that stays open after its first bytes, as the API's does. */
+function upstreamEvents(text: string) {
+  const cancelled = vi.fn();
+  const stream = new ReadableStream<Uint8Array>({
+    start: controller => controller.enqueue(new TextEncoder().encode(text)),
+    cancel: cancelled,
+  });
+  return { stream, cancelled };
+}
+
+async function readText(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<string> {
+  const { value } = await reader.read();
+  return new TextDecoder().decode(value);
+}
 
 function request(
   path: string,

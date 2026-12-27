@@ -27,7 +27,7 @@ func TestOperatorDeliveryLedgerFiltersWithoutExposingContent(t *testing.T) {
 		Where("notification_id = ? AND channel = ?", first.ID, "email").
 		Updates(map[string]any{"status": string(deliveryStatusFailed), "attempts": 5, "last_failure_code": "provider_rejected"}).Error)
 
-	repo := NewRepository(db)
+	repo := NewRepository(db, nil)
 	all, total, err := repo.operatorDeliveries(ctx, operatorDeliveryFilter{}, 1, 10)
 	require.NoError(t, err)
 	require.EqualValues(t, 4, total, "two channels for each of two notifications")

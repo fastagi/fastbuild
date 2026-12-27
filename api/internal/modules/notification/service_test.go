@@ -342,7 +342,7 @@ func newNotificationTestService(
 	)
 	mailer := &fakeEmailSender{configured: true}
 	cfg := &config.Config{Starters: config.StarterConfig{Optional: []string{"notification"}}}
-	service := NewService(cfg, NewRepository(db), mailer, nil)
+	service := NewService(cfg, NewRepository(db, nil), mailer, nil)
 	now := time.Date(2026, time.July, 15, 12, 0, 0, 0, time.UTC)
 	service.now = func() time.Time { return now }
 	return service, db, mailer, now

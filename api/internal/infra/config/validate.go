@@ -5,6 +5,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -87,6 +88,10 @@ func validate(cfg *Config) error {
 		return err
 	}
 
+	if err := validateRealtimeConfig(cfg.Realtime, isProd); err != nil {
+		return err
+	}
+
 	switch cfg.Audit.WriteMode {
 	case "", AuditWriteModeAsync, AuditWriteModeSync:
 	default:
@@ -123,6 +128,37 @@ func validate(cfg *Config) error {
 		}
 	}
 
+	return nil
+}
+
+func validateRealtimeConfig(realtime RealtimeConfig, isProd bool) error {
+	switch realtime.Driver {
+	case "", RealtimeDriverPostgres, RealtimeDriverMemory, RealtimeDriverDisabled:
+	default:
+		return fmt.Errorf("REALTIME_DRIVER must be postgres, memory, or disabled")
+	}
+	if realtime.ListenDSN != "" {
+		// The value holds a password, so no error quotes it.
+		dsn, err := url.Parse(realtime.ListenDSN)
+		if err != nil || (dsn.Scheme != "postgres" && dsn.Scheme != "postgresql") || dsn.Host == "" {
+			return fmt.Errorf("REALTIME_LISTEN_DSN must be a postgres:// URL")
+		}
+		if isProd {
+			switch dsn.Query().Get("sslmode") {
+			case "require", "verify-ca", "verify-full":
+			default:
+				return fmt.Errorf("REALTIME_LISTEN_DSN must set sslmode to require, verify-ca, or verify-full in production")
+			}
+		}
+	}
+	if realtime.MaxStreams < 0 || realtime.MaxStreamsPerUser < 0 {
+		return fmt.Errorf("REALTIME_MAX_STREAMS and REALTIME_MAX_STREAMS_PER_USER must not be negative")
+	}
+	if interval := realtime.SessionCheckInterval; interval != 0 &&
+		(interval < MinRealtimeSessionCheckInterval || interval > MaxRealtimeSessionCheckInterval) {
+		return fmt.Errorf("REALTIME_SESSION_CHECK_INTERVAL must be between %s and %s",
+			MinRealtimeSessionCheckInterval, MaxRealtimeSessionCheckInterval)
+	}
 	return nil
 }
 

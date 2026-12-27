@@ -60,6 +60,8 @@ var (
 	ErrNotificationNotFound            = errors.New("notification not found")
 	ErrNotificationIdempotencyConflict = errors.New("notification idempotency key conflicts with existing content")
 	ErrNotificationInvalidChannel      = errors.New("notification channel is invalid")
+	ErrNotificationStreamLimit         = errors.New("user has too many open notification streams")
+	ErrNotificationStreamCapacity      = errors.New("process has too many open notification streams")
 
 	// Asset errors
 	ErrAssetNotFound            = errors.New("asset not found")

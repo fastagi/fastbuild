@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -424,5 +425,57 @@ func TestStreamSSERejectsSendAfterTheStreamEnded(t *testing.T) {
 	}
 	if recorder.Body.Len() != 0 {
 		t.Fatalf("body = %q, want nothing written after the stream ended", recorder.Body.String())
+	}
+}
+
+func TestStreamSSEWriteTimeoutEndsAStalledClient(t *testing.T) {
+	ended := make(chan error, 1)
+	server := httptest.NewServer(sseRouter(true, func(c *gin.Context) (any, error) {
+		return nil, StreamSSE(c, SSEOptions{WriteTimeout: 100 * time.Millisecond}, func(stream *SSEStream) error {
+			payload := strings.Repeat("x", 1<<20)
+			for {
+				if err := stream.Send("bulk", payload); err != nil {
+					ended <- err
+					return err
+				}
+			}
+		})
+	}))
+	defer server.Close()
+
+	resp, err := http.Get(server.URL + "/events")
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	defer resp.Body.Close() // the body is never read, so the socket buffers fill up
+	select {
+	case err := <-ended:
+		if err == nil {
+			t.Fatal("a stalled client must fail the write")
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("a stalled client kept the stream blocked")
+	}
+}
+
+func TestStreamSSEEndsCleanlyAfterItsLastWriteDeadlinePassed(t *testing.T) {
+	const writeTimeout = 250 * time.Millisecond
+	server := httptest.NewServer(sseRouter(true, func(c *gin.Context) (any, error) {
+		return nil, StreamSSE(c, SSEOptions{WriteTimeout: writeTimeout}, func(stream *SSEStream) error {
+			err := stream.Send("only", nil)
+			time.Sleep(2 * writeTimeout)
+			return err
+		})
+	}))
+	defer server.Close()
+
+	resp, err := http.Get(server.URL + "/events")
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || !strings.Contains(string(body), "event: only") {
+		t.Fatalf("body = %q, %v, want a complete stream", body, err)
 	}
 }

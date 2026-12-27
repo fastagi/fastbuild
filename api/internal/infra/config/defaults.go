@@ -24,6 +24,16 @@ const (
 	DefaultStreamMaxDuration = 10 * time.Minute
 	// MaxStreamMaxDuration is the longest stream limit configuration accepts.
 	MaxStreamMaxDuration = time.Hour
+	// DefaultRealtimeMaxStreams bounds open event streams per process.
+	DefaultRealtimeMaxStreams = 1000
+	// DefaultRealtimeMaxStreamsPerUser bounds one user's open event streams per process.
+	DefaultRealtimeMaxStreamsPerUser = 10
+	// DefaultRealtimeSessionCheckInterval bounds how long a stream outlives a revoked session.
+	DefaultRealtimeSessionCheckInterval = 30 * time.Second
+	// MinRealtimeSessionCheckInterval keeps session checks from loading the database.
+	MinRealtimeSessionCheckInterval = time.Second
+	// MaxRealtimeSessionCheckInterval keeps revocation prompt.
+	MaxRealtimeSessionCheckInterval = 5 * time.Minute
 	// DefaultEmailRequestTimeout caps one outbound provider call.
 	DefaultEmailRequestTimeout = 10 * time.Second
 	// DefaultSMTPPort is the mail submission port, which expects STARTTLS.

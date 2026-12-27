@@ -116,6 +116,7 @@ List operations are paginated and ordered newest first.
 |---|---|---|
 | List center records | `GET /v1/notifications?status=all\|unread` | Paginated notifications |
 | Read center status | `GET /v1/notification-status` | `{ unread_count }` |
+| Follow changes | `GET /v1/notification-events` | Event stream, see [Event Stream](#event-stream) |
 | Replace one read state | `PATCH /v1/notifications/:id` | Notification |
 | Mark existing records read | `PUT /v1/notification-read-state` | `{ updated_count, unread_count }` |
 | Read preferences | `GET /v1/notification-preferences` | Effective preferences |
@@ -159,6 +160,30 @@ Preference replacement accepts both booleans and is idempotent:
 }
 ```
 
+## Event Stream
+
+`GET /v1/notification-events` is a `text/event-stream` that tells a client when to read its
+notifications again. It delivers only the authenticated user's own events, whichever API replica
+made the change. Events carry no title, body, or other content.
+
+| Event | `data` | Client action |
+|---|---|---|
+| `snapshot` | `{ unread_count }` | Refetch everything shown. Sent first on every connection, and again whenever events may have been missed |
+| `changed` | `{ type, notification_id? }` | Refetch. `type` is `created`, `updated`, `read_through`, or `deleted`; treat an unknown value the same way |
+| `error` | `{ error_code, message, request_id? }` | The stream is over, for example `AUTH.UNAUTHORIZED` after its session was revoked |
+
+- There are no event IDs and no replay. The `snapshot` after a reconnect replaces both.
+- For `read_through`, `notification_id` is the high-water mark. The starter does not delete
+  notifications; `deleted` is reserved for a downstream retention job.
+- Comment lines (`: keep-alive`) arrive at least every 15 seconds while nothing happens.
+- The stream ends without an `error` event at its maximum duration. The client reconnects after a
+  short random delay, and with exponential backoff after a failure.
+- A revoked or expired session ends its stream within a bounded interval, 30 seconds by default. An
+  open stream does not count as session activity.
+- A refused stream is an ordinary JSON error. `429 NOTIFICATION.STREAM_LIMIT_REACHED` and
+  `503 NOTIFICATION.STREAM_CAPACITY_REACHED` carry `Retry-After`.
+- A stream is an optimization. Clients keep polling at a low rate and work without it.
+
 ## Browser Adapter
 
 The fixed same-origin adapter mirrors the resources under `/api`:
@@ -168,10 +193,12 @@ The fixed same-origin adapter mirrors the resources under `/api`:
 | `GET /api/notifications` | `GET /v1/notifications` |
 | `PATCH /api/notifications/:id` | `PATCH /v1/notifications/:id` |
 | `GET /api/notification-status` | `GET /v1/notification-status` |
+| `GET /api/notification-events` | `GET /v1/notification-events` |
 | `PUT /api/notification-read-state` | `PUT /v1/notification-read-state` |
 | `GET/PUT /api/notification-preferences` | matching `/v1/notification-preferences` |
 
-Every response is `Cache-Control: private, no-store` and varies on `Cookie`. Unsafe methods enforce
+Every response is `Cache-Control: private, no-store` and varies on `Cookie`; the event stream adds
+`no-transform` so that nothing buffers it to compress it. Unsafe methods enforce
 same-origin checks before authentication or body parsing. Successful upstream and mock payloads are
 strictly validated before entering React Query state. The mock BFF is development-only and must
 preserve ownership, pagination, read high-water marks, preferences, envelopes, and stable errors.
@@ -193,7 +220,9 @@ titles, bodies, idempotency keys, kinds, and action URLs.
 | 404 | `NOTIFICATION.NOT_FOUND` | The notification is absent, not delivered in-app, or owned by another user |
 | 409 | `NOTIFICATION.IDEMPOTENCY_CONFLICT` | Internal publication reused a key with different immutable content |
 | 422 | `NOTIFICATION.INVALID_CHANNEL` | Internal publication declared an unsupported or inconsistent channel |
-| 503 | `COMMON.SERVICE_UNAVAILABLE` | Notification persistence or the selected backend is unavailable |
+| 429 | `NOTIFICATION.STREAM_LIMIT_REACHED` | The user already has the maximum number of open streams |
+| 503 | `NOTIFICATION.STREAM_CAPACITY_REACHED` | This API process serves no more streams |
+| 503 | `COMMON.SERVICE_UNAVAILABLE` | Notification persistence, change delivery, or the selected backend is unavailable |
 
 Malformed JSON, field validation, global envelopes, and `request_id` behavior follow
 [`README.md`](README.md). The internal publication errors are documented even though browser clients
@@ -201,7 +230,7 @@ cannot publish, because downstream modules and operational tests must branch on 
 
 ## Deliberate Deferrals
 
-The starter does not ship SMS, push, Slack/chat, broadcast/WebSocket fan-out, digests, schedules,
+The starter does not ship SMS, push, Slack/chat, broadcasts, WebSocket, digests, schedules,
 topics, segments, organization-level preference inheritance, a template editor, provider callbacks,
 or an administrator activity UI. Those concerns can extend the publisher and delivery adapter seams
 without changing the notification center contract.

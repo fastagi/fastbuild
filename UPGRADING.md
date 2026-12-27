@@ -11,7 +11,7 @@ has an impact level:
 Newest changes come first. Merge the upstream branch, run `make check`, then work through the
 entries in order.
 
-## Unreleased — Locks, job batches, mail, key rotation, AI, feature flags, search
+## Unreleased — Locks, job batches, mail, realtime, key rotation, AI, feature flags, search
 
 ### High — Queued mail needs a key and a running worker
 
@@ -140,6 +140,22 @@ configuration change is required: existing rows keep decrypting with the same
 - With `ANTHROPIC_API_KEY` set and AI enabled, `ANTHROPIC_BASE_URL` is validated at startup.
 - A custom `ToolProvider` must report `Usage` to be used with `RunTools`.
 - `aitest` fills `Usage`, `FinishReason`, and the state of a tool turn when a test leaves them empty.
+
+### Medium — Notification centers hold an event stream
+
+Applies when the `notification` starter is enabled. Clients that keep polling are unaffected.
+
+- Each API process that serves streams opens one PostgreSQL connection beyond `DB_MAX_OPEN_CONNS`.
+- **If `DB_HOST` is a transaction-mode pooler such as PgBouncer, set `REALTIME_LISTEN_DSN`** to the
+  same database without the pooler. Otherwise streams answer `503` and the Web app keeps polling.
+- Proxies must not buffer `/api/notification-events` or `/v1/notification-events`. See
+  `api/docs/REALTIME.md` for nginx settings and sizing. `REALTIME_DRIVER=disabled` turns streams off.
+- Two error codes, `NOTIFICATION.STREAM_LIMIT_REACHED` and `NOTIFICATION.STREAM_CAPACITY_REACHED`, were
+  added to the OpenAPI `ErrorCode` enum and the client code maps.
+- `NotificationPublisher.Publish` called inside `database.RunInTransaction` now joins that
+  transaction. Code that relied on the notification surviving a rollback must publish after it.
+- `notification.NewRepository` and `notification.NewHandler` take new arguments, and
+  `app.Application` has a `Realtime` field. Run `make wire`.
 
 ### Low — The `feature` starter is opt-in
 

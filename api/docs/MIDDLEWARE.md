@@ -120,6 +120,9 @@ byte a failure is reported by the terminal `error` event defined in
 [the shared contract](../../packages/contracts/README.md#streaming-responses), and the real error
 is logged as `http.stream_failed`.
 
+Set `SSEOptions.WriteTimeout` on a long-lived stream. A client that stops reading then fails the
+write after that time instead of holding the handler until the stream limit.
+
 A reverse proxy in front of the API needs its own read timeout raised to at least the stream
 limit for these paths. See [AI.md](AI.md#streaming-over-http) for streaming an AI response.
 

@@ -114,6 +114,32 @@ type AuthenticationRateLimitConfig struct {
 	PasswordResetConfirm AuthenticationEndpointRateLimitConfig
 }
 
+// Realtime event transports.
+const (
+	// RealtimeDriverPostgres delivers between replicas over LISTEN/NOTIFY.
+	RealtimeDriverPostgres = "postgres"
+	// RealtimeDriverMemory delivers inside one process only.
+	RealtimeDriverMemory = "memory"
+	// RealtimeDriverDisabled refuses event streams, so clients poll.
+	RealtimeDriverDisabled = "disabled"
+)
+
+// RealtimeConfig controls server-to-client event streams. A zero limit or interval selects its
+// default.
+type RealtimeConfig struct {
+	Driver string
+	// ListenDSN overrides the connection string of the one LISTEN connection per process. It is
+	// needed when DB_HOST is a transaction-mode pooler, through which LISTEN does not work.
+	ListenDSN string
+	// MaxStreams bounds open streams in one process.
+	MaxStreams int
+	// MaxStreamsPerUser bounds one user's open streams in one process.
+	MaxStreamsPerUser int
+	// SessionCheckInterval is how often an open stream confirms that its session is still valid, and
+	// so the longest a stream outlives a revoked session.
+	SessionCheckInterval time.Duration
+}
+
 // MetricsConfig controls HTTP request instrumentation and the Prometheus endpoint.
 type MetricsConfig struct {
 	Enabled bool

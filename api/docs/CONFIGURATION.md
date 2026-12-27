@@ -246,6 +246,14 @@ validation accepts `1s` to `1h`; `0` selects the default, so a streaming route i
 An AI stream also ends at `AI_REQUEST_TIMEOUT`, whichever comes first. See
 [`MIDDLEWARE.md`](MIDDLEWARE.md#streaming-routes).
 
+## Realtime Configuration
+
+`REALTIME_DRIVER` selects how change hints reach event streams: `postgres` (default, all replicas),
+`memory` (one process), or `disabled`. `REALTIME_LISTEN_DSN` is a secret `postgres://` URL, needed
+only when `DB_HOST` is a transaction-mode pooler; production requires a TLS-requiring `sslmode` in
+it. `REALTIME_MAX_STREAMS` (`1000`) and `REALTIME_MAX_STREAMS_PER_USER` (`10`) apply per API process,
+and `REALTIME_SESSION_CHECK_INTERVAL` (`30s`) accepts `1s` to `5m`. See [`REALTIME.md`](REALTIME.md).
+
 ## Object Storage And Asset Configuration
 
 `OBJECT_STORAGE_DRIVER` selects the provider-neutral object adapter. It defaults to `disabled`,

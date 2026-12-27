@@ -21,6 +21,7 @@ var ProviderSet = wire.NewSet(
 	wire.Bind(new(domain.AuthenticationSessionMaintainer), new(*SessionService)),
 	wire.Bind(new(domain.SessionAuthenticator), new(*SessionService)),
 	wire.Bind(new(domain.SessionRevoker), new(*SessionService)),
+	wire.Bind(new(domain.SessionVerifier), new(*SessionService)),
 	NewUserMailer,
 	NewAccountDeletionPolicy,
 	NewCredentialRevocationPolicy,
