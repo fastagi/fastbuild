@@ -1,5 +1,6 @@
 import request from '@/http';
 import type {
+  AccountSession,
   AuthResponse,
   LoginRequest,
   LoginResult,
@@ -10,13 +11,17 @@ import type {
   MfaTotpDisableResponse,
   MfaTotpEnrollResponse,
   MfaTotpVerifyResponse,
+  ReauthenticationRequest,
+  ReauthenticationResponse,
   RegisterRequest,
+  RevokeOtherSessionsResponse,
   SsoOidcCallbackRequest,
   SsoOidcStartRequest,
   SsoOidcStartResponse,
   SsoProviderSummary,
 } from '@/features/auth/types';
 import {
+  isAccountSessionList,
   isAuthResponse,
   isLoginResult,
   isLogoutResponse,
@@ -24,6 +29,8 @@ import {
   isMfaTotpDisableResponse,
   isMfaTotpEnrollResponse,
   isMfaTotpVerifyResponse,
+  isReauthenticationResponse,
+  isRevokeOtherSessionsResponse,
   isSsoOidcStartResponse,
   isSsoProviderList,
 } from '@/features/auth/utils/auth-response';
@@ -106,6 +113,30 @@ export const authService = {
       request.post<unknown, MfaChallengeVerifyRequest>('/auth/mfa/challenge/verify', data),
       isAuthResponse,
       'mfa-challenge-verify'
+    ),
+
+  listSessions: () =>
+    validateResponse<AccountSession[]>(
+      request.get<unknown>('/auth/sessions'),
+      isAccountSessionList,
+      'account-sessions'
+    ),
+
+  revokeSession: (sessionId: string) =>
+    request.delete<void>(`/auth/sessions/${encodeURIComponent(sessionId)}`),
+
+  revokeOtherSessions: () =>
+    validateResponse<RevokeOtherSessionsResponse>(
+      request.delete<unknown>('/auth/sessions/others'),
+      isRevokeOtherSessionsResponse,
+      'revoke-other-sessions'
+    ),
+
+  reauthenticate: (data: ReauthenticationRequest) =>
+    validateResponse<ReauthenticationResponse>(
+      request.post<unknown, ReauthenticationRequest>('/auth/reauthentication', data),
+      isReauthenticationResponse,
+      'reauthentication'
     ),
 
   listSsoProviders: () =>

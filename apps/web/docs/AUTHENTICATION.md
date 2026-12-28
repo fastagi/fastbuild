@@ -92,6 +92,29 @@ outcome. A `503` still reports that remote revocation is unknown; browser creden
 even if the client store preserves its last view until the next authoritative resolution. Malformed
 success payloads remain failures.
 
+## Sessions And Identity Confirmation
+
+The security tab lists the user's own sessions through `/api/auth/sessions` and ends them. The routes
+forward fixed Go paths with the HttpOnly credential; the browser never receives it.
+
+Sensitive actions can answer `403 AUTH.REAUTHENTICATION_REQUIRED`. `useReauthentication()` handles it
+in one place:
+
+```tsx
+const reauthentication = useReauthentication();
+
+await reauthentication.run(() => createApiKey.mutateAsync(input));
+// Render {reauthentication.dialog} beside the surface.
+```
+
+`run` opens the confirm dialog, repeats the action once after the user confirms, and rejects with
+`ReauthenticationCancelledError` when they close it; treat that as a cancelled action, not a failure.
+The dialog asks for a code only after `AUTH.MFA_REQUIRED`, and always offers signing in again because
+accounts created through single sign-on have no password. A refused confirmation is `403`, so it
+never signs the user out.
+
+The mock BFF enforces the same rule from the mock sign-in time. Its other sessions are samples.
+
 ## Security Boundary
 
 - Unsafe mock BFF routes call `guardSameOriginMutation()` after the production availability guard
@@ -154,7 +177,7 @@ success payloads remain failures.
 ## Verification
 
 ```bash
-pnpm exec vitest run src/test/auth-adapter-route.test.ts src/test/auth-session-cookie.test.ts src/test/go-api-auth-adapter.test.ts src/test/auth-route-backend.test.ts src/test/auth-runtime-mode.test.ts src/test/auth-store.test.ts src/test/auth-guard-recovery.test.tsx src/test/auth-service-contract.test.ts src/test/auth-form-errors.test.tsx src/test/auth-logout.test.tsx
+pnpm exec vitest run src/test/auth-adapter-route.test.ts src/test/auth-session-cookie.test.ts src/test/go-api-auth-adapter.test.ts src/test/auth-route-backend.test.ts src/test/auth-runtime-mode.test.ts src/test/auth-store.test.ts src/test/auth-guard-recovery.test.tsx src/test/auth-service-contract.test.ts src/test/auth-form-errors.test.tsx src/test/auth-logout.test.tsx src/test/account-session-route.test.ts src/test/account-sessions-ui.test.tsx
 pnpm type-check
 pnpm lint
 pnpm build

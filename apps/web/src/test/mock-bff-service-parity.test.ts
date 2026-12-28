@@ -181,10 +181,47 @@ describe('mock BFF and browser service parity', () => {
   it('api keys', async () => {
     const { apiKeyService } = await import('@/features/api-key/services/api-key-service');
 
+    const { authService } = await import('@/features/auth/services/auth-service');
+    await authService.reauthenticate({ password: 'admin123' });
     const created = await apiKeyService.create({ name: 'parity', scopes: ['fastbuild:read'] });
     const page = await apiKeyService.list();
     expect(page.items.map(item => item.id)).toContain(created.api_key.id);
     await apiKeyService.revoke(created.api_key.id);
+  });
+
+  it('account sessions and identity confirmation', async () => {
+    const { authService } = await import('@/features/auth/services/auth-service');
+
+    const sessions = await authService.listSessions();
+    const other = sessions.find(session => !session.current);
+    expect(sessions[0].current).toBe(true);
+    await authService.revokeSession(other!.id);
+    await expect(authService.revokeSession(other!.id)).rejects.toMatchObject({
+      status: 404,
+      errorCode: 'COMMON.NOT_FOUND',
+    });
+
+    // No sign-in time is known in this harness, so the session counts as old.
+    await expect(authService.revokeOtherSessions()).rejects.toMatchObject({
+      status: 403,
+      errorCode: 'AUTH.REAUTHENTICATION_REQUIRED',
+    });
+    await expect(authService.reauthenticate({ password: 'wrong' })).rejects.toMatchObject({
+      status: 403,
+      errorCode: 'AUTH.INVALID_CREDENTIALS',
+    });
+    await authService.reauthenticate({ password: 'admin123' });
+    await expect(authService.revokeOtherSessions()).resolves.toEqual({ revoked_count: 1 });
+    await expect(authService.listSessions()).resolves.toHaveLength(1);
+
+    await authService.enrollMfaTotp();
+    await authService.verifyMfaTotp({ code: '123456' });
+    await expect(authService.reauthenticate({ password: 'admin123' })).rejects.toMatchObject({
+      status: 403,
+      errorCode: 'AUTH.MFA_REQUIRED',
+    });
+    await authService.reauthenticate({ password: 'admin123', code: '123456' });
+    await authService.disableMfaTotp({ code: '123456' });
   });
 
   it('organizations', async () => {

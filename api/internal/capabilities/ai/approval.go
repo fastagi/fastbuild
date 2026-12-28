@@ -50,8 +50,14 @@ type PendingRun struct {
 	OutputTokens int64         `json:"output_tokens"`
 	TotalTokens  int64         `json:"total_tokens"`
 	LastInput    int64         `json:"last_input_tokens"`
+	CachedInput  int64         `json:"cached_input_tokens,omitempty"`
+	CacheWrite   int64         `json:"cache_write_tokens,omitempty"`
 	ElapsedMS    int64         `json:"elapsed_ms"`
-	Digest       string        `json:"digest"`
+	// RequestedProvider and RequestedModel are set when the run failed over: Provider and Model
+	// answered instead of them, and answer the rest of the run.
+	RequestedProvider string `json:"requested_provider,omitempty"`
+	RequestedModel    string `json:"requested_model,omitempty"`
+	Digest            string `json:"digest"`
 }
 
 // PendingCall is one call of the paused turn. None of the turn's calls has run, including those
@@ -81,7 +87,8 @@ type ApprovalDecision struct {
 
 // ResumeTools continues a run that stopped for approval. req carries the same tools, instructions,
 // and StateKey as the original request; an empty Provider or Model takes the run's own. decisions
-// answers every call with NeedsApproval, no more and no less.
+// answers every call with NeedsApproval, no more and no less. The run stays on the target that
+// answered its first turn, and does not fail over.
 //
 // Everything is checked before any tool runs. Approved calls then run once each, denied ones are
 // reported to the model, and the loop continues under the limits that remain. It may stop for
@@ -133,7 +140,12 @@ func (r *loopRun) pause(calls []loopCall) (*PendingRun, error) {
 		OutputTokens: r.usage.OutputTokens,
 		TotalTokens:  r.usage.TotalTokens,
 		LastInput:    r.lastInput,
+		CachedInput:  r.usage.CachedInputTokens,
+		CacheWrite:   r.usage.CacheWriteTokens,
 		ElapsedMS:    (r.elapsed + time.Since(r.started)).Milliseconds(),
+	}
+	if r.requested != (Target{Provider: r.provider, Model: r.model}) {
+		pending.RequestedProvider, pending.RequestedModel = r.requested.Provider, r.requested.Model
 	}
 	for _, call := range calls {
 		pending.Calls = append(pending.Calls, PendingCall{
@@ -163,42 +175,57 @@ func (r *loopRun) restore(pending *PendingRun) ([]loopCall, error) {
 	if pending.ConfigDigest != r.digest {
 		return nil, fmt.Errorf("%w: the tools or instructions changed since the run stopped", ErrInvalidToolState)
 	}
-	if strings.TrimSpace(r.req.Provider) != "" && r.provider != pending.Provider ||
-		strings.TrimSpace(r.req.Model) != "" && r.model != pending.Model {
+	// After a failover the caller may repeat its original request or name the target that answered.
+	answered := Target{Provider: pending.Provider, Model: pending.Model}
+	requested := answered
+	if pending.RequestedProvider != "" {
+		requested = Target{Provider: pending.RequestedProvider, Model: pending.RequestedModel}
+	}
+	if !r.names(answered) && !r.names(requested) {
 		return nil, fmt.Errorf("%w: the provider or model differs from the run's", ErrInvalidToolState)
 	}
 	// A caller that mishandles its key could be handed a forged state, so its shape is still checked.
 	if len(pending.Calls) == 0 || len(pending.State) == 0 || len(pending.CallIDs) < len(pending.Calls) ||
 		pending.Turns < 1 || pending.ToolCalls < len(pending.Calls) || pending.ElapsedMS < 0 ||
 		pending.ElapsedMS > maxLoopDuration.Milliseconds()*2 ||
-		pending.InputTokens < 0 || pending.OutputTokens < 0 || pending.TotalTokens < 0 || pending.LastInput < 0 {
+		pending.InputTokens < 0 || pending.OutputTokens < 0 || pending.TotalTokens < 0 || pending.LastInput < 0 ||
+		pending.CachedInput < 0 || pending.CacheWrite < 0 {
 		return nil, ErrInvalidToolState
 	}
 
-	requested := make([]ToolCall, 0, len(pending.Calls))
+	stored := make([]ToolCall, 0, len(pending.Calls))
 	for _, call := range pending.Calls {
-		requested = append(requested, ToolCall{ID: call.ID, Name: call.Name, Arguments: json.RawMessage(call.Arguments)})
+		stored = append(stored, ToolCall{ID: call.ID, Name: call.Name, Arguments: json.RawMessage(call.Arguments)})
 	}
 	r.callIDs = append([]string(nil), pending.CallIDs[:len(pending.CallIDs)-len(pending.Calls)]...)
-	calls, err := r.inspect(requested)
+	calls, err := r.inspect(stored)
 	if err != nil {
 		return nil, ErrInvalidToolState
 	}
 	for index, call := range calls {
-		stored := pending.Calls[index]
-		if call.needsApproval() != stored.NeedsApproval ||
-			!hmac.Equal([]byte(callFingerprint(pending.State, call.ToolCall)), []byte(stored.Fingerprint)) {
+		waiting := pending.Calls[index]
+		if call.needsApproval() != waiting.NeedsApproval ||
+			!hmac.Equal([]byte(callFingerprint(pending.State, call.ToolCall)), []byte(waiting.Fingerprint)) {
 			return nil, ErrInvalidToolState
 		}
 	}
 
-	r.provider, r.model = pending.Provider, pending.Model
+	r.provider, r.model, r.requested = answered.Provider, answered.Model, requested
 	r.state = pending.State
 	r.turns, r.toolCalls = pending.Turns, pending.ToolCalls
-	r.usage = TokenUsage{InputTokens: pending.InputTokens, OutputTokens: pending.OutputTokens, TotalTokens: pending.TotalTokens}
+	r.usage = TokenUsage{
+		InputTokens: pending.InputTokens, OutputTokens: pending.OutputTokens, TotalTokens: pending.TotalTokens,
+		CachedInputTokens: pending.CachedInput, CacheWriteTokens: pending.CacheWrite,
+	}
 	r.lastInput = pending.LastInput
 	r.elapsed = time.Duration(pending.ElapsedMS) * time.Millisecond
 	return calls, nil
+}
+
+// names reports whether the resuming request agrees with target. An empty field agrees with any.
+func (r *loopRun) names(target Target) bool {
+	return (strings.TrimSpace(r.req.Provider) == "" || r.provider == target.Provider) &&
+		(strings.TrimSpace(r.req.Model) == "" || r.model == target.Model)
 }
 
 // matchDecisions pairs every call that needs approval with exactly one decision about it.
@@ -267,9 +294,12 @@ func loopConfigDigest(req *LoopRequest) (string, error) {
 	config := struct {
 		Instructions, ReasoningEffort string
 		Tools                         []toolConfig
+		// Marking for the cache moves the instructions to another place in some requests.
+		Cached bool `json:",omitempty"`
 	}{
 		Instructions:    strings.TrimSpace(req.Instructions),
 		ReasoningEffort: strings.TrimSpace(req.ReasoningEffort),
+		Cached:          req.Cache != nil,
 	}
 	for _, tool := range req.Tools {
 		config.Tools = append(config.Tools, toolConfig{

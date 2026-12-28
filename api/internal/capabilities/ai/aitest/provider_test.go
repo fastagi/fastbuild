@@ -90,6 +90,7 @@ func TestProviderStreamsScriptedChunksAndTheCompletionEvent(t *testing.T) {
 	assert.Equal(t, ai.StreamEventCompleted, chunks[2].Kind)
 	assert.Equal(t, &ai.StreamCompletion{
 		ProviderResponseID: "resp_fake_1",
+		Provider:           aitest.ProviderName,
 		Model:              aitest.Model,
 		FinishReason:       ai.FinishReasonCompleted,
 		Usage:              &usage,
@@ -305,6 +306,26 @@ func TestUnscriptedCallsAndLeftoverScriptFailTheTest(t *testing.T) {
 	assert.Contains(t, recorder.failures[0], "GenerateText with nothing scripted")
 	assert.Contains(t, recorder.failures[4], "1 embedding vector(s) for 2 input(s)")
 	assert.Contains(t, recorder.failures[5], "never requested")
+}
+
+func TestCacheAndAttemptAssertionsReportMismatches(t *testing.T) {
+	recorder := &recordingTB{TB: t}
+	provider := aitest.NewProvider(recorder).AlwaysReplyText("ok")
+	manager := aitest.NewManager(t, provider)
+	provider.AssertCacheMarked() // nothing was requested
+
+	resp, err := manager.GenerateText(context.Background(), &ai.TextRequest{Input: "ab", Cache: &ai.PromptCache{Context: "cde"}})
+	require.NoError(t, err)
+	assert.Equal(t, int64(5), resp.Usage.InputTokens, "the context is input too")
+	require.Len(t, recorder.failures, 1)
+	provider.AssertCacheMarked()
+	require.Len(t, recorder.failures, 1)
+
+	_, err = manager.GenerateText(context.Background(), &ai.TextRequest{Input: "ab"})
+	require.NoError(t, err)
+	provider.AssertCacheMarked()
+	aitest.AssertAttempts(recorder, resp.Attempts, "fake/fake-model answered")
+	require.Len(t, recorder.failures, 3)
 }
 
 func TestSeveralNamedProvidersShareOneManager(t *testing.T) {

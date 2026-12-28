@@ -79,12 +79,14 @@ func (s *script[T]) next() (T, bool) {
 type textReply struct {
 	response ai.TextResponse
 	err      error
+	hang     bool
 }
 
 type streamReply struct {
 	chunks []ai.StreamChunk
 	live   *LiveStream
 	err    error
+	hang   bool
 }
 
 type embeddingReply struct {
@@ -177,6 +179,22 @@ func (p *Provider) FailText(err error) *Provider {
 	return p
 }
 
+// HangText queues a text request that answers only when its context ends, like HangTools.
+func (p *Provider) HangText() *Provider {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.text.queued = append(p.text.queued, textReply{hang: true})
+	return p
+}
+
+// AlwaysFailText fails every text request that finds the queue empty, as during an outage.
+func (p *Provider) AlwaysFailText(err error) *Provider {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.text.always = &textReply{err: err}
+	return p
+}
+
 // ReplyStream queues one stream that delivers the given chunks and closes. Chunks after the
 // first terminal chunk are dropped, because a real stream closes after it. A script without a
 // terminal chunk closes without one, which is how an abandoned stream looks to its consumer.
@@ -213,6 +231,15 @@ func (p *Provider) FailStream(err error) *Provider {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.streams.queued = append(p.streams.queued, streamReply{err: err})
+	return p
+}
+
+// HangStream queues a stream request that the provider accepts only when its context ends. Use
+// ReplyLiveStream for a stream that opens and then stalls.
+func (p *Provider) HangStream() *Provider {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.streams.queued = append(p.streams.queued, streamReply{hang: true})
 	return p
 }
 
@@ -294,6 +321,10 @@ func (p *Provider) GenerateText(ctx context.Context, req *ai.TextRequest) (*ai.T
 	if !ok {
 		return nil, p.unscripted("GenerateText")
 	}
+	if reply.hang {
+		<-ctx.Done()
+		return nil, requestError(ctx, false)
+	}
 	if reply.err != nil {
 		return nil, reply.err
 	}
@@ -302,7 +333,7 @@ func (p *Provider) GenerateText(ctx context.Context, req *ai.TextRequest) (*ai.T
 	if response.FinishReason == "" {
 		response.FinishReason = ai.FinishReasonCompleted
 	}
-	response.Usage = p.usage(response.Usage, len(req.Input)+len(req.Instructions), len(response.Text))
+	response.Usage = p.usage(response.Usage, len(req.Input)+len(req.Instructions)+cachedBytes(req.Cache), len(response.Text))
 	return &response, nil
 }
 
@@ -319,6 +350,10 @@ func (p *Provider) GenerateTextStream(ctx context.Context, req *ai.TextRequest) 
 	if !ok {
 		return nil, p.unscripted("GenerateTextStream")
 	}
+	if reply.hang {
+		<-ctx.Done()
+		return nil, requestError(ctx, false)
+	}
 	if reply.err != nil {
 		return nil, reply.err
 	}
@@ -330,8 +365,7 @@ func (p *Provider) GenerateTextStream(ctx context.Context, req *ai.TextRequest) 
 		if chunk.Completion != nil {
 			completion = *chunk.Completion
 		}
-		var provider string
-		fillIdentity(&provider, &completion.Model, &completion.ProviderResponseID, p.name, req.Model, id)
+		fillIdentity(&completion.Provider, &completion.Model, &completion.ProviderResponseID, p.name, req.Model, id)
 		if completion.FinishReason == "" {
 			completion.FinishReason = ai.FinishReasonCompleted
 		}
@@ -430,7 +464,7 @@ func (p *Provider) GenerateWithTools(ctx context.Context, req *ai.ToolRequest) (
 		}
 		response.State = encoded
 	}
-	sent, received := len(req.Input)+len(req.Instructions)+len(req.State), len(response.Text)
+	sent, received := len(req.Input)+len(req.Instructions)+len(req.State)+cachedBytes(req.Cache), len(response.Text)
 	for _, result := range req.Results {
 		sent += len(result.Output)
 	}
@@ -536,6 +570,13 @@ func (p *Provider) usage(scripted *ai.TokenUsage, sent, received int) *ai.TokenU
 		return nil
 	}
 	return &ai.TokenUsage{InputTokens: int64(sent), OutputTokens: int64(received), TotalTokens: int64(sent + received)}
+}
+
+func cachedBytes(cache *ai.PromptCache) int {
+	if cache == nil {
+		return 0
+	}
+	return len(cache.Context)
 }
 
 func (p *Provider) unscripted(operation string) error {

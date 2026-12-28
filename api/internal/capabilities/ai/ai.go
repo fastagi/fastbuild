@@ -82,6 +82,8 @@ type ProviderError struct {
 	Provider   string
 	StatusCode int
 	Retryable  bool
+	// RetryAfter is how long the provider asked to wait before the next request, or zero.
+	RetryAfter time.Duration
 }
 
 func (e *ProviderError) Error() string {
@@ -122,6 +124,11 @@ type Config struct {
 	DefaultProvider string
 	DefaultModel    string
 	RequestTimeout  time.Duration
+	// Fallbacks are tried in order when the default provider and model are temporarily unavailable.
+	// They apply to requests for that default which set no Fallbacks of their own.
+	Fallbacks []Target
+	// FailoverTimeout bounds a whole call that has fallbacks. Zero is twice RequestTimeout.
+	FailoverTimeout time.Duration
 	Limits          RequestLimits
 	OpenAI          ProviderConfig
 	Anthropic       ProviderConfig
@@ -141,6 +148,12 @@ type TextRequest struct {
 	// OutputSchema asks for an answer that is one JSON value matching the schema. Prefer
 	// [GenerateStructured], which also checks the answer.
 	OutputSchema *OutputSchema
+	// Fallbacks are tried in order when the requested target is temporarily unavailable. Nil uses the
+	// configured ones if the request is for the default provider and model; an empty, non-nil slice
+	// turns failover off. Every other field is sent to a fallback unchanged.
+	Fallbacks []Target
+	// Cache marks Instructions and Cache.Context as worth caching at the provider.
+	Cache *PromptCache
 }
 
 // TextResponse is a provider-neutral text generation response.
@@ -152,8 +165,10 @@ type TextResponse struct {
 	// FinishReason is FinishReasonCompleted, or why the provider ended the answer early; Text is
 	// then incomplete. A provider that does not report one leaves it empty.
 	FinishReason string
-	// Usage is nil when the provider did not report token counts.
+	// Usage is nil when the provider did not report token counts. It covers the answering attempt only.
 	Usage *TokenUsage
+	// Attempts lists every target tried, the answering one last. It is nil without fallbacks.
+	Attempts []Attempt
 }
 
 // StreamEventKind says what one [StreamChunk] carries. The zero value is a text delta, so a
@@ -185,21 +200,31 @@ const (
 
 // TokenUsage is the provider's own token count for one response. Attribution, budgets, and
 // billing stay with the calling module.
+//
+// InputTokens is all input, whether or not the provider's prompt cache served it, and the two cache
+// counts are parts of it. Providers charge the parts at different rates, so price them apart.
 type TokenUsage struct {
 	InputTokens  int64
 	OutputTokens int64
 	TotalTokens  int64
+	// CachedInputTokens is the input read from the provider's prompt cache.
+	CachedInputTokens int64
+	// CacheWriteTokens is the input written to it. It is zero for a provider that does not report it.
+	CacheWriteTokens int64
 }
 
 // StreamCompletion describes a finished stream.
 type StreamCompletion struct {
 	// ProviderResponseID is provider-owned; it is not a domain identity.
 	ProviderResponseID string
+	Provider           string
 	Model              string
 	// FinishReason is FinishReasonCompleted, or why the provider ended the response early.
 	FinishReason string
-	// Usage is nil when the provider did not report token counts.
+	// Usage is nil when the provider did not report token counts. It covers the answering attempt only.
 	Usage *TokenUsage
+	// Attempts lists every target tried, the answering one last. It is nil without fallbacks.
+	Attempts []Attempt
 }
 
 // StreamChunk is one event emitted by a streaming provider.
@@ -234,8 +259,11 @@ type Manager struct {
 	enabled         bool
 	defaultProvider string
 	defaultModel    string
+	fallbacks       []Target
+	failoverTimeout time.Duration
 	limits          RequestLimits
 	providers       map[string]Provider
+	circuits        *circuits
 }
 
 // NewManager creates a provider manager from AI capability config.
@@ -248,15 +276,21 @@ func NewManager(cfg Config) *Manager {
 	if defaultProvider != "" && !validOpaqueName(defaultProvider, maxProviderNameBytes) {
 		defaultProvider = ""
 	}
+	timeout := normalizeRequestTimeout(cfg.RequestTimeout)
+	failoverTimeout := cfg.FailoverTimeout
+	if failoverTimeout <= 0 || failoverTimeout > maxFailoverTimeout {
+		failoverTimeout = 2 * timeout
+	}
 	manager := &Manager{
 		enabled:         cfg.Enabled,
 		defaultProvider: defaultProvider,
 		defaultModel:    strings.TrimSpace(cfg.DefaultModel),
+		fallbacks:       append([]Target(nil), cfg.Fallbacks...),
+		failoverTimeout: failoverTimeout,
 		limits:          limits,
 		providers:       make(map[string]Provider),
+		circuits:        newCircuits(),
 	}
-
-	timeout := normalizeRequestTimeout(cfg.RequestTimeout)
 
 	if strings.TrimSpace(cfg.OpenAI.APIKey) != "" {
 		manager.providers[ProviderOpenAI] = NewOpenAIProvider(cfg.OpenAI, timeout, limits)
@@ -294,7 +328,8 @@ func (m *Manager) ProviderNames() []string {
 	return names
 }
 
-// GenerateText routes a request to the selected provider.
+// GenerateText routes a request to the selected provider. If the request has fallbacks and the
+// provider is temporarily unavailable, it asks them in order; the response says which one answered.
 func (m *Manager) GenerateText(ctx context.Context, req *TextRequest) (*TextResponse, error) {
 	if ctx == nil {
 		return nil, ErrContextRequired
@@ -303,7 +338,22 @@ func (m *Manager) GenerateText(ctx context.Context, req *TextRequest) (*TextResp
 	if err != nil {
 		return nil, err
 	}
-	return provider.GenerateText(ctx, normalized)
+	failover, cancel, err := m.newFailover(ctx, "text", Target{normalized.Provider, normalized.Model}, req.Fallbacks,
+		func(Provider) error { return nil })
+	if err != nil {
+		return nil, err
+	}
+	if failover == nil {
+		return provider.GenerateText(ctx, normalized)
+	}
+	defer cancel()
+	resp, err := runFailover(failover, func(ctx context.Context, target Target) (*TextResponse, error) {
+		return m.providers[target.Provider].GenerateText(ctx, normalized.withTarget(target))
+	})
+	if resp != nil {
+		resp.Attempts = failover.attempts
+	}
+	return resp, err
 }
 
 // GenerateTextStream routes a streaming request to the selected provider.
@@ -312,6 +362,9 @@ func (m *Manager) GenerateText(ctx context.Context, req *TextRequest) (*TextResp
 // implement [StreamingProvider]. The returned channel is closed when the
 // stream ends or fails — see [StreamChunk] for the per-message contract. Canceling ctx stops
 // the provider request and closes the channel.
+//
+// With fallbacks, another target may answer until the first text delta is delivered; a failure after
+// that ends the stream.
 func (m *Manager) GenerateTextStream(ctx context.Context, req *TextRequest) (<-chan StreamChunk, error) {
 	if ctx == nil {
 		return nil, ErrContextRequired
@@ -320,11 +373,43 @@ func (m *Manager) GenerateTextStream(ctx context.Context, req *TextRequest) (<-c
 	if err != nil {
 		return nil, err
 	}
+	streamer, err := asStreaming(provider)
+	if err != nil {
+		return nil, err
+	}
+	failover, cancel, err := m.newFailover(ctx, "stream", Target{normalized.Provider, normalized.Model}, req.Fallbacks,
+		func(fallback Provider) error {
+			_, unsupported := asStreaming(fallback)
+			return unsupported
+		})
+	if err != nil {
+		return nil, err
+	}
+	if failover == nil {
+		return streamer.GenerateTextStream(ctx, normalized)
+	}
+	stream := &streamFailover{failover: failover, start: func(ctx context.Context, target Target) (<-chan StreamChunk, error) {
+		streamer, err := asStreaming(m.providers[target.Provider])
+		if err != nil {
+			return nil, err
+		}
+		return streamer.GenerateTextStream(ctx, normalized.withTarget(target))
+	}}
+	return stream.run(cancel)
+}
+
+func asStreaming(provider Provider) (StreamingProvider, error) {
 	streamer, ok := provider.(StreamingProvider)
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrStreamingUnsupported, provider.Name())
 	}
-	return streamer.GenerateTextStream(ctx, normalized)
+	return streamer, nil
+}
+
+func (r *TextRequest) withTarget(target Target) *TextRequest {
+	copied := *r
+	copied.Provider, copied.Model = target.Provider, target.Model
+	return &copied
 }
 
 // resolve validates the request, applies defaults, and returns the
@@ -355,6 +440,7 @@ func (m *Manager) resolve(req *TextRequest) (Provider, *TextRequest, error) {
 
 	normalized := *req
 	normalized.Provider = providerName
+	normalized.Fallbacks = nil // the manager's concern, not the provider's
 	if inputExceedsLimit(&normalized, m.limits.MaxInputBytes) {
 		return nil, nil, ErrInputTooLarge
 	}
@@ -396,6 +482,7 @@ func normalizeTextRequest(req *TextRequest) {
 	req.Input = strings.TrimSpace(req.Input)
 	req.Instructions = strings.TrimSpace(req.Instructions)
 	req.ReasoningEffort = strings.TrimSpace(req.ReasoningEffort)
+	req.Cache = req.Cache.normalize()
 }
 
 func inputExceedsLimit(req *TextRequest, maxInputBytes int) bool {
@@ -408,10 +495,13 @@ func inputExceedsLimit(req *TextRequest, maxInputBytes int) bool {
 	if len(req.Input) > maxInputBytes || len(req.Instructions) > maxInputBytes-len(req.Input) {
 		return true
 	}
+	remaining := maxInputBytes - len(req.Input) - len(req.Instructions) - len(req.Cache.context())
+	if remaining < 0 {
+		return true
+	}
 	if req.OutputSchema == nil {
 		return false
 	}
-	remaining := maxInputBytes - len(req.Input) - len(req.Instructions)
 	return len(req.OutputSchema.Schema) > remaining || len(req.OutputSchema.Description) > remaining-len(req.OutputSchema.Schema)
 }
 
@@ -485,6 +575,9 @@ func validateTextRequest(req *TextRequest, maxInputBytes int) error {
 	}
 	if req.MaxOutputTokens < 0 || req.MaxOutputTokens > MaxOutputTokensLimit {
 		return ErrInvalidMaxOutputTokens
+	}
+	if err := req.Cache.validate(); err != nil {
+		return err
 	}
 	return req.OutputSchema.validate()
 }

@@ -75,7 +75,7 @@ func TestAnthropicGenerateText(t *testing.T) {
 		resp.Model != "claude-opus-5-6" || resp.FinishReason != FinishReasonCompleted {
 		t.Fatalf("response = %+v", resp)
 	}
-	if resp.Usage == nil || *resp.Usage != (TokenUsage{InputTokens: 15, OutputTokens: 7, TotalTokens: 22}) {
+	if resp.Usage == nil || *resp.Usage != (TokenUsage{InputTokens: 15, OutputTokens: 7, TotalTokens: 22, CachedInputTokens: 3, CacheWriteTokens: 2}) {
 		t.Fatalf("usage = %+v, want cached input counted", resp.Usage)
 	}
 	want := `{"max_tokens":16000,"messages":[{"content":"ping","role":"user"}],"model":"claude-opus-5-6","output_config":{"effort":"low"},"system":"Be terse."}`

@@ -34,6 +34,10 @@ import {
   useCreateApiKey,
   useRevokeApiKey,
 } from '@/features/api-key/hooks/use-api-keys';
+import {
+  ReauthenticationCancelledError,
+  useReauthentication,
+} from '@/features/auth/hooks/use-reauthentication';
 import { createApiKeySchema } from '@/features/api-key/schemas';
 import type { ApiKey, CreateApiKeyResult } from '@/features/api-key/types';
 import { useT } from '@/i18n';
@@ -44,6 +48,7 @@ export function ApiKeyPanel() {
   const apiKeys = useApiKeys();
   const createApiKey = useCreateApiKey();
   const revokeApiKey = useRevokeApiKey();
+  const reauthentication = useReauthentication();
   const [createOpen, setCreateOpen] = useState(false);
   const [created, setCreated] = useState<CreateApiKeyResult | null>(null);
   const [name, setName] = useState('');
@@ -89,12 +94,13 @@ export function ApiKeyPanel() {
     }
 
     try {
-      const result = await createApiKey.mutateAsync(parsed.data);
+      const result = await reauthentication.run(() => createApiKey.mutateAsync(parsed.data));
       setCreated(result);
       createApiKey.reset();
       toast.success(t('createdSuccess'));
-    } catch {
+    } catch (error) {
       createApiKey.reset();
+      if (error instanceof ReauthenticationCancelledError) return;
       setFormError(t('createError'));
     }
   };
@@ -335,6 +341,7 @@ export function ApiKeyPanel() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {reauthentication.dialog}
     </>
   );
 }

@@ -189,6 +189,29 @@ export interface AuthenticationMFADisable {
   readonly enabled: false;
 }
 
+export interface AccountSession {
+  readonly id: string;
+  readonly kind: 'browser' | 'native' | 'operator';
+  readonly current: boolean;
+  readonly device: string | null;
+  readonly created_at: string;
+  readonly last_seen_at: string;
+}
+
+export interface RevokeOtherSessions {
+  readonly revoked_count: number;
+}
+
+export interface ReauthenticationRequest {
+  readonly password: string;
+  readonly code?: string;
+}
+
+export interface Reauthentication {
+  readonly authenticated_at: string;
+  readonly valid_until: string;
+}
+
 export interface AuthenticationMFAChallengeVerifyRequest {
   readonly challenge_token: string;
   readonly code: string;

@@ -75,6 +75,7 @@ TABLE authentication_sessions
   COLUMN refresh_token_hash character varying(64)
   COLUMN refresh_expires_at timestamp with time zone
   COLUMN authenticated_at timestamp with time zone
+  COLUMN device character varying(40)
 
 TABLE feature_overrides
   COLUMN id bigint NOT NULL DEFAULT nextval('feature_overrides_id_seq'::regclass)
