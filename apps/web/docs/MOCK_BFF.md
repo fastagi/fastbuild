@@ -80,6 +80,7 @@ production configuration tests. Delete the route group in downstream apps that d
    - `src/features/example/server/mock-example-store.ts`
    - `src/features/auth/server/mock-identity.ts`
    - `src/features/auth/server/mock-account-session.ts`
+   - `src/features/auth/server/mock-passkey.ts`
    - `src/config/mock-session.ts`
      Keep `AuthBootstrap` and the provider-owned store. Replace `resolveAuthBootstrap()` only if the
      downstream server can safely and authoritatively resolve the real session.

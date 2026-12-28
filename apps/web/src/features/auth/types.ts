@@ -101,6 +101,48 @@ export interface ReauthenticationResponse {
   valid_until: string;
 }
 
+export interface PasskeyStatus {
+  enabled: boolean;
+}
+
+export interface Passkey {
+  id: number;
+  name: string;
+  synced: boolean;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface PasskeyRegistrationOptions {
+  challenge_token: string;
+  expires_in: number;
+  public_key: PublicKeyCredentialCreationOptionsJSON;
+}
+
+export interface PasskeyAssertionOptions {
+  challenge_token: string;
+  expires_in: number;
+  public_key: PublicKeyCredentialRequestOptionsJSON;
+}
+
+/** What `PublicKeyCredential.toJSON()` returns. Only the API interprets it. */
+export interface PasskeyCredentialJson {
+  id: string;
+  rawId: string;
+  type: 'public-key';
+  response: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+export interface PasskeyAssertion {
+  challenge_token: string;
+  credential: PasskeyCredentialJson;
+}
+
+export interface PasskeyRegistration extends PasskeyAssertion {
+  name?: string;
+}
+
 export interface MfaChallengeVerifyRequest {
   challenge_token: string;
   code: string;

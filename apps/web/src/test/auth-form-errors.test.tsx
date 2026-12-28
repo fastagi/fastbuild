@@ -45,6 +45,12 @@ vi.mock('@/features/auth/hooks/use-auth', () => ({
   }),
 }));
 
+vi.mock('@/features/auth/hooks/use-passkeys', () => ({
+  usePasskeyAutofill: vi.fn(),
+  usePasskeyLogin: () => ({ error: null, isPending: false, mutate: vi.fn(), reset: vi.fn() }),
+  usePasskeysAvailable: () => false,
+}));
+
 function renderWithMessages(children: React.ReactNode) {
   return render(
     <NextIntlClientProvider locale="en-US" messages={messages as unknown as AbstractIntlMessages}>
@@ -140,7 +146,7 @@ describe('auth form error feedback', () => {
 
     const email = screen.getByLabelText('Email');
     expect(email).toHaveAttribute('name', 'email');
-    expect(email).toHaveAttribute('autocomplete', 'email');
+    expect(email).toHaveAttribute('autocomplete', 'username webauthn');
     expect(email).toBeDisabled();
     expect(screen.getByLabelText('Password')).toHaveAttribute(
       'autocomplete',

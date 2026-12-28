@@ -103,6 +103,11 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   and the second factor when MFA is enabled, and lets the presented session perform sensitive actions
   for 15 minutes. `user.RequireRecentAuthentication()` guards a route, and the Web hook
   `useReauthentication` asks for the password and repeats the blocked action.
+- **Passkeys.** Users add WebAuthn passkeys in the security settings, sign in with one without typing an
+  email (from a button or the email field's autofill list), and confirm their identity with one, which
+  also works for accounts that only use single sign-on. User verification is required, so a passkey
+  replaces the TOTP step. Off until `AUTH_PASSKEY_RP_ID` and `AUTH_PASSKEY_ORIGINS` are set. Native apps
+  are documented but not supported yet. See `api/docs/AUTHENTICATION.md`.
 
 ### Changed
 

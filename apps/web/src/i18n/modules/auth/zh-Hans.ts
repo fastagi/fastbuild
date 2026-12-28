@@ -101,6 +101,20 @@ const messages = {
   signUpWithApple: '使用 Apple 注册',
   signUpWithGithub: '使用 GitHub 注册',
 
+  // Passkeys
+  signInWithPasskey: '使用通行密钥登录',
+  passkeyErrors: {
+    alreadyRegistered: '此设备上已有您账号的通行密钥。',
+    cancelled: '通行密钥请求已取消或超时，请准备好后重试。',
+    expired: '通行密钥请求已过期，请重试。',
+    failed: '无法使用该通行密钥，请重试或换用其他方式。',
+    limitReached: '通行密钥数量已达上限，请删除不再使用的通行密钥。',
+    rateLimited: '尝试次数过多，请稍后再试。',
+    rejected: '该通行密钥未被接受，请换用其他方式。',
+    unavailable: '通行密钥暂时不可用，请重试。',
+    unsupported: '此浏览器或设备不支持通行密钥。',
+  },
+
   // Enterprise SSO & MFA challenge
   orContinueWith: '或使用以下方式登录',
   signInWithProvider: '使用 {provider} 登录',

@@ -224,6 +224,50 @@ describe('mock BFF and browser service parity', () => {
     await authService.disableMfaTotp({ code: '123456' });
   });
 
+  it('passkeys', async () => {
+    const { authService } = await import('@/features/auth/services/auth-service');
+    const answer = (id: string, challenge: string) => ({
+      id,
+      rawId: id,
+      type: 'public-key' as const,
+      response: {
+        clientDataJSON: Buffer.from(JSON.stringify({ challenge })).toString('base64url'),
+      },
+    });
+
+    await expect(authService.getPasskeyStatus()).resolves.toEqual({ enabled: true });
+    await authService.reauthenticate({ password: 'admin123' });
+    const registration = await authService.beginPasskeyRegistration();
+    expect(registration.public_key.rp.id).toBe('app.example.com');
+    const created = await authService.createPasskey({
+      challenge_token: registration.challenge_token,
+      credential: answer('credential-1', registration.public_key.challenge),
+    });
+    await authService.renamePasskey(created.id, 'Laptop');
+    await expect(authService.listPasskeys()).resolves.toMatchObject([{ name: 'Laptop' }]);
+
+    const login = await authService.beginPasskeyLogin();
+    expect(login.public_key.allowCredentials).toBeUndefined();
+    const assertion = {
+      challenge_token: login.challenge_token,
+      credential: answer('credential-1', login.public_key.challenge),
+    };
+    await expect(authService.loginWithPasskey(assertion)).resolves.toHaveProperty('user');
+    await expect(authService.loginWithPasskey(assertion)).rejects.toMatchObject({
+      status: 400,
+      errorCode: 'AUTH.PASSKEY_CHALLENGE_INVALID',
+    });
+
+    const confirmation = await authService.beginPasskeyReauthentication();
+    await authService.reauthenticateWithPasskey({
+      challenge_token: confirmation.challenge_token,
+      credential: answer('credential-1', confirmation.public_key.challenge),
+    });
+
+    await authService.deletePasskey(created.id);
+    await expect(authService.deletePasskey(created.id)).rejects.toMatchObject({ status: 404 });
+  });
+
   it('organizations', async () => {
     const { organizationService } =
       await import('@/features/organization/services/organization-service');

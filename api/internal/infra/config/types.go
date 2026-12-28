@@ -293,6 +293,17 @@ type AuthenticationConfig struct {
 	SSOOIDCProvidersRaw       string
 	SSOOIDCStateTTL           time.Duration
 	SSOOIDCTimeout            time.Duration
+	Passkey                   PasskeyConfig
+}
+
+// PasskeyConfig identifies this deployment to WebAuthn clients. An empty RPID turns passkeys off.
+// Changing RPID later makes every registered passkey unusable.
+type PasskeyConfig struct {
+	RPID         string
+	RPName       string
+	Origins      []string
+	ChallengeTTL time.Duration
+	MaxPerUser   int
 }
 
 type LogConfig struct {

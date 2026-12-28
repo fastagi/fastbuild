@@ -19,6 +19,7 @@ interface AuthenticatedGoApiRequest {
   ifMatch?: string;
   ifNoneMatch?: string;
   idempotencyKey?: string;
+  forwardUserAgent?: boolean;
   searchParams?: URLSearchParams;
   fieldMap?: Readonly<Record<string, string>>;
 }

@@ -19,6 +19,10 @@ func (h *Handler) RegisterRoutes(r *router.Router) {
 	h.protectPublicRoute(r.POST("/auth/native/refresh", h.NativeRefresh).Name("auth.native.refresh"), authEndpointLogin)
 	h.protectPublicRoute(r.POST("/auth/native/logout", h.NativeLogout).Name("auth.native.logout"), authEndpointLogin)
 	h.protectPublicRoute(r.POST("/auth/mfa/challenge/verify", h.VerifyMFAChallenge).Name("auth.mfa.challenge.verify"), authEndpointLogin)
+	r.GET("/auth/passkeys/status", h.GetPasskeyStatus).Name("auth.passkeys.status")
+	h.protectPublicRoute(r.POST("/auth/passkeys/login/options", h.BeginPasskeyLogin).Name("auth.passkeys.login.options"), authEndpointLogin)
+	h.protectPublicRoute(r.POST("/auth/passkeys/login", h.PasskeyLogin).Name("auth.passkeys.login"), authEndpointLogin)
+	h.protectPublicRoute(r.POST("/auth/native/passkeys/login", h.NativePasskeyLogin).Name("auth.native.passkeys.login"), authEndpointLogin)
 	h.protectPublicRoute(r.GET("/auth/sso/providers", h.ListSSOProviders).Name("auth.sso.providers"), authEndpointLogin)
 	h.protectPublicRoute(r.POST("/auth/sso/oidc/start", h.StartSSOOIDC).Name("auth.sso.oidc.start"), authEndpointLogin)
 	h.protectPublicRoute(r.POST("/auth/sso/oidc/callback", h.CallbackSSOOIDC).Name("auth.sso.oidc.callback"), authEndpointLogin)
@@ -44,6 +48,20 @@ func (h *Handler) RegisterRoutes(r *router.Router) {
 			Middleware(RequireRecentAuthentication())
 		auth.DELETE("/auth/sessions/:id", h.RevokeSession).Name("auth.sessions.destroy")
 		h.protectPublicRoute(auth.POST("/auth/reauthentication", h.Reauthenticate).Name("auth.reauthentication"), authEndpointLogin)
+		h.protectPublicRoute(auth.POST("/auth/reauthentication/passkey/options", h.BeginPasskeyReauthentication).
+			Name("auth.reauthentication.passkey.options"), authEndpointLogin)
+		h.protectPublicRoute(auth.POST("/auth/reauthentication/passkey", h.PasskeyReauthentication).
+			Name("auth.reauthentication.passkey"), authEndpointLogin)
+
+		// Passkeys. Completing a registration does not check recency again: its challenge can only
+		// come from the guarded options route, lives minutes, and is bound to the same session.
+		auth.GET("/auth/passkeys", h.ListPasskeys).Name("auth.passkeys.index")
+		auth.POST("/auth/passkeys/registration/options", h.BeginPasskeyRegistration).
+			Name("auth.passkeys.registration.options").Middleware(RequireRecentAuthentication())
+		auth.POST("/auth/passkeys", h.CreatePasskey).Name("auth.passkeys.store")
+		auth.PATCH("/auth/passkeys/:id", h.RenamePasskey).Name("auth.passkeys.update").WhereNumber("id")
+		auth.DELETE("/auth/passkeys/:id", h.DeletePasskey).Name("auth.passkeys.destroy").WhereNumber("id").
+			Middleware(RequireRecentAuthentication())
 
 		// Profile
 		auth.GET("/users/profile", h.GetProfile).Name("users.profile")

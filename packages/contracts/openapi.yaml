@@ -227,8 +227,8 @@ paths:
       summary: Confirm the identity behind the presented session
       description: Checks the account password, and a TOTP or recovery code when MFA is enabled, and lets
         only this session perform guarded actions for 15 minutes. Failures spend the same budgets as
-        signing in. An account without a password, such as one created through single sign-on, cannot
-        confirm and signs in again instead.
+        signing in. An account without a password, such as one created through single sign-on, confirms
+        with a passkey or signs in again instead.
       tags:
         - Authentication
       security:
@@ -257,6 +257,354 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/auth/passkeys/status:
+    get:
+      operationId: getPasskeyStatus
+      summary: Tell whether this deployment offers passkeys
+      description: >-
+        Reads configuration only and says nothing about any account.
+      tags:
+        - Authentication
+      security: []
+      responses:
+        '200':
+          description: Whether passkeys are configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyStatusResponse'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/auth/passkeys/login/options:
+    post:
+      operationId: beginPasskeyLogin
+      summary: Start a sign-in with a passkey
+      description: >-
+        Takes no identifier and names no credential, so it reveals nothing about any
+        account. Answers `404 AUTH.PASSKEYS_DISABLED` when passkeys are not configured.
+      tags:
+        - Authentication
+      security: []
+      responses:
+        '200':
+          description: Options for `navigator.credentials.get`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyAssertionOptionsResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/auth/passkeys/login:
+    post:
+      operationId: passkeyLogin
+      summary: Complete a passkey sign-in and issue a revocable session
+      description: >-
+        Verifies the passkey, spends the challenge whatever the outcome, and issues a
+        session without asking for a TOTP code. An unknown passkey, a failed proof, a
+        suspected clone, and a disabled or deleted account all answer `401
+        AUTH.INVALID_CREDENTIALS`. An unknown, used, or expired challenge answers `400
+        AUTH.PASSKEY_CHALLENGE_INVALID`.
+      tags:
+        - Authentication
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasskeyAssertionRequest'
+      responses:
+        '200':
+          description: A new session and the signed-in user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationLoginResponse'
+        '400':
+          $ref: '#/components/responses/PasskeyRejected'
+        '401':
+          $ref: '#/components/responses/AuthenticationInvalidCredentials'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/auth/native/passkeys/login:
+    post:
+      operationId: nativePasskeyLogin
+      summary: Complete a passkey sign-in and issue a native token pair
+      description: >-
+        Behaves as `passkeyLogin`, with the challenge from `beginPasskeyLogin`.
+      tags:
+        - Authentication
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasskeyAssertionRequest'
+      responses:
+        '200':
+          description: A new native session token pair and the signed-in user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationNativeSessionResponse'
+        '400':
+          $ref: '#/components/responses/PasskeyRejected'
+        '401':
+          $ref: '#/components/responses/AuthenticationInvalidCredentials'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/auth/passkeys/registration/options:
+    post:
+      operationId: beginPasskeyRegistration
+      summary: Start adding a passkey to the authenticated account
+      description: >-
+        The session must have signed in or confirmed its identity within the last 15
+        minutes. Answers `409 AUTH.PASSKEY_LIMIT_REACHED` at the per-account maximum.
+        Answers `404 AUTH.PASSKEYS_DISABLED` when passkeys are not configured.
+      tags:
+        - Authentication
+      security:
+        - bearerSession: []
+      responses:
+        '200':
+          description: Options for `navigator.credentials.create`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyRegistrationOptionsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/RecentAuthenticationRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/auth/passkeys:
+    get:
+      operationId: listPasskeys
+      summary: List the authenticated user's own passkeys
+      description: >-
+        Newest first, at most 50. Answers `404 AUTH.PASSKEYS_DISABLED` when passkeys are not
+        configured.
+      tags:
+        - Authentication
+      security:
+        - bearerSession: []
+      responses:
+        '200':
+          description: The account's passkeys.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AuthenticationAccountDisabled'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      operationId: createPasskey
+      summary: Complete a passkey registration
+      description: >-
+        The challenge must come from `beginPasskeyRegistration` in the same session. A
+        failed proof answers `400 AUTH.PASSKEY_VERIFICATION_FAILED`; a known passkey answers
+        `409 AUTH.PASSKEY_ALREADY_REGISTERED`.
+      tags:
+        - Authentication
+      security:
+        - bearerSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasskeyRegistrationRequest'
+      responses:
+        '201':
+          description: The registered passkey.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyResponse'
+        '400':
+          $ref: '#/components/responses/PasskeyRejected'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AuthenticationAccountDisabled'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/auth/passkeys/{passkey_id}:
+    parameters:
+      - $ref: '#/components/parameters/PasskeyID'
+    patch:
+      operationId: renamePasskey
+      summary: Rename one of the authenticated user's own passkeys
+      description: >-
+        An unknown and a foreign identifier get the same `404`.
+      tags:
+        - Authentication
+      security:
+        - bearerSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasskeyRenameRequest'
+      responses:
+        '200':
+          description: The renamed passkey.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyResponse'
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AuthenticationAccountDisabled'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      operationId: deletePasskey
+      summary: Delete one of the authenticated user's own passkeys
+      description: >-
+        The session must have signed in or confirmed its identity within the last 15
+        minutes. An unknown and a foreign identifier get the same `404`.
+      tags:
+        - Authentication
+      security:
+        - bearerSession: []
+      responses:
+        '204':
+          description: The passkey was deleted.
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/RecentAuthenticationRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/auth/reauthentication/passkey/options:
+    post:
+      operationId: beginPasskeyReauthentication
+      summary: Start confirming identity with a passkey
+      description: >-
+        Answers `404 COMMON.NOT_FOUND` when the account has no passkey. Answers `404
+        AUTH.PASSKEYS_DISABLED` when passkeys are not configured.
+      tags:
+        - Authentication
+      security:
+        - bearerSession: []
+      responses:
+        '200':
+          description: Options for `navigator.credentials.get`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyAssertionOptionsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AuthenticationAccountDisabled'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/auth/reauthentication/passkey:
+    post:
+      operationId: reauthenticateWithPasskey
+      summary: Confirm the identity behind the presented session with a passkey
+      description: >-
+        Stands in for the password and the second factor of `reauthenticate`, and lets only
+        this session perform guarded actions for 15 minutes. The challenge must come from
+        the same session.
+      tags:
+        - Authentication
+      security:
+        - bearerSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasskeyAssertionRequest'
+      responses:
+        '200':
+          description: The session may perform guarded actions until `valid_until`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReauthenticationResponse'
+        '400':
+          $ref: '#/components/responses/PasskeyRejected'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: '`AUTH.INVALID_CREDENTIALS` when the passkey is not accepted, or `AUTH.ACCOUNT_DISABLED`.
+            After the former the session stays valid.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '413':
           $ref: '#/components/responses/RequestTooLarge'
         '422':
@@ -4367,6 +4715,13 @@ components:
         minimum: 1
         maximum: 100
         default: 15
+    PasskeyID:
+      name: passkey_id
+      in: path
+      required: true
+      description: Passkey identifier from `listPasskeys`.
+      schema:
+        $ref: '#/components/schemas/PositiveID'
     AccountSessionID:
       name: session_id
       in: path
@@ -4643,6 +4998,13 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
+    PasskeyRejected:
+      description: Malformed request, `AUTH.PASSKEY_CHALLENGE_INVALID`, or, when registering,
+        `AUTH.PASSKEY_VERIFICATION_FAILED`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
     InvalidInput:
       description: The request body or semantic input is invalid.
       content:
@@ -4913,6 +5275,11 @@ components:
         - AUTH.MFA_CHALLENGE_INVALID
         - AUTH.MFA_ALREADY_ENABLED
         - AUTH.MFA_NOT_ENABLED
+        - AUTH.PASSKEYS_DISABLED
+        - AUTH.PASSKEY_CHALLENGE_INVALID
+        - AUTH.PASSKEY_VERIFICATION_FAILED
+        - AUTH.PASSKEY_ALREADY_REGISTERED
+        - AUTH.PASSKEY_LIMIT_REACHED
         - AUTH.SSO_PROVIDER_NOT_FOUND
         - AUTH.SSO_STATE_INVALID
         - AUTH.SSO_EXCHANGE_FAILED
@@ -5584,6 +5951,246 @@ components:
             valid_until:
               type: string
               format: date-time
+    PasskeyStatus:
+      type: object
+      additionalProperties: false
+      required:
+        - enabled
+      properties:
+        enabled:
+          type: boolean
+    PasskeyStatusResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+        - data
+      properties:
+        code:
+          const: 0
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/PasskeyStatus'
+    PasskeyRegistrationOptions:
+      type: object
+      additionalProperties: false
+      required:
+        - challenge_token
+        - expires_in
+        - public_key
+      properties:
+        challenge_token:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: Single-use token to send back with the authenticator's answer.
+        expires_in:
+          type: integer
+          minimum: 1
+          description: Seconds until the ceremony expires.
+        public_key:
+          type: object
+          additionalProperties: true
+          description: WebAuthn `PublicKeyCredentialCreationOptionsJSON`.
+          required:
+            - challenge
+            - rp
+            - user
+            - pubKeyCredParams
+          properties:
+            challenge:
+              type: string
+    PasskeyRegistrationOptionsResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+        - data
+      properties:
+        code:
+          const: 0
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/PasskeyRegistrationOptions'
+    PasskeyAssertionOptions:
+      type: object
+      additionalProperties: false
+      required:
+        - challenge_token
+        - expires_in
+        - public_key
+      properties:
+        challenge_token:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: Single-use token to send back with the authenticator's answer.
+        expires_in:
+          type: integer
+          minimum: 1
+          description: Seconds until the ceremony expires.
+        public_key:
+          type: object
+          additionalProperties: true
+          description: WebAuthn `PublicKeyCredentialRequestOptionsJSON`.
+          required:
+            - challenge
+            - rpId
+            - userVerification
+          properties:
+            challenge:
+              type: string
+    PasskeyAssertionOptionsResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+        - data
+      properties:
+        code:
+          const: 0
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/PasskeyAssertionOptions'
+    PasskeyRegistrationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - challenge_token
+        - credential
+      properties:
+        challenge_token:
+          type: string
+          minLength: 1
+          maxLength: 128
+        name:
+          type: string
+          maxLength: 64
+          description: Defaults to the device the passkey was added from, such as `Chrome · macOS`.
+        credential:
+          type: object
+          additionalProperties: true
+          description: WebAuthn `RegistrationResponseJSON`, as returned by `PublicKeyCredential.toJSON()`.
+          required:
+            - id
+            - rawId
+            - type
+            - response
+          properties:
+            id:
+              type: string
+            rawId:
+              type: string
+            type:
+              const: public-key
+            response:
+              type: object
+              additionalProperties: true
+    PasskeyAssertionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - challenge_token
+        - credential
+      properties:
+        challenge_token:
+          type: string
+          minLength: 1
+          maxLength: 128
+        credential:
+          type: object
+          additionalProperties: true
+          description: WebAuthn `AuthenticationResponseJSON`, as returned by `PublicKeyCredential.toJSON()`.
+          required:
+            - id
+            - rawId
+            - type
+            - response
+          properties:
+            id:
+              type: string
+            rawId:
+              type: string
+            type:
+              const: public-key
+            response:
+              type: object
+              additionalProperties: true
+    PasskeyRenameRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+    Passkey:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - synced
+        - created_at
+        - last_used_at
+      properties:
+        id:
+          $ref: '#/components/schemas/PositiveID'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        synced:
+          type: boolean
+          description: Whether the authenticator last reported the passkey as backed up, so it works on
+            the owner's other devices.
+        created_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+    PasskeyResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+        - data
+      properties:
+        code:
+          const: 0
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/Passkey'
+    PasskeyListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+        - data
+      properties:
+        code:
+          const: 0
+        message:
+          type: string
+        data:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/Passkey'
     AuthenticationMFAChallenge:
       type: object
       additionalProperties: false

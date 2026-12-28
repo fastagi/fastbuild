@@ -151,8 +151,8 @@ func (r *ssoRepo) LinkNewUser(ctx context.Context, record *UserIdentityPO, email
 // LinkExistingUser attaches a verified identity to an account that already exists with the same
 // email address. An account whose address was never proven may have been registered by someone
 // else to capture this sign-in, so every credential it held is discarded in the same transaction:
-// the password is replaced, sessions are revoked, MFA enrollment and other linked identities are
-// removed, and revoke discards credentials that other starters own. It reports whether
+// the password is replaced, sessions are revoked, MFA enrollment, passkeys, and other linked
+// identities are removed, and revoke discards credentials that other starters own. It reports whether
 // credentials were discarded.
 func (r *ssoRepo) LinkExistingUser(
 	ctx context.Context,
@@ -219,5 +219,5 @@ func discardUserCredentialsDB(tx *gorm.DB, userID uint, replacementPasswordHash 
 			return err
 		}
 	}
-	return nil
+	return deleteUserPasskeyIdentityDB(tx, userID)
 }

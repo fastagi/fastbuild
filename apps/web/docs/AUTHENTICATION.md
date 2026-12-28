@@ -109,11 +109,31 @@ await reauthentication.run(() => createApiKey.mutateAsync(input));
 
 `run` opens the confirm dialog, repeats the action once after the user confirms, and rejects with
 `ReauthenticationCancelledError` when they close it; treat that as a cancelled action, not a failure.
-The dialog asks for a code only after `AUTH.MFA_REQUIRED`, and always offers signing in again because
-accounts created through single sign-on have no password. A refused confirmation is `403`, so it
+The dialog asks for a code only after `AUTH.MFA_REQUIRED`, offers a passkey to a user who has one, and
+always offers signing in again because accounts created through single sign-on have no password. A refused confirmation is `403`, so it
 never signs the user out.
 
 The mock BFF enforces the same rule from the mock sign-in time. Its other sessions are samples.
+
+## Passkeys
+
+`usePasskeysAvailable()` is true when both the API (`/api/auth/passkeys/status`) and the browser support
+passkeys; every passkey control is hidden otherwise. The routes under `/api/auth/passkeys` and
+`/api/auth/reauthentication/passkey` forward fixed Go paths. Signing in sets the same HttpOnly cookie as a
+password and returns only the user.
+
+- `utils/passkey-ceremony.ts` is the only code that calls `navigator.credentials`. It uses the browser's
+  JSON helpers, with a fallback for browsers that lack them, and reports `cancelled`,
+  `alreadyRegistered`, `unsupported`, or `failed`.
+- The sign-in page has a button and, where supported, offers passkeys in the email field's autofill list.
+  A browser runs one ceremony at a time, so a prompt ends the autofill request, which starts again
+  afterwards. Its challenge is renewed before it expires while the page is visible.
+- Autofill failures are silent because the user asked for nothing. Prompt failures show reviewed copy
+  through `resolvePasskeyErrorKey()`.
+- `AUTH_PASSKEY_ORIGINS` on the API must contain the exact origin users open.
+
+The mock BFF issues real options and checks the challenge and the credential, but not the signature. It
+is for interface work only.
 
 ## Security Boundary
 
@@ -177,7 +197,7 @@ The mock BFF enforces the same rule from the mock sign-in time. Its other sessio
 ## Verification
 
 ```bash
-pnpm exec vitest run src/test/auth-adapter-route.test.ts src/test/auth-session-cookie.test.ts src/test/go-api-auth-adapter.test.ts src/test/auth-route-backend.test.ts src/test/auth-runtime-mode.test.ts src/test/auth-store.test.ts src/test/auth-guard-recovery.test.tsx src/test/auth-service-contract.test.ts src/test/auth-form-errors.test.tsx src/test/auth-logout.test.tsx src/test/account-session-route.test.ts src/test/account-sessions-ui.test.tsx
+pnpm exec vitest run src/test/auth-adapter-route.test.ts src/test/auth-session-cookie.test.ts src/test/go-api-auth-adapter.test.ts src/test/auth-route-backend.test.ts src/test/auth-runtime-mode.test.ts src/test/auth-store.test.ts src/test/auth-guard-recovery.test.tsx src/test/auth-service-contract.test.ts src/test/auth-form-errors.test.tsx src/test/auth-logout.test.tsx src/test/account-session-route.test.ts src/test/account-sessions-ui.test.tsx src/test/passkey-route.test.ts src/test/passkeys-ui.test.tsx
 pnpm type-check
 pnpm lint
 pnpm build

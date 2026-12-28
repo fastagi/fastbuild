@@ -77,6 +77,12 @@ const (
 	DefaultAuthenticationSSOOIDCStateTTL = 10 * time.Minute
 	// DefaultAuthenticationSSOOIDCTimeout bounds outbound OIDC discovery, token exchange, and JWKS fetches.
 	DefaultAuthenticationSSOOIDCTimeout = 10 * time.Second
+	// DefaultAuthenticationPasskeyChallengeTTL bounds one passkey ceremony.
+	DefaultAuthenticationPasskeyChallengeTTL = 5 * time.Minute
+	// DefaultAuthenticationPasskeysPerUser caps the passkeys of one account.
+	DefaultAuthenticationPasskeysPerUser = 10
+	// MaxAuthenticationPasskeysPerUser is the highest cap a deployment can configure.
+	MaxAuthenticationPasskeysPerUser = 50
 	// DefaultObjectStorageRequestTimeout bounds one provider metadata or object operation.
 	DefaultObjectStorageRequestTimeout = 30 * time.Second
 	// DefaultAssetMaxBytes bounds the first single-object asset workflow.

@@ -67,6 +67,8 @@ after `auth`, so API keys never reach it.
 | `DELETE /v1/users/account` | Irreversible |
 | `POST /v1/api-keys` | A key outlives the session that made it |
 | `POST /v1/auth/mfa/totp/disable` | Removes a protection |
+| `POST /v1/auth/passkeys/registration/options` | A passkey outlives the session that added it |
+| `DELETE /v1/auth/passkeys/{id}` | Removes a way to sign in |
 | `DELETE /v1/auth/sessions/others` | A stolen session could lock the owner out of every device |
 
 Ending a single session and revoking an API key are not guarded: they only take access away, and a
@@ -74,7 +76,8 @@ user who sees something suspicious must be able to act at once. Changing the pas
 requires the old one.
 
 `POST /v1/auth/reauthentication` checks the password and, while MFA is enabled, a TOTP or recovery
-code, then renews `authenticated_at` for the presented session only. Native refresh never renews it.
+code, then renews `authenticated_at` for the presented session only.
+`POST /v1/auth/reauthentication/passkey` does the same with a passkey. Native refresh never renews it.
 
 - A wrong password, a wrong code, and an account without a usable password return the same
   `403 AUTH.INVALID_CREDENTIALS` after the same hash comparison. A missing code returns
@@ -84,8 +87,84 @@ code, then renews `authenticated_at` for the presented session only. Native refr
   holds the account at the limit until the window ends.
 - Every outcome is audited as `reauthenticate`, without the password or code.
 - Accounts created through SSO hold an unusable random password hash, and nothing marks them as such.
-  They cannot confirm and sign in again instead, which also counts as recent. Offer that in every
-  client.
+  They cannot confirm with a password. They confirm with a passkey, or sign in again, which also
+  counts as recent. Offer the latter in every client.
+
+## Passkeys
+
+`PasskeyService` implements the WebAuthn ceremonies over `github.com/go-webauthn/webauthn`, which
+verifies challenge, origin, RP ID, user presence, user verification, and signature. The contract is in
+[`../../packages/contracts/AUTHENTICATION.md`](../../packages/contracts/AUTHENTICATION.md#passkeys-webauthn).
+
+### Configuration
+
+```dotenv
+AUTH_PASSKEY_RP_ID=example.com
+AUTH_PASSKEY_RP_NAME=Example
+AUTH_PASSKEY_ORIGINS=https://app.example.com
+AUTH_PASSKEY_CHALLENGE_TTL=5m
+AUTH_PASSKEY_MAX_PER_USER=10
+```
+
+An empty RP ID turns passkeys off. The RP ID is a domain without scheme or port; every origin must be
+that domain or a subdomain of it, and `https` in production. A wildcard, a public suffix, or an origin
+that does not match stops startup. **Choose the RP ID once:** passkeys are bound to it, so changing it
+makes every registered passkey unusable. Use the registrable domain (`example.com`) if more than one
+subdomain will sign users in, and only if you trust every host below it.
+
+### Storage
+
+| Table | Holds |
+|---|---|
+| `passkey_user_handles` | One random handle per user. The authenticator stores it, so it is neither the user ID nor the email |
+| `passkey_credentials` | Credential ID, public key, sign count, transports, AAGUID, backup flags, name, and created and last-used times |
+| `passkey_challenges` | Open ceremonies: a token hash, purpose, user and session binding, and expiry |
+
+The attestation is not requested or stored: it would identify device models and no policy uses it. A
+finished ceremony deletes its challenge; abandoned ones are removed by the same `auth-session:prune`
+schedule as sessions, at most one batch per run, and are not part of the count it prints.
+
+### Decisions
+
+- A challenge is used up in its own committed transaction before the answer is verified, so a wrong
+  answer cannot be retried and concurrent answers have one winner.
+- Sign-in holds the owner's `users` row lock from the lookup until the session exists, like every path
+  that ends sessions. A password reset, deletion, or disabling cannot be overtaken by a sign-in.
+- There is no per-account failure budget: a signature cannot be guessed, and a budget would let anyone
+  lock an owner out. The login per-IP quota still applies.
+- WebAuthn leaves the reaction to a sign count that did not grow to the relying party and calls it a
+  signal, not proof. FastBuild refuses that sign-in, keeps the stored count and the passkey, logs
+  `user.passkey_clone_suspected`, and audits `reason=clone_suspected`. Zero after zero is normal for
+  synced passkeys.
+- Finishing a registration does not repeat the recent-authentication check: the challenge could only be
+  started with one, and is bound to that session. A native refresh in between changes the session, so
+  the user starts again.
+
+| Event | Passkeys | Why |
+|---|---|---|
+| Password change | Kept | The owner proved the password; passkeys are not derived from it. The user removes unknown ones in the list |
+| Password reset | Deleted, with open ceremonies | Recovery must remove what an intruder added |
+| First SSO link, email never proven | Deleted, with the handle | Whoever registered the address first may have added them |
+| Account disabled | Kept, but refused | Enabling the account restores them |
+| Account deleted | Deleted, with the handle | |
+| Last passkey deleted | Allowed | Every account keeps its password, an SSO identity, or an email reset |
+
+The last row has one limit: an account created through SSO whose provider was later removed, on a
+deployment without mail, has no other way in. Configure mail before removing a provider.
+
+Audit records use the target type `passkey` and the operations `passkey_register`, `passkey_rename`,
+`passkey_delete`, `passkey_sign_in`, and `passkey_confirm`, without credential IDs or keys.
+
+### Native Apps
+
+Not implemented. `POST /v1/auth/native/passkeys/login` issues a native token pair, but only web
+origins are accepted. A native app additionally needs:
+
+- iOS and macOS: an `apple-app-site-association` file with `webcredentials` on the RP ID's domain and the
+  associated-domains entitlement. The origin is `https://<RP ID>`, so list it in `AUTH_PASSKEY_ORIGINS`.
+- Android: `/.well-known/assetlinks.json` with the signing certificate. The origin is
+  `android:apk-key-hash:<hash>`, which startup validation rejects today; accept it as an exact value,
+  never a pattern.
 
 ## Policy And Cleanup
 
@@ -116,6 +195,9 @@ issued JWTs. Users sign in again after the upgrade.
 
 Apply `2026_12_27_050000_add_device_to_authentication_sessions` before deploying the code that lists
 sessions. It adds a nullable column; sessions that signed in earlier show no device.
+
+Apply `2026_12_28_000000_create_passkey_tables` before deploying the code that uses it, also when
+passkeys stay off: password reset, account deletion, SSO linking, and session cleanup touch the tables.
 
 Rolling the application back does not make old JWTs recoverable. A rollback requires the prior
 binary and its prior secret configuration; newly issued opaque credentials are unknown to that
