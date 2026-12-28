@@ -15,7 +15,8 @@ The capability owns:
 - optional text embeddings through `EmbeddingProvider`;
 - optional tool calling through `ToolProvider`, one turn at a time or as a bounded loop that can
   stop for approval;
-- provider selection and request defaults through `Manager`;
+- provider selection, request defaults, and optional failover through `Manager`;
+- marking a stable prompt prefix for the provider's cache;
 - input, timeout, response, stream-event, redirect, and transport limits;
 - stable Go error categories that do not expose provider response bodies.
 
@@ -44,7 +45,9 @@ owned model ID, and provider secret. FastBuild deliberately has no fast-moving d
 | `AI_DEFAULT_PROVIDER` | `openai` | `openai` or `anthropic` |
 | `AI_DEFAULT_MODEL` | empty | Required; 1-256 bytes without whitespace or control characters |
 | `AI_REQUEST_TIMEOUT` | `120s` | Greater than zero and no more than `15m` |
-| `AI_MAX_INPUT_BYTES` | `1048576` | 1 KiB-16 MiB for input, instructions, and output schema |
+| `AI_FALLBACKS` | empty | Up to three comma-separated `provider/model`, each with its API key; see [Provider Failover](#provider-failover) |
+| `AI_FAILOVER_TIMEOUT` | `0` | `0` is twice `AI_REQUEST_TIMEOUT`; otherwise at least that timeout and no more than `30m` |
+| `AI_MAX_INPUT_BYTES` | `1048576` | 1 KiB-16 MiB for input, instructions, cached context, and output schema |
 | `AI_MAX_RESPONSE_BYTES` | `4194304` | 1 KiB-32 MiB after HTTP decompression |
 | `AI_MAX_STREAM_EVENT_BYTES` | `1048576` | 1 KiB-4 MiB and no larger than the response limit |
 | `OPENAI_API_KEY` | empty | Required when the default provider is `openai` |
@@ -85,6 +88,8 @@ rather than copying one from here. Reasoning counts against `MaxOutputTokens` on
 - `MaxOutputTokens` is optional and bounds the generated tokens, up to 1,000,000. The model may
   allow less.
 - `OutputSchema` is optional and asks for JSON; see [Structured Output](#structured-output).
+- `Fallbacks` is optional; see [Provider Failover](#provider-failover).
+- `Cache` is optional and marks a repeated prefix; see [Prompt Caching](#prompt-caching).
 
 The manager trims surrounding whitespace, applies configured defaults, validates the request, and
 rejects invalid input before any provider call. Provider adapters repeat the safety validation so a
@@ -99,6 +104,114 @@ finish reason `refusal`.
 `TextResponse.ProviderResponseID` is explicitly provider-owned. A downstream starter must generate
 its own conversation, message, and run IDs rather than treating the provider identifier as a domain
 identity.
+
+## Provider Failover
+
+A call can ask another provider or model when the first is temporarily unavailable. It is off until
+`AI_FALLBACKS` or a request's `Fallbacks` names one:
+
+```go
+resp, err := manager.GenerateText(ctx, &ai.TextRequest{
+    Input:     question,
+    Fallbacks: []ai.Target{{Provider: "anthropic", Model: "claude-opus-5-6"}},
+})
+// resp.Provider and resp.Model answered; resp.Attempts lists every target tried.
+```
+
+`Fallbacks` left nil uses `AI_FALLBACKS`, but only for a request to the default provider and model. An
+empty, non-nil slice turns failover off for one request. A fallback that could never answer, such as
+one that is not registered, fails with `ErrInvalidFallback` before anything is sent.
+
+| Failure | Next target is tried |
+|---|---|
+| Connection refused, reset, or dropped before the answer was complete | Yes |
+| Status 408, 429, or 5xx, or the same reported inside a response | Yes |
+| `AI_REQUEST_TIMEOUT` passed while the caller was still waiting | Yes |
+| Any other status: invalid request, authentication, permission, unknown model | No |
+| Refusal, truncated or malformed answer, `ErrOutputMismatch` | No |
+| Blocked redirect or untrusted certificate | No |
+| The caller canceled, or its deadline passed | No |
+
+- **Every other field is sent unchanged.** Choose fallbacks that accept the request's
+  `ReasoningEffort`, `MaxOutputTokens`, and `OutputSchema`. A fallback's provider receives the same
+  prompts, so list only providers allowed to process that data.
+- **Failover can cost twice.** A provider that timed out may have finished and billed the request.
+  `Usage` covers the answering attempt only.
+- **Bounds.** Each target is asked once. `AI_REQUEST_TIMEOUT` bounds each attempt and
+  `AI_FAILOVER_TIMEOUT` the whole call. A caller's own deadline ends everything, so keep
+  `AI_REQUEST_TIMEOUT` well below it, or a provider that hangs leaves no time for the next.
+- **`Retry-After`** never delays the move to another target. When all have failed, the call waits once
+  and asks again the target that is ready first, only if the caller has a deadline, the wait ends
+  before it, and it is at most 10 seconds. A tool loop always has a deadline, its `MaxDuration`.
+- **Streams** fail over until the first text delta is delivered. After that, a failure ends the stream.
+  `Completion.Provider` and `Completion.Attempts` say who answered.
+- **Tool conversations** fail over on their first turn only. The state belongs to the provider that
+  answered it, including signed reasoning, so `RunTools` and `ResumeTools` stay on that target and a
+  later outage ends the run. Resume with the original request, or name the target that answered. With
+  `GenerateWithTools`, send later turns to `resp.Target()`.
+- **Embeddings never fail over**, because vectors from different models are not comparable.
+
+When more than one target was tried or skipped, the error is a `FailoverError` with the `Attempts`. It
+unwraps to the last failure, so existing `errors.Is` and `errors.As` checks keep working.
+
+Each move logs `ai.failover` with the operation, both targets, the reason, and the status, and adds an
+event with the same name to the current span, without model names. Neither contains prompts or answers. To
+count failovers, use `Attempt.Outcome` as the label, which has a fixed set of values, and not the model.
+
+### Circuit Breaker
+
+After five attempts in a row find a provider unreachable, timed out, or failing with a 5xx, calls with
+fallbacks skip it for 30 seconds, so an outage does not cost a full timeout each time. One call then
+tries it again. The skipped target appears in `Attempts` as `circuit_open`. If every provider is
+skipped, the one due first is asked anyway. A 429 does not count, since the provider is up.
+
+The state is kept per provider, not per model, and per process. Calls without fallbacks ignore it.
+
+## Prompt Caching
+
+Providers can keep the processed form of a repeated prompt prefix and charge less to read it again.
+`Cache` marks what stays the same:
+
+```go
+resp, err := manager.GenerateText(ctx, &ai.TextRequest{
+    Instructions: instructions,
+    Cache:        &ai.PromptCache{Context: handbook, Key: "handbook-v3"},
+    Input:        question, // changes from request to request, so it comes last
+})
+// resp.Usage.CachedInputTokens were read from the cache, CacheWriteTokens written to it.
+```
+
+The marked prefix is the tools, `Instructions`, and the optional `Context`, in that order. `Context` is
+sent as user content, not as instructions. In a tool conversation the turns so far are marked too, and
+`Context` is sent on the first turn only. Use an empty `&ai.PromptCache{}` when instructions and tools
+are all there is to cache. A different byte anywhere in the prefix makes everything after it new, so keep
+dates, user names, and request IDs out of it.
+
+| | `openai` | `anthropic` |
+|---|---|---|
+| Without `Cache` | The provider still caches by itself where it can | Nothing is cached |
+| With `Cache` | Instructions and context become the leading messages, so they form a reusable prefix | `cache_control` breakpoints after the instructions (or last tool) and context, and at the end of a tool conversation |
+| `Key` | Sent as `prompt_cache_key` | Not sent; the API has no such field |
+| Smallest prefix cached | 1,024 tokens from GPT-5.6; varies before | 512 to 4,096 tokens, depending on the model |
+| Lifetime | At least 30 minutes from GPT-5.6; before that, minutes of inactivity up to 24 hours | 5 minutes, renewed by each read |
+| Price of writing | 1.25 times input from GPT-5.6; free before | 1.25 times input |
+
+These provider facts were checked in December 2026 and change; see
+[OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching) and
+[Anthropic](https://platform.claude.com/docs/en/build-with-claude/prompt-caching). A prefix that is too
+small is processed normally, without an error. Marking a prefix that is never repeated costs more than
+not marking it.
+
+**Cached content is retained by the provider** for that lifetime, in processed form. FastBuild stores
+nothing and cannot delete it early. Check that this fits your data-retention terms before marking personal
+or confidential content. Entries are not shared between provider organizations, but all your customers
+share yours: `Key` groups requests and is not an access control. It reaches the provider, so use an
+opaque value of at most 64 bytes without personal data.
+
+`TokenUsage.InputTokens` is all input for both providers, and `CachedInputTokens` and
+`CacheWriteTokens` are parts of it, never additional. Anthropic reports the parts separately and the
+adapter adds them up; OpenAI already includes them. Price the parts at their own rates. The
+[tool loop](#tool-loop) counts cached input in full against `MaxTokens`, which bounds work and not cost.
 
 ## Structured Output
 
@@ -170,6 +283,8 @@ implements it against the embeddings endpoint; a provider that does not returns
   size, or differ from the requested size, fails with `ErrInvalidProviderResponse` instead of
   returning misaligned vectors.
 
+Embeddings never fail over to another provider or model, whatever `AI_FALLBACKS` says.
+
 The capability does not store vectors or search them. Vectors from different models or sizes are
 not comparable, so a module that persists them must store the model and size beside each vector and
 re-embed its corpus when either changes. `EmbeddingResponse.InputTokens` is the provider's count for
@@ -205,7 +320,7 @@ for err == nil && len(resp.Calls) > 0 && turns < maxTurns {
 - `State` is opaque and provider-owned. It contains the conversation so far, so store it with the
   same care as the conversation, and never accept it from an untrusted client: a client that can
   edit it can put words in the model's or a tool's mouth.
-- Input, instructions, tool definitions, state, and results together must fit
+- Input, instructions, cached context, tool definitions, state, and results together must fit
   `AI_MAX_INPUT_BYTES`. State grows every turn, so a long conversation ends with
   `ErrInputTooLarge`; cap the turn count well before that.
 - A response is rejected with `ErrInvalidProviderResponse` when it is incomplete, calls a tool that
@@ -289,7 +404,7 @@ result, err = manager.ResumeTools(ctx, sameRequest, pending, []ai.ApprovalDecisi
   answer or try something else, which needs its own approval.
 - Limits cover the whole run: turns, calls, tokens, and running time carry over.
 - A `PendingRun` that was changed, or a request with other tools, instructions, effort, provider,
-  or model, fails with `ErrInvalidToolState`. A deploy that changes a tool's definition therefore
+  or model, or with `Cache` added or removed, fails with `ErrInvalidToolState`. A deploy that changes a tool's definition therefore
   ends the runs waiting on it.
 
 The capability has no table, route, or user interface for this. The caller owns:
@@ -315,8 +430,9 @@ Each built-in adapter uses one reusable HTTP client, from the same code, with:
 - a 4 MiB default one-shot body cap and 1 MiB default SSE event-line cap.
 
 Provider response bodies and provider-supplied error messages never enter returned errors. HTTP
-failures return `ProviderError`, which carries only the provider name, status code, and retryable
-classification. Callers can use `errors.Is(err, ErrProviderRequestFailed)` and `errors.As` instead of
+failures return `ProviderError`, which carries only the provider name, status code, retryable
+classification, and the `RetryAfter` the provider asked for. A connection that failed or broke matches
+`ErrProviderUnreachable`. Callers can use `errors.Is(err, ErrProviderRequestFailed)` and `errors.As` instead of
 parsing human text. This is a Go capability error contract, not a public HTTP `error_code` contract.
 
 The adapters do not log prompts, instructions, generated text, API keys, or raw provider bodies.
@@ -331,7 +447,7 @@ deltas followed by exactly one terminal chunk, after which the channel closes:
 | `Kind` | Carries | Meaning |
 |---|---|---|
 | `StreamEventDelta` (zero value) | `Delta` | Incremental text. |
-| `StreamEventCompleted` | `Completion` | The response ended. `ProviderResponseID`, `Model`, `FinishReason`, and `Usage` (nil when the provider reported no token counts). |
+| `StreamEventCompleted` | `Completion` | The response ended. `ProviderResponseID`, `Provider`, `Model`, `FinishReason`, `Usage` (nil when the provider reported no token counts), and `Attempts`. |
 | `StreamEventError` | `Err` | The stream failed. Text already received is incomplete. |
 
 `FinishReason` is `completed` for a normal end. When the provider cuts a response short it is the
@@ -386,7 +502,8 @@ Conversations, chat routes, message persistence, and billing remain outside this
 
 FastBuild does not automatically retry generation. Retrying after a timeout or partial stream can create
 duplicate work and cost, and a transport failure does not prove the provider did not execute the
-request. A durable product workflow must define its own idempotency, attempt ledger, partial-output
+request. Configured [fallbacks](#provider-failover) are the one exception, and accept that cost to
+survive an outage. A durable product workflow must define its own idempotency, attempt ledger, partial-output
 policy, and provider-specific retry budget.
 
 Streaming partial output is also harder to moderate than a completed response. Any downstream route
@@ -402,7 +519,9 @@ that exposes deltas to users owns moderation and policy enforcement before adopt
 4. Build a new adapter in this package on `providerClient`, which applies the timeout, redirect,
    byte-limit, tracing, and error-privacy rules. An adapter elsewhere must provide them itself.
    Map a refusal to `ErrRefused` and an output limit to `FinishReasonMaxOutputTokens`, report
-   `Usage` on tool turns, and honor `OutputSchema` or reject it.
+   `Usage` on tool turns, and honor `OutputSchema` or reject it. Failover relies on the status code or
+   `Retryable` of a `ProviderError`, and on `ErrProviderUnreachable`. Count cached input inside
+   `InputTokens`. `Cache` may be ignored, but its `Context` must be sent, because it is part of the prompt.
 5. Add `httptest` coverage for success, provider status, oversized responses, redirects, timeout,
    malformed/truncated streams, and response-body privacy.
 6. Update this document and the AI boundary governance script.
@@ -410,8 +529,8 @@ that exposes deltas to users owns moderation and policy enforcement before adopt
 ## Testing Code That Calls The Capability
 
 `aitest` provides a scripted provider behind a real `Manager`, so a caller is tested without HTTP:
-queued text replies, stream chunks with the completion event and mid-stream errors, embeddings,
-tool turns, and the recorded requests. See [TESTING_FAKES.md](TESTING_FAKES.md#ai).
+queued text replies, stream chunks with the completion event and mid-stream errors, outages,
+embeddings, tool turns, and the recorded requests. See [TESTING_FAKES.md](TESTING_FAKES.md#ai).
 
 ## Verification
 

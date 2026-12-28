@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
 	"github.com/fastagi/fastbuild/api/internal/capabilities/ai"
+	"github.com/fastagi/fastbuild/api/internal/infra"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
 	"github.com/fastagi/fastbuild/api/internal/infra/console"
 )
@@ -67,6 +69,7 @@ func (c *AIChatCommand) runOneShot(ctx context.Context, m *ai.Manager, req *ai.T
 	c.output.Title("AI Response")
 	c.output.TwoColumn("Provider", resp.Provider)
 	c.output.TwoColumn("Model", resp.Model)
+	reportFailover(os.Stderr, resp.Attempts)
 	c.output.NewLine()
 	c.output.Line("%s", resp.Text)
 	return nil
@@ -86,11 +89,28 @@ func (c *AIChatCommand) runStream(ctx context.Context, m *ai.Manager, req *ai.Te
 			fmt.Fprintln(os.Stdout)
 			return ai.ErrRefused
 		}
+		if chunk.Completion != nil {
+			fmt.Fprintln(os.Stdout)
+			reportFailover(os.Stderr, chunk.Completion.Attempts)
+			return nil
+		}
 		// Write directly to stdout so terminals flush per chunk.
 		fmt.Fprint(os.Stdout, chunk.Delta)
 	}
 	fmt.Fprintln(os.Stdout)
 	return nil
+}
+
+// reportFailover says which targets did not answer, so an answer from a fallback is not mistaken for
+// one from the requested model.
+func reportFailover(out io.Writer, attempts []ai.Attempt) {
+	for _, attempt := range attempts {
+		if attempt.Outcome != ai.AttemptAnswered {
+			fmt.Fprintf(out, "%s/%s did not answer: %s\n", attempt.Provider, attempt.Model, attempt.Outcome)
+		} else if len(attempts) > 1 {
+			fmt.Fprintf(out, "%s/%s answered instead\n", attempt.Provider, attempt.Model)
+		}
+	}
 }
 
 func aiRuntimeConfig(cfg config.AIConfig) ai.Config {
@@ -99,6 +119,8 @@ func aiRuntimeConfig(cfg config.AIConfig) ai.Config {
 		DefaultProvider: cfg.DefaultProvider,
 		DefaultModel:    cfg.DefaultModel,
 		RequestTimeout:  cfg.RequestTimeout,
+		Fallbacks:       infra.AIFallbackTargets(cfg.Fallbacks),
+		FailoverTimeout: cfg.FailoverTimeout,
 		Limits: ai.RequestLimits{
 			MaxInputBytes:       cfg.MaxInputBytes,
 			MaxResponseBytes:    cfg.MaxResponseBytes,

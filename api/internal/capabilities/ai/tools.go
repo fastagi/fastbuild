@@ -75,6 +75,13 @@ type ToolRequest struct {
 	Tools           []Tool
 	State           []byte
 	Results         []ToolResult
+	// Fallbacks work as in TextRequest, but only on a turn without State. State belongs to the
+	// provider that produced it, so every later turn goes to the target that answered the first; see
+	// [ToolResponse.Target].
+	Fallbacks []Target
+	// Cache marks the tools, Instructions, Cache.Context, and the conversation so far as worth caching
+	// at the provider, because the next turn sends them all again.
+	Cache *PromptCache
 }
 
 // ToolResponse is the model's answer to one turn. Calls is non-empty when the model wants tools
@@ -88,8 +95,19 @@ type ToolResponse struct {
 	Text               string
 	Calls              []ToolCall
 	State              []byte
-	// Usage is nil when the provider did not report token counts.
+	// Usage is nil when the provider did not report token counts. It covers the answering attempt only.
 	Usage *TokenUsage
+	// Attempts lists every target tried, the answering one last. It is nil without fallbacks.
+	Attempts []Attempt
+}
+
+// Target is where the next turn of this conversation must go.
+func (r *ToolResponse) Target() Target {
+	if len(r.Attempts) > 0 {
+		answered := r.Attempts[len(r.Attempts)-1]
+		return Target{Provider: answered.Provider, Model: answered.Model}
+	}
+	return Target{Provider: r.Provider, Model: r.Model}
 }
 
 // ToolProvider is an optional extension implemented by providers that can offer tools to the
@@ -101,7 +119,10 @@ type ToolProvider interface {
 
 // GenerateWithTools runs one turn of a tool conversation on the selected provider. It never runs a
 // tool and never loops: the caller owns execution, authorization, the turn limit, and
-// persistence. [Manager.RunTools] is the bounded loop built on it. It returns [ErrToolsUnsupported] if the provider does not implement [ToolProvider].
+// persistence. [Manager.RunTools] is the bounded loop built on it. It returns
+// [ErrToolsUnsupported] if the provider does not implement [ToolProvider].
+//
+// Only the first turn of a conversation can fail over.
 func (m *Manager) GenerateWithTools(ctx context.Context, req *ToolRequest) (*ToolResponse, error) {
 	if ctx == nil {
 		return nil, ErrContextRequired
@@ -126,9 +147,9 @@ func (m *Manager) GenerateWithTools(ctx context.Context, req *ToolRequest) (*Too
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrProviderNotConfigured, providerName)
 	}
-	toolProvider, ok := provider.(ToolProvider)
-	if !ok {
-		return nil, fmt.Errorf("%w: %s", ErrToolsUnsupported, provider.Name())
+	toolProvider, err := asToolProvider(provider)
+	if err != nil {
+		return nil, err
 	}
 
 	withDefaults := *req
@@ -140,7 +161,42 @@ func (m *Manager) GenerateWithTools(ctx context.Context, req *ToolRequest) (*Too
 	if err != nil {
 		return nil, err
 	}
-	return toolProvider.GenerateWithTools(ctx, normalized)
+	if len(normalized.State) > 0 {
+		return toolProvider.GenerateWithTools(ctx, normalized)
+	}
+	failover, cancel, err := m.newFailover(ctx, "tools", Target{normalized.Provider, normalized.Model}, req.Fallbacks,
+		func(fallback Provider) error {
+			_, unsupported := asToolProvider(fallback)
+			return unsupported
+		})
+	if err != nil {
+		return nil, err
+	}
+	if failover == nil {
+		return toolProvider.GenerateWithTools(ctx, normalized)
+	}
+	defer cancel()
+	resp, err := runFailover(failover, func(ctx context.Context, target Target) (*ToolResponse, error) {
+		toolProvider, unsupported := asToolProvider(m.providers[target.Provider])
+		if unsupported != nil {
+			return nil, unsupported
+		}
+		turn := *normalized
+		turn.Provider, turn.Model = target.Provider, target.Model
+		return toolProvider.GenerateWithTools(ctx, &turn)
+	})
+	if resp != nil {
+		resp.Attempts = failover.attempts
+	}
+	return resp, err
+}
+
+func asToolProvider(provider Provider) (ToolProvider, error) {
+	toolProvider, ok := provider.(ToolProvider)
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", ErrToolsUnsupported, provider.Name())
+	}
+	return toolProvider, nil
 }
 
 // normalizeToolRequest validates req and returns a trimmed copy. Everything the request sends to
@@ -161,6 +217,10 @@ func normalizeToolRequest(req *ToolRequest, maxInputBytes int) (*ToolRequest, er
 		ReasoningEffort: strings.TrimSpace(req.ReasoningEffort),
 		MaxOutputTokens: req.MaxOutputTokens,
 		State:           req.State,
+		Cache:           req.Cache.normalize(),
+	}
+	if out.Cache != nil && len(out.State) > 0 {
+		out.Cache.Context = "" // the state holds it since the first turn
 	}
 
 	budget := maxInputBytes
@@ -171,11 +231,14 @@ func normalizeToolRequest(req *ToolRequest, maxInputBytes int) (*ToolRequest, er
 		budget -= n
 		return true
 	}
-	if !spend(len(out.Input)) || !spend(len(out.Instructions)) || !spend(len(out.State)) {
+	if !spend(len(out.Input)) || !spend(len(out.Instructions)) || !spend(len(out.State)) || !spend(len(out.Cache.context())) {
 		return nil, ErrInputTooLarge
 	}
 	if !utf8.ValidString(out.Input) || !utf8.ValidString(out.Instructions) {
 		return nil, ErrInvalidInput
+	}
+	if err := out.Cache.validate(); err != nil {
+		return nil, err
 	}
 
 	if len(req.Tools) == 0 {
@@ -258,6 +321,7 @@ type openAIToolRequest struct {
 	MaxOutputTokens int               `json:"max_output_tokens,omitempty"`
 	Reasoning       *openAIReasoning  `json:"reasoning,omitempty"`
 	Tools           []openAIFunction  `json:"tools"`
+	PromptCacheKey  string            `json:"prompt_cache_key,omitempty"`
 }
 
 type openAIFunction struct {
@@ -273,6 +337,7 @@ type openAIToolResponse struct {
 	Status            string                   `json:"status"`
 	IncompleteDetails *openAIIncompleteDetails `json:"incomplete_details"`
 	Usage             *openAIUsage             `json:"usage"`
+	Error             *openAIError             `json:"error"`
 	Output            []json.RawMessage        `json:"output"`
 }
 
@@ -316,6 +381,18 @@ func (p *OpenAIProvider) GenerateWithTools(ctx context.Context, req *ToolRequest
 		MaxOutputTokens: normalized.MaxOutputTokens,
 		Tools:           make([]openAIFunction, 0, len(normalized.Tools)),
 	}
+	if normalized.Cache != nil {
+		body.PromptCacheKey = normalized.Cache.Key
+		if normalized.Instructions != "" {
+			// As in openAICachedInput. The message is not part of the state: every turn adds it.
+			instructions, encodeErr := json.Marshal(openAIMessage{Role: "developer", Content: normalized.Instructions})
+			if encodeErr != nil {
+				return nil, fmt.Errorf("%w: encode instructions: %v", ErrProviderRequestFailed, encodeErr)
+			}
+			body.Instructions = ""
+			body.Input = append([]json.RawMessage{instructions}, items...)
+		}
+	}
 	if normalized.ReasoningEffort != "" {
 		body.Reasoning = &openAIReasoning{Effort: normalized.ReasoningEffort}
 	}
@@ -338,6 +415,9 @@ func (p *OpenAIProvider) GenerateWithTools(ctx context.Context, req *ToolRequest
 	var decoded openAIToolResponse
 	if err = json.Unmarshal(respBody, &decoded); err != nil {
 		return nil, fmt.Errorf("%w: decode JSON: %v", ErrInvalidProviderResponse, err)
+	}
+	if decoded.Status == "failed" {
+		return nil, &ProviderError{Provider: ProviderOpenAI, Retryable: decoded.Error.temporary()}
 	}
 	if decoded.Status != "" && decoded.Status != "completed" {
 		// An incomplete turn can hold half-written calls; acting on them would be wrong.
@@ -419,8 +499,11 @@ func openAIConversationItems(req *ToolRequest) ([]json.RawMessage, error) {
 		items = append(items, encoded)
 	}
 
-	if req.Input != "" {
-		encoded, err := json.Marshal(map[string]string{"role": "user", "content": req.Input})
+	for _, text := range []string{req.Cache.context(), req.Input} {
+		if text == "" {
+			continue
+		}
+		encoded, err := json.Marshal(openAIMessage{Role: "user", Content: text})
 		if err != nil {
 			return nil, fmt.Errorf("%w: encode input: %v", ErrProviderRequestFailed, err)
 		}

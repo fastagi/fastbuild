@@ -109,7 +109,8 @@ type LoopLimits struct {
 	ToolTimeout time.Duration
 	// MaxTokens bounds input plus output tokens over all turns, as the provider counts them. A
 	// turn starts only if the budget covers the previous turn's input, which is sent again, and
-	// its output is capped to the rest. Only input added since then can pass the limit.
+	// its output is capped to the rest. Only input added since then can pass the limit. Input served
+	// from a prompt cache counts in full: this bounds work, not cost.
 	MaxTokens int64
 	// MaxResultBytes cuts a longer tool result before the model reads it.
 	MaxResultBytes int
@@ -126,6 +127,11 @@ type LoopRequest struct {
 	MaxOutputTokens int // per turn; zero is DefaultLoopTurnOutputTokens, and the token budget lowers it
 	Tools           []LoopTool
 	Limits          LoopLimits
+	// Fallbacks work as in TextRequest for the first turn. The run then stays on the target that
+	// answered it, also after an approval: a later outage ends the run instead of moving it.
+	Fallbacks []Target
+	// Cache works as in ToolRequest, on every turn.
+	Cache *PromptCache
 	// StateKey authenticates a [PendingRun] with HMAC-SHA-256. It is required, with at least 32
 	// random bytes, when any tool has RequiresApproval, and must be the same when the run resumes.
 	StateKey []byte
@@ -146,6 +152,9 @@ type LoopResult struct {
 	Turns     int
 	ToolCalls int
 	Usage     TokenUsage
+	// Attempts lists the targets the run's first turn tried. It is nil without fallbacks, and in the
+	// result of a resumed run.
+	Attempts []Attempt
 	// Pending is set when the run stopped for approval. The run is not finished then.
 	Pending *PendingRun
 }
@@ -157,10 +166,13 @@ type loopRun struct {
 	limits   LoopLimits
 	tools    map[string]*loopTool
 	offered  []Tool
-	provider string
+	provider string // of every turn once the first has answered
 	model    string
-	digest   string // of the instructions and tools
-	fixed    int    // bytes of instructions and tool definitions sent with every turn
+	// requested is the target the caller asked for. It differs after a failover.
+	requested Target
+	attempts  []Attempt
+	digest    string // of the instructions and tools
+	fixed     int    // bytes of instructions and tool definitions sent with every turn
 
 	started   time.Time
 	elapsed   time.Duration // before this start
@@ -236,6 +248,7 @@ func (m *Manager) newLoopRun(ctx context.Context, req *LoopRequest) (*loopRun, e
 	if run.model == "" {
 		run.model = m.defaultModel
 	}
+	run.requested = Target{Provider: run.provider, Model: run.model}
 	for _, tool := range req.Tools {
 		if tool.Run == nil {
 			return nil, fmt.Errorf("%w: %q has no Run function", ErrInvalidTool, tool.Name)
@@ -376,7 +389,8 @@ func (r *loopRun) outputBudget() int64 {
 func (r *loopRun) askModel(ctx context.Context, next *ToolRequest) ([]loopCall, error) {
 	next.Provider, next.Model = r.provider, r.model
 	next.Instructions, next.ReasoningEffort = r.req.Instructions, r.req.ReasoningEffort
-	next.Tools = r.offered
+	next.Tools, next.Cache = r.offered, r.req.Cache
+	next.Fallbacks = r.req.Fallbacks // used by the turn without state only
 	next.MaxOutputTokens = r.req.MaxOutputTokens
 	if next.MaxOutputTokens == 0 {
 		next.MaxOutputTokens = DefaultLoopTurnOutputTokens
@@ -391,11 +405,17 @@ func (r *loopRun) askModel(ctx context.Context, next *ToolRequest) ([]loopCall, 
 		return nil, err
 	}
 	r.last = resp
+	if len(resp.Attempts) > 0 {
+		answered := resp.Target()
+		r.attempts, r.provider, r.model = resp.Attempts, answered.Provider, answered.Model
+	}
 	if resp.Usage == nil {
 		return nil, ErrUsageUnavailable
 	}
 	r.usage.InputTokens += resp.Usage.InputTokens
 	r.usage.OutputTokens += resp.Usage.OutputTokens
+	r.usage.CachedInputTokens += resp.Usage.CachedInputTokens
+	r.usage.CacheWriteTokens += resp.Usage.CacheWriteTokens
 	r.usage.TotalTokens += max(resp.Usage.TotalTokens, resp.Usage.InputTokens+resp.Usage.OutputTokens)
 	r.lastInput = resp.Usage.InputTokens
 	r.state = resp.State
@@ -595,7 +615,7 @@ func boundResult(output string, maxBytes int) string {
 func (r *loopRun) result() *LoopResult {
 	result := &LoopResult{
 		Provider: r.provider, Model: r.model,
-		Turns: r.turns, ToolCalls: r.toolCalls, Usage: r.usage,
+		Turns: r.turns, ToolCalls: r.toolCalls, Usage: r.usage, Attempts: r.attempts,
 	}
 	if r.last != nil {
 		result.ProviderResponseID = r.last.ProviderResponseID

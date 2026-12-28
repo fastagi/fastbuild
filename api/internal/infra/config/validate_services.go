@@ -12,6 +12,9 @@ import (
 	"unicode/utf8"
 )
 
+// maxAIFallbacks matches ai.MaxFallbacks.
+const maxAIFallbacks = 3
+
 func validateAIConfig(aiConfig AIConfig, production bool) error {
 	if !aiConfig.Enabled {
 		return nil
@@ -38,17 +41,11 @@ func validateAIConfig(aiConfig AIConfig, production bool) error {
 	if !validAIIdentifier(strings.TrimSpace(aiConfig.DefaultModel), 256) {
 		return fmt.Errorf("AI_DEFAULT_MODEL must be an explicit valid provider model identifier when AI is enabled")
 	}
-	switch provider {
-	case "openai":
-		if strings.TrimSpace(aiConfig.OpenAI.APIKey) == "" {
-			return fmt.Errorf("OPENAI_API_KEY is required when AI_ENABLED is true and AI_DEFAULT_PROVIDER is openai")
-		}
-	case "anthropic":
-		if strings.TrimSpace(aiConfig.Anthropic.APIKey) == "" {
-			return fmt.Errorf("ANTHROPIC_API_KEY is required when AI_ENABLED is true and AI_DEFAULT_PROVIDER is anthropic")
-		}
-	default:
-		return fmt.Errorf("AI_DEFAULT_PROVIDER %q is not registered by this scaffold", provider)
+	if err := validateAIProviderKey("AI_DEFAULT_PROVIDER", provider, aiConfig); err != nil {
+		return err
+	}
+	if err := validateAIFallbacks(aiConfig, provider); err != nil {
+		return err
 	}
 	// A provider with a key is registered even when it is not the default, so its URL counts too.
 	if strings.TrimSpace(aiConfig.OpenAI.APIKey) != "" {
@@ -64,6 +61,46 @@ func validateAIConfig(aiConfig AIConfig, production bool) error {
 		if strings.HasSuffix(strings.TrimRight(endpoint.Path, "/"), "/v1") {
 			return fmt.Errorf("ANTHROPIC_BASE_URL must not end in /v1, which the adapter adds")
 		}
+	}
+	return nil
+}
+
+func validateAIProviderKey(source, provider string, aiConfig AIConfig) error {
+	switch provider {
+	case "openai":
+		if strings.TrimSpace(aiConfig.OpenAI.APIKey) == "" {
+			return fmt.Errorf("OPENAI_API_KEY is required when AI_ENABLED is true and %s is openai", source)
+		}
+	case "anthropic":
+		if strings.TrimSpace(aiConfig.Anthropic.APIKey) == "" {
+			return fmt.Errorf("ANTHROPIC_API_KEY is required when AI_ENABLED is true and %s is anthropic", source)
+		}
+	default:
+		return fmt.Errorf("%s %q is not registered by this scaffold", source, provider)
+	}
+	return nil
+}
+
+func validateAIFallbacks(aiConfig AIConfig, defaultProvider string) error {
+	// The provider timeout of one attempt must fit, or the first attempt could never time out in time.
+	if aiConfig.FailoverTimeout != 0 && (aiConfig.FailoverTimeout < aiConfig.RequestTimeout || aiConfig.FailoverTimeout > 30*time.Minute) {
+		return fmt.Errorf("AI_FAILOVER_TIMEOUT must be 0, or at least AI_REQUEST_TIMEOUT and no more than 30m")
+	}
+	if len(aiConfig.Fallbacks) > maxAIFallbacks {
+		return fmt.Errorf("AI_FALLBACKS must name at most %d fallbacks", maxAIFallbacks)
+	}
+	seen := map[AIFallback]bool{{Provider: defaultProvider, Model: strings.TrimSpace(aiConfig.DefaultModel)}: true}
+	for _, fallback := range aiConfig.Fallbacks {
+		if !validAIIdentifier(fallback.Provider, 64) || !validAIIdentifier(fallback.Model, 256) {
+			return fmt.Errorf("AI_FALLBACKS must be a comma-separated list of provider/model")
+		}
+		if err := validateAIProviderKey("AI_FALLBACKS", fallback.Provider, aiConfig); err != nil {
+			return err
+		}
+		if seen[fallback] {
+			return fmt.Errorf("AI_FALLBACKS must not repeat a provider and model, or name the default one")
+		}
+		seen[fallback] = true
 	}
 	return nil
 }

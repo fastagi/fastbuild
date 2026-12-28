@@ -121,6 +121,11 @@ func (p *AnthropicProvider) GenerateWithTools(ctx context.Context, req *ToolRequ
 		declared[tool.Name] = struct{}{}
 		body.Tools = append(body.Tools, anthropicTool{Name: tool.Name, Description: tool.Description, InputSchema: tool.Parameters})
 	}
+	if normalized.Cache != nil {
+		body.markStablePrefix()
+		// The API moves this marker to the end of the conversation, which the next turn sends again.
+		body.CacheControl = ephemeralCache
+	}
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return nil, fmt.Errorf("%w: encode request: %v", ErrProviderRequestFailed, err)
@@ -171,13 +176,20 @@ func (p *AnthropicProvider) textPayload(ctx context.Context, req *TextRequest, s
 	if err != nil {
 		return nil, nil, err
 	}
-	input, err := json.Marshal(normalized.Input)
+	var content any = normalized.Input
+	if stable := normalized.Cache.context(); stable != "" {
+		content = []anthropicTextBlock{{Type: "text", Text: stable, CacheControl: ephemeralCache}, {Type: "text", Text: normalized.Input}}
+	}
+	input, err := json.Marshal(content)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: encode input: %v", ErrProviderRequestFailed, err)
 	}
 	body := newAnthropicRequest(normalized.Model, normalized.Instructions, normalized.ReasoningEffort, normalized.MaxOutputTokens)
 	body.Messages = []anthropicMessage{{Role: "user", Content: input}}
 	body.Stream = stream
+	if normalized.Cache != nil {
+		body.markStablePrefix()
+	}
 	if schema := normalized.OutputSchema; schema != nil {
 		if body.OutputConfig == nil {
 			body.OutputConfig = &anthropicOutputConfig{}
@@ -244,6 +256,7 @@ func newAnthropicStreamDecoder() streamDecoder {
 			}
 			started = true
 			completion.ProviderResponseID = ev.Message.ID
+			completion.Provider = ProviderAnthropic
 			completion.Model = ev.Message.Model
 			usage = usage.merge(ev.Message.Usage)
 		case "content_block_delta":
@@ -304,7 +317,7 @@ func anthropicConversation(req *ToolRequest) ([]anthropicMessage, error) {
 		return nil, ErrToolResultsMismatch
 	}
 
-	content := make([]any, 0, len(req.Results)+1)
+	content := make([]any, 0, len(req.Results)+2)
 	for _, result := range req.Results {
 		if _, ok := pending[result.CallID]; !ok {
 			return nil, ErrToolResultsMismatch
@@ -313,6 +326,9 @@ func anthropicConversation(req *ToolRequest) ([]anthropicMessage, error) {
 		content = append(content, anthropicToolResult{
 			Type: "tool_result", ToolUseID: result.CallID, Content: result.Output, IsError: result.IsError,
 		})
+	}
+	if stable := req.Cache.context(); stable != "" {
+		content = append(content, anthropicTextBlock{Type: "text", Text: stable, CacheControl: ephemeralCache})
 	}
 	if req.Input != "" {
 		content = append(content, anthropicTextBlock{Type: "text", Text: req.Input})
@@ -331,15 +347,37 @@ func anthropicConversation(req *ToolRequest) ([]anthropicMessage, error) {
 type anthropicRequest struct {
 	Model        string                 `json:"model"`
 	MaxTokens    int                    `json:"max_tokens"`
-	System       string                 `json:"system,omitempty"`
+	System       any                    `json:"system,omitempty"` // text, or text blocks to carry a cache marker
 	Messages     []anthropicMessage     `json:"messages"`
 	Tools        []anthropicTool        `json:"tools,omitempty"`
 	OutputConfig *anthropicOutputConfig `json:"output_config,omitempty"`
 	Stream       bool                   `json:"stream,omitempty"`
+	CacheControl *anthropicCacheControl `json:"cache_control,omitempty"`
+}
+
+// anthropicCacheControl marks the end of a prefix to cache. A request may hold four; this adapter
+// uses at most three. Without a ttl the entry lives for five minutes, renewed by each read.
+type anthropicCacheControl struct {
+	Type string `json:"type"`
+}
+
+var ephemeralCache = &anthropicCacheControl{Type: "ephemeral"}
+
+// markStablePrefix marks the end of the instructions, which the API renders after the tools, so one
+// marker covers both. Without instructions the last tool carries it.
+func (r *anthropicRequest) markStablePrefix() {
+	if instructions, ok := r.System.(string); ok {
+		r.System = []anthropicTextBlock{{Type: "text", Text: instructions, CacheControl: ephemeralCache}}
+	} else if last := len(r.Tools) - 1; last >= 0 {
+		r.Tools[last].CacheControl = ephemeralCache
+	}
 }
 
 func newAnthropicRequest(model, instructions, effort string, maxOutputTokens int) anthropicRequest {
-	body := anthropicRequest{Model: model, MaxTokens: maxOutputTokens, System: instructions}
+	body := anthropicRequest{Model: model, MaxTokens: maxOutputTokens}
+	if instructions != "" {
+		body.System = instructions
+	}
 	if body.MaxTokens == 0 {
 		body.MaxTokens = DefaultAnthropicMaxOutputTokens
 	}
@@ -355,9 +393,10 @@ type anthropicMessage struct {
 }
 
 type anthropicTool struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description,omitempty"`
-	InputSchema json.RawMessage `json:"input_schema"`
+	Name         string                 `json:"name"`
+	Description  string                 `json:"description,omitempty"`
+	InputSchema  json.RawMessage        `json:"input_schema"`
+	CacheControl *anthropicCacheControl `json:"cache_control,omitempty"`
 }
 
 type anthropicOutputConfig struct {
@@ -371,8 +410,9 @@ type anthropicOutputFormat struct {
 }
 
 type anthropicTextBlock struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
+	Type         string                 `json:"type"`
+	Text         string                 `json:"text"`
+	CacheControl *anthropicCacheControl `json:"cache_control,omitempty"`
 }
 
 type anthropicToolResult struct {
@@ -502,6 +542,12 @@ func (u *anthropicUsage) neutral() (*TokenUsage, bool) {
 			return nil, false
 		}
 		usage.InputTokens += *count
+	}
+	if u.CacheReadTokens != nil {
+		usage.CachedInputTokens = *u.CacheReadTokens
+	}
+	if u.CacheCreationTokens != nil {
+		usage.CacheWriteTokens = *u.CacheCreationTokens
 	}
 	if u.OutputTokens != nil {
 		if *u.OutputTokens < 0 {

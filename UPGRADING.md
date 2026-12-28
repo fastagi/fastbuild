@@ -141,6 +141,25 @@ configuration change is required: existing rows keep decrypting with the same
 - A custom `ToolProvider` must report `Usage` to be used with `RunTools`.
 - `aitest` fills `Usage`, `FinishReason`, and the state of a tool turn when a test leaves them empty.
 
+### Low — AI failover and prompt caching
+
+Both are off until you use them, and requests that do not are sent exactly as before.
+
+- New optional keys: `AI_FALLBACKS` and `AI_FAILOVER_TIMEOUT`. A fallback provider receives the same
+  prompts as the default one; list only providers approved for that data. If a caller sets its own
+  deadline, lower `AI_REQUEST_TIMEOUT` so that a hanging provider leaves time for the next.
+- `ai.TokenUsage`, `TextRequest`, `TextResponse`, `ToolRequest`, `ToolResponse`, `StreamCompletion`,
+  `LoopRequest`, `LoopResult`, `ProviderError`, and `Config` have new fields. Keyed literals are
+  unaffected. A test that compares a whole `TokenUsage` or `StreamCompletion` may need the cached token
+  counts or `Provider`.
+- A custom provider fails over if it returns `*ai.ProviderError` with the status, or wraps
+  `ai.ErrProviderUnreachable` for a failed connection. It must send `Cache.Context` as part of the prompt
+  if callers use it.
+- A tool turn that OpenAI marks as failed is now an `*ai.ProviderError` instead of
+  `ErrInvalidProviderResponse`.
+- Runs waiting for approval resume unchanged. Finish the rollout before enabling either feature for runs
+  that need approval: an earlier release cannot verify the new fields of such a run.
+
 ### Medium — Notification centers hold an event stream
 
 Applies when the `notification` starter is enabled. Clients that keep polling are unaffected.

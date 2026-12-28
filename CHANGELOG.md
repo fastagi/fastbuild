@@ -54,6 +54,17 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   caller's job.
 - **AI output limit and usage.** `TextRequest` and `ToolRequest` accept `MaxOutputTokens`.
   `TextResponse` reports `FinishReason` and `Usage`, and `ToolResponse` reports `Usage`.
+- **AI provider failover.** `AI_FALLBACKS`, or `Fallbacks` on a request, lists up to three
+  `provider/model` targets that are asked in order when the first is temporarily unavailable: a failed
+  connection, a timeout, or a 408, 429, or 5xx. It is off by default. A stream fails over only before its
+  first text, a tool conversation only on its first turn, and embeddings never. Responses report the
+  target that answered and every attempt, each move is logged and traced without content,
+  `AI_FAILOVER_TIMEOUT` bounds the whole call, and a circuit breaker skips a provider that is down. See
+  `api/docs/AI.md`.
+- **AI prompt caching.** `Cache` on text, tool, and loop requests marks the tools, instructions, and an
+  optional leading context as a reusable prefix: Anthropic receives `cache_control` breakpoints, and
+  OpenAI a cacheable message order and `prompt_cache_key`. `TokenUsage` reports `CachedInputTokens` and
+  `CacheWriteTokens` as parts of `InputTokens`.
 - **Job batches.** `DispatchBatch` dispatches jobs as one named batch, tracks total, pending,
   succeeded, failed, and skipped jobs, and dispatches a completion job once when all have ended, on
   success only or always. The first permanent failure cancels the batch unless failures are allowed;

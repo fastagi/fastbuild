@@ -77,6 +77,8 @@ func NewAIManager(cfg *config.Config) *ai.Manager {
 		DefaultProvider: cfg.AI.DefaultProvider,
 		DefaultModel:    cfg.AI.DefaultModel,
 		RequestTimeout:  cfg.AI.RequestTimeout,
+		Fallbacks:       AIFallbackTargets(cfg.AI.Fallbacks),
+		FailoverTimeout: cfg.AI.FailoverTimeout,
 		Limits: ai.RequestLimits{
 			MaxInputBytes:       cfg.AI.MaxInputBytes,
 			MaxResponseBytes:    cfg.AI.MaxResponseBytes,
@@ -91,6 +93,15 @@ func NewAIManager(cfg *config.Config) *ai.Manager {
 			BaseURL: cfg.AI.Anthropic.BaseURL,
 		},
 	})
+}
+
+// AIFallbackTargets converts the configured fallbacks for the AI capability.
+func AIFallbackTargets(fallbacks []config.AIFallback) []ai.Target {
+	targets := make([]ai.Target, 0, len(fallbacks))
+	for _, fallback := range fallbacks {
+		targets = append(targets, ai.Target{Provider: fallback.Provider, Model: fallback.Model})
+	}
+	return targets
 }
 
 // NewDurableWorkflows provides the durable workflow engine on the process workflow queue. Runs
