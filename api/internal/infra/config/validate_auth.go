@@ -5,9 +5,12 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
 	"time"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 func validateAuthenticationConfig(cfg *AuthenticationConfig, production bool) error {
@@ -118,7 +121,89 @@ func validateAuthenticationConfig(cfg *AuthenticationConfig, production bool) er
 			}
 		}
 	}
+	return validatePasskeyConfig(&cfg.Passkey, production)
+}
+
+// validatePasskeyConfig checks the values a browser would otherwise reject one ceremony at a time.
+func validatePasskeyConfig(cfg *PasskeyConfig, production bool) error {
+	const (
+		minChallengeTTL = time.Minute
+		maxChallengeTTL = 10 * time.Minute
+		maxNameLength   = 64
+		maxOrigins      = 16
+	)
+	if cfg.RPID == "" {
+		if len(cfg.Origins) > 0 {
+			return fmt.Errorf("AUTH_PASSKEY_ORIGINS requires AUTH_PASSKEY_RP_ID")
+		}
+		return nil
+	}
+	if !validPasskeyRPID(cfg.RPID) {
+		return fmt.Errorf("AUTH_PASSKEY_RP_ID must be a lowercase domain without scheme, port, or path, " +
+			"such as example.com, and not a public suffix or an IP address")
+	}
+	if cfg.RPName == "" || len(cfg.RPName) > maxNameLength {
+		return fmt.Errorf("AUTH_PASSKEY_RP_NAME must be 1-%d bytes", maxNameLength)
+	}
+	if len(cfg.Origins) == 0 || len(cfg.Origins) > maxOrigins {
+		return fmt.Errorf("AUTH_PASSKEY_ORIGINS must list 1-%d origins when AUTH_PASSKEY_RP_ID is set", maxOrigins)
+	}
+	for _, origin := range cfg.Origins {
+		if err := validatePasskeyOrigin(origin, cfg.RPID, production); err != nil {
+			return err
+		}
+	}
+	if cfg.ChallengeTTL != 0 && (cfg.ChallengeTTL < minChallengeTTL || cfg.ChallengeTTL > maxChallengeTTL) {
+		return fmt.Errorf("AUTH_PASSKEY_CHALLENGE_TTL must be between %s and %s", minChallengeTTL, maxChallengeTTL)
+	}
+	if cfg.MaxPerUser < 0 || cfg.MaxPerUser > MaxAuthenticationPasskeysPerUser {
+		return fmt.Errorf("AUTH_PASSKEY_MAX_PER_USER must be between 1 and %d", MaxAuthenticationPasskeysPerUser)
+	}
 	return nil
+}
+
+func validatePasskeyOrigin(origin, rpID string, production bool) error {
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") ||
+		strings.Contains(origin, "*") || origin != strings.ToLower(parsed.Scheme+"://"+parsed.Host) ||
+		strings.HasSuffix(parsed.Host, ":") {
+		return fmt.Errorf("AUTH_PASSKEY_ORIGINS must list exact lowercase scheme://host[:port] origins without wildcards or paths")
+	}
+	if (parsed.Scheme == "https" && parsed.Port() == "443") || (parsed.Scheme == "http" && parsed.Port() == "80") {
+		return fmt.Errorf("AUTH_PASSKEY_ORIGINS must omit the default port, as browsers do")
+	}
+	host := parsed.Hostname()
+	if parsed.Scheme != "https" {
+		if production {
+			return fmt.Errorf("AUTH_PASSKEY_ORIGINS must use https in production")
+		}
+		if host != "localhost" && !strings.HasSuffix(host, ".localhost") {
+			return fmt.Errorf("AUTH_PASSKEY_ORIGINS may use http only for localhost, where browsers allow WebAuthn")
+		}
+	}
+	if host != rpID && !strings.HasSuffix(host, "."+rpID) {
+		return fmt.Errorf("AUTH_PASSKEY_ORIGINS must be on AUTH_PASSKEY_RP_ID or one of its subdomains")
+	}
+	return nil
+}
+
+func validPasskeyRPID(value string) bool {
+	if len(value) > 253 || net.ParseIP(value) != nil {
+		return false
+	}
+	for _, label := range strings.Split(value, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+				return false
+			}
+		}
+	}
+	// A one-label name that is not a known top-level domain, such as localhost, is its own suffix.
+	suffix, icann := publicsuffix.PublicSuffix(value)
+	return suffix != value || (!icann && !strings.Contains(value, "."))
 }
 
 func validateSSOURL(field, raw string, production bool) error {

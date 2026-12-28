@@ -163,6 +163,9 @@ func (r *repository) DeleteAccount(ctx context.Context, id uint, check func(cont
 		); revokeErr != nil {
 			return revokeErr
 		}
+		if passkeyErr := deleteUserPasskeyIdentityDB(tx.WithContext(transactionContext), id); passkeyErr != nil {
+			return passkeyErr
+		}
 
 		result := tx.WithContext(transactionContext).Delete(&po)
 		if result.Error != nil {
@@ -359,6 +362,11 @@ func (r *repository) ResetPasswordWithToken(ctx context.Context, tokenHash strin
 			return err
 		}
 		if err := revokeUserSessionsDB(tx, token.UserID, now, sessionRevocationPasswordReset); err != nil {
+			return err
+		}
+		// A reset is how an owner takes an account back, so a passkey someone else added must not
+		// outlive it.
+		if err := deleteUserPasskeysDB(tx, token.UserID); err != nil {
 			return err
 		}
 

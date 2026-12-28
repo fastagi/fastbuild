@@ -7,7 +7,7 @@ async function signIn(page: Page, password: string) {
   await page.goto('/login');
   await page.getByLabel('Email').fill(member.email);
   await page.getByLabel('Password').fill(password);
-  await page.getByRole('button', { name: 'Sign In' }).click();
+  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
 }
 
 test('a member signs in through the API adapter, sees live account data, and signs out', async ({

@@ -25,6 +25,9 @@ func newSettingTestFixture(t *testing.T) settingTestFixture {
 	db := testplatform.OpenPostgres(t, nil,
 		&user.UserPO{},
 		&user.AuthenticationSessionPO{},
+		&user.PasskeyUserHandlePO{},
+		&user.PasskeyCredentialPO{},
+		&user.PasskeyChallengePO{},
 		&organization.OrganizationPO{},
 		&SettingPO{},
 	)

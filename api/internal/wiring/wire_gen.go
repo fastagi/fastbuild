@@ -78,7 +78,11 @@ func InitApplication() (*app.Application, error) {
 	ssoRepo := user.NewSSORepository(db)
 	oidcClient := user.NewOIDCClient(configConfig)
 	ssoService := user.NewSSOService(ssoRepo, userRepository, sessionService, mfaService, oidcClient, credentialRevocationPolicy, configConfig)
-	userHandler := user.NewHandler(userService, userService, userService, sessionService, userMailer, authAbuseGuard, mfaService, ssoService, userService)
+	passkeyService, err := user.NewPasskeyService(userRepository, sessionService, configConfig)
+	if err != nil {
+		return nil, err
+	}
+	userHandler := user.NewHandler(userService, userService, userService, sessionService, userMailer, authAbuseGuard, mfaService, ssoService, userService, passkeyService)
 	organizationRepository := organization.NewRepository(db)
 	invitationMailer := organization.NewInvitationMailer(service)
 	invitationPolicy := organization.NewInvitationPolicy(configConfig)
@@ -253,7 +257,11 @@ func InitApplicationWithConfig(cfg *config.Config) (*app.Application, error) {
 	ssoRepo := user.NewSSORepository(db)
 	oidcClient := user.NewOIDCClient(cfg)
 	ssoService := user.NewSSOService(ssoRepo, userRepository, sessionService, mfaService, oidcClient, credentialRevocationPolicy, cfg)
-	userHandler := user.NewHandler(userService, userService, userService, sessionService, userMailer, authAbuseGuard, mfaService, ssoService, userService)
+	passkeyService, err := user.NewPasskeyService(userRepository, sessionService, cfg)
+	if err != nil {
+		return nil, err
+	}
+	userHandler := user.NewHandler(userService, userService, userService, sessionService, userMailer, authAbuseGuard, mfaService, ssoService, userService, passkeyService)
 	organizationRepository := organization.NewRepository(db)
 	invitationMailer := organization.NewInvitationMailer(service)
 	invitationPolicy := organization.NewInvitationPolicy(cfg)
