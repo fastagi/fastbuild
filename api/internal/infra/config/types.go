@@ -381,11 +381,21 @@ type AIProviderConfig struct {
 	BaseURL string
 }
 
+// AIFallback names a provider and model that answers when the default one is unavailable.
+type AIFallback struct {
+	Provider string
+	Model    string
+}
+
 type AIConfig struct {
-	Enabled             bool
-	DefaultProvider     string
-	DefaultModel        string
-	RequestTimeout      time.Duration
+	Enabled         bool
+	DefaultProvider string
+	DefaultModel    string
+	RequestTimeout  time.Duration
+	// Fallbacks are tried in order. Empty turns failover off.
+	Fallbacks []AIFallback
+	// FailoverTimeout bounds a whole call with fallbacks; zero is twice RequestTimeout.
+	FailoverTimeout     time.Duration
 	MaxInputBytes       int
 	MaxResponseBytes    int64
 	MaxStreamEventBytes int

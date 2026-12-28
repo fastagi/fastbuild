@@ -76,7 +76,7 @@ func (p *OpenAIProvider) GenerateText(ctx context.Context, req *TextRequest) (*T
 	case "incomplete":
 		finishReason = decoded.IncompleteDetails.finishReason()
 	case "failed", "cancelled": //nolint:misspell // the provider's spelling
-		return nil, &ProviderError{Provider: ProviderOpenAI}
+		return nil, &ProviderError{Provider: ProviderOpenAI, Retryable: decoded.Error.temporary()}
 	default:
 		return nil, fmt.Errorf("%w: response is not finished", ErrInvalidProviderResponse)
 	}
@@ -137,7 +137,11 @@ func newOpenAIStreamDecoder() streamDecoder {
 			}
 			return StreamChunk{Kind: StreamEventCompleted, Completion: completion}, true
 		case "response.failed", "response.error", "error":
-			return streamFailure(&ProviderError{Provider: ProviderOpenAI}), true
+			failure := &openAIError{Code: ev.Code}
+			if ev.Response != nil && ev.Response.Error != nil {
+				failure = ev.Response.Error
+			}
+			return streamFailure(&ProviderError{Provider: ProviderOpenAI, Retryable: failure.temporary()}), true
 		}
 		return StreamChunk{}, false
 	}
@@ -152,6 +156,12 @@ func (p *OpenAIProvider) requestBody(req *TextRequest, stream bool) openAIReques
 		Instructions:    req.Instructions,
 		MaxOutputTokens: req.MaxOutputTokens,
 		Stream:          stream,
+	}
+	if req.Cache != nil {
+		// Newer models render top-level instructions after the input and never cache them.
+		body.Instructions = ""
+		body.Input = openAICachedInput(req)
+		body.PromptCacheKey = req.Cache.Key
 	}
 	if req.ReasoningEffort != "" {
 		body.Reasoning = &openAIReasoning{Effort: req.ReasoningEffort}
@@ -174,14 +184,37 @@ func (p *OpenAIProvider) prepareRequest(ctx context.Context, req *TextRequest) (
 	return prepareTextRequest(req, p.limits.MaxInputBytes)
 }
 
+// openAIMessage is an input message with plain text content.
+type openAIMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+// openAICachedInput orders a request from its most to its least stable part, one message each. The
+// API caches prefixes by itself and looks for them at the end of earlier messages, so the order is
+// enough. Explicit breakpoints are not sent: they are documented only for GPT-5.6 and later, and
+// this adapter does not interpret model names. The stable context stays a user message, because it
+// must not gain the authority of instructions.
+func openAICachedInput(req *TextRequest) []openAIMessage {
+	var input []openAIMessage
+	if req.Instructions != "" {
+		input = append(input, openAIMessage{Role: "developer", Content: req.Instructions})
+	}
+	if stable := req.Cache.context(); stable != "" {
+		input = append(input, openAIMessage{Role: "user", Content: stable})
+	}
+	return append(input, openAIMessage{Role: "user", Content: req.Input})
+}
+
 type openAIRequest struct {
 	Model           string            `json:"model"`
-	Input           string            `json:"input"`
+	Input           any               `json:"input"` // text, or a list of messages
 	Instructions    string            `json:"instructions,omitempty"`
 	MaxOutputTokens int               `json:"max_output_tokens,omitempty"`
 	Reasoning       *openAIReasoning  `json:"reasoning,omitempty"`
 	Text            *openAITextConfig `json:"text,omitempty"`
 	Stream          bool              `json:"stream,omitempty"`
+	PromptCacheKey  string            `json:"prompt_cache_key,omitempty"`
 }
 
 type openAIReasoning struct {
@@ -204,6 +237,11 @@ type openAIUsage struct {
 	InputTokens  int64 `json:"input_tokens"`
 	OutputTokens int64 `json:"output_tokens"`
 	TotalTokens  int64 `json:"total_tokens"`
+	// InputTokensDetails splits InputTokens; its counts are not additional input.
+	InputTokensDetails struct {
+		CachedTokens     int64 `json:"cached_tokens"`
+		CacheWriteTokens int64 `json:"cache_write_tokens"`
+	} `json:"input_tokens_details"`
 }
 
 // neutral converts the provider's counts. It reports false for negative counts, because a caller
@@ -212,10 +250,30 @@ func (u *openAIUsage) neutral() (*TokenUsage, bool) {
 	if u == nil {
 		return nil, true
 	}
-	if u.InputTokens < 0 || u.OutputTokens < 0 || u.TotalTokens < 0 {
+	cache := u.InputTokensDetails
+	if u.InputTokens < 0 || u.OutputTokens < 0 || u.TotalTokens < 0 || cache.CachedTokens < 0 || cache.CacheWriteTokens < 0 {
 		return nil, false
 	}
-	return &TokenUsage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens, TotalTokens: u.TotalTokens}, true
+	return &TokenUsage{
+		InputTokens: u.InputTokens, OutputTokens: u.OutputTokens, TotalTokens: u.TotalTokens,
+		CachedInputTokens: cache.CachedTokens, CacheWriteTokens: cache.CacheWriteTokens,
+	}, true
+}
+
+// openAIError reads only the code of a failed response. The message is never decoded.
+type openAIError struct {
+	Code string `json:"code"`
+}
+
+func (e *openAIError) temporary() bool {
+	if e == nil {
+		return false
+	}
+	switch e.Code {
+	case "server_error", "rate_limit_exceeded", "server_is_overloaded", "slow_down":
+		return true
+	}
+	return false
 }
 
 type openAIIncompleteDetails struct {
@@ -237,6 +295,7 @@ type openAIResponse struct {
 	Status            string                   `json:"status"`
 	IncompleteDetails *openAIIncompleteDetails `json:"incomplete_details"`
 	Usage             *openAIUsage             `json:"usage"`
+	Error             *openAIError             `json:"error"`
 	Output            []struct {
 		Type    string `json:"type"`
 		Content []struct {
@@ -266,6 +325,7 @@ func (r *openAIResponse) output() (texts []string, refused bool) {
 type openAIStreamEvent struct {
 	Type     string                `json:"type"`
 	Delta    string                `json:"delta"`
+	Code     string                `json:"code"`
 	Response *openAIStreamResponse `json:"response"`
 }
 
@@ -275,6 +335,7 @@ type openAIStreamResponse struct {
 	Model             string                   `json:"model"`
 	IncompleteDetails *openAIIncompleteDetails `json:"incomplete_details"`
 	Usage             *openAIUsage             `json:"usage"`
+	Error             *openAIError             `json:"error"`
 }
 
 // completion reads a terminal event. It reports false when the event has no response object or
@@ -289,6 +350,7 @@ func (ev *openAIStreamEvent) completion() (*StreamCompletion, bool) {
 	}
 	completion := &StreamCompletion{
 		ProviderResponseID: ev.Response.ID,
+		Provider:           ProviderOpenAI,
 		Model:              ev.Response.Model,
 		FinishReason:       FinishReasonCompleted,
 		Usage:              usage,

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -51,6 +52,16 @@ func TestValidateAIConfig(t *testing.T) {
 		{name: "second provider endpoint checked", production: true, mutate: func(cfg *AIConfig) {
 			cfg.Anthropic = AIProviderConfig{APIKey: "claude-key", BaseURL: "http://provider.example"}
 		}, wantError: "ANTHROPIC_BASE_URL"},
+		{name: "fallbacks", production: true, mutate: withFallbacks(AIFallback{"anthropic", "claude"}, AIFallback{"openai", "other"})},
+		{name: "fallback without a model", mutate: withFallbacks(AIFallback{"anthropic", ""}), wantError: "list of provider/model"},
+		{name: "fallback not registered", mutate: withFallbacks(AIFallback{"zeta", "m"}), wantError: "AI_FALLBACKS \"zeta\""},
+		{name: "fallback without a key", mutate: func(cfg *AIConfig) { cfg.Fallbacks = []AIFallback{{"anthropic", "claude"}} }, wantError: "ANTHROPIC_API_KEY is required when AI_ENABLED is true and AI_FALLBACKS"},
+		{name: "fallback is the default", mutate: withFallbacks(AIFallback{"openai", "provider-model"}), wantError: "must not repeat"},
+		{name: "fallback repeated", mutate: withFallbacks(AIFallback{"anthropic", "claude"}, AIFallback{"anthropic", "claude"}), wantError: "must not repeat"},
+		{name: "too many fallbacks", mutate: withFallbacks(AIFallback{"openai", "1"}, AIFallback{"openai", "2"}, AIFallback{"openai", "3"}, AIFallback{"openai", "4"}), wantError: "at most 3"},
+		{name: "failover timeout below one attempt", mutate: func(cfg *AIConfig) { cfg.FailoverTimeout = time.Second }, wantError: "AI_FAILOVER_TIMEOUT"},
+		{name: "failover timeout capped", mutate: func(cfg *AIConfig) { cfg.FailoverTimeout = time.Hour }, wantError: "AI_FAILOVER_TIMEOUT"},
+		{name: "failover timeout", mutate: func(cfg *AIConfig) { cfg.FailoverTimeout = 3 * time.Minute }},
 		{name: "provider without a key is not checked", production: true, mutate: func(cfg *AIConfig) { cfg.Anthropic.BaseURL = "http://provider.example" }},
 	}
 
@@ -88,5 +99,22 @@ func useAnthropic(apiKey, baseURL string) func(*AIConfig) {
 		cfg.DefaultProvider = "anthropic"
 		cfg.OpenAI = AIProviderConfig{BaseURL: "https://api.openai.com/v1"}
 		cfg.Anthropic = AIProviderConfig{APIKey: apiKey, BaseURL: baseURL}
+	}
+}
+
+func withFallbacks(fallbacks ...AIFallback) func(*AIConfig) {
+	return func(cfg *AIConfig) {
+		cfg.Anthropic = AIProviderConfig{APIKey: "claude-key", BaseURL: "https://api.anthropic.com"}
+		cfg.Fallbacks = fallbacks
+	}
+}
+
+func TestLoadAIConfigParsesFallbacks(t *testing.T) {
+	t.Setenv("AI_FALLBACKS", " Anthropic/claude , openai/ft:org/model,broken")
+	t.Setenv("AI_FAILOVER_TIMEOUT", "3m")
+	cfg := loadAIConfig()
+	want := []AIFallback{{"anthropic", "claude"}, {"openai", "ft:org/model"}, {"broken", ""}}
+	if !slices.Equal(cfg.Fallbacks, want) || cfg.FailoverTimeout != 3*time.Minute {
+		t.Fatalf("fallbacks = %v, timeout = %s", cfg.Fallbacks, cfg.FailoverTimeout)
 	}
 }

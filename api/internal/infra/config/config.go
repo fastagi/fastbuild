@@ -435,11 +435,19 @@ func LoadAIConfig() (AIConfig, error) {
 }
 
 func loadAIConfig() AIConfig {
+	var fallbacks []AIFallback
+	for _, entry := range env.GetSlice("AI_FALLBACKS") {
+		// Model names may contain a slash, provider names do not. Validation rejects a missing part.
+		provider, model, _ := strings.Cut(entry, "/")
+		fallbacks = append(fallbacks, AIFallback{Provider: strings.ToLower(strings.TrimSpace(provider)), Model: strings.TrimSpace(model)})
+	}
 	return AIConfig{
 		Enabled:             env.GetBool("AI_ENABLED", false),
 		DefaultProvider:     env.Get("AI_DEFAULT_PROVIDER", "openai"),
 		DefaultModel:        env.Get("AI_DEFAULT_MODEL", ""),
 		RequestTimeout:      env.GetDuration("AI_REQUEST_TIMEOUT", DefaultAIRequestTimeout),
+		Fallbacks:           fallbacks,
+		FailoverTimeout:     env.GetDuration("AI_FAILOVER_TIMEOUT", 0),
 		MaxInputBytes:       env.GetInt("AI_MAX_INPUT_BYTES", DefaultAIMaxInputBytes),
 		MaxResponseBytes:    int64(env.GetInt("AI_MAX_RESPONSE_BYTES", int(DefaultAIMaxResponseBytes))),
 		MaxStreamEventBytes: env.GetInt("AI_MAX_STREAM_EVENT_BYTES", DefaultAIMaxStreamEventBytes),

@@ -90,6 +90,17 @@ def main() -> int:
             "scanner.Buffer(",
         ),
     )
+    # Failover stays bounded in targets, time, and waiting.
+    require_all(
+        failures,
+        "api/internal/capabilities/ai/failover.go",
+        (
+            "len(requested) > MaxFallbacks",
+            "context.WithTimeout(ctx, m.failoverTimeout)",
+            "if f.retried ||",
+            "f.caller.Deadline()",
+        ),
+    )
     # Both adapters go through the shared bounded transport instead of building their own.
     for adapter, provider in (("openai.go", "ProviderOpenAI"), ("anthropic.go", "ProviderAnthropic")):
         require_all(
@@ -106,6 +117,7 @@ def main() -> int:
         failures,
         "api/internal/infra/console/commands/ai.go",
         (
+            "FailoverTimeout:",
             "MaxInputBytes:       cfg.MaxInputBytes",
             "MaxResponseBytes:    cfg.MaxResponseBytes",
             "MaxStreamEventBytes: cfg.MaxStreamEventBytes",
@@ -119,6 +131,8 @@ def main() -> int:
             "FastBuild deliberately has no fast-moving default model",
             "Provider response bodies and provider-supplied error messages never enter returned errors",
             "FastBuild does not automatically retry generation",
+            "Embeddings never fail over",
+            "Cached content is retained by the provider",
             "prompt templates and version history",
         ),
     )
@@ -127,6 +141,7 @@ def main() -> int:
         "api/.env.example",
         (
             "AI_ENABLED=false",
+            "AI_FALLBACKS=\n",
             "AI_DEFAULT_MODEL=",
             "AI_MAX_INPUT_BYTES=1048576",
             "AI_MAX_RESPONSE_BYTES=4194304",
