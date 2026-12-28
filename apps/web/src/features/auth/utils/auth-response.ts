@@ -8,6 +8,10 @@ import type {
   MfaTotpDisableResponse,
   MfaTotpEnrollResponse,
   MfaTotpVerifyResponse,
+  Passkey,
+  PasskeyAssertionOptions,
+  PasskeyRegistrationOptions,
+  PasskeyStatus,
   ReauthenticationResponse,
   RevokeOtherSessionsResponse,
   SsoOidcStartResponse,
@@ -110,6 +114,50 @@ export function isRevokeOtherSessionsResponse(
 
 export function isReauthenticationResponse(value: unknown): value is ReauthenticationResponse {
   return isRecord(value) && isTimestamp(value.authenticated_at) && isTimestamp(value.valid_until);
+}
+
+export function isPasskeyStatus(value: unknown): value is PasskeyStatus {
+  return isRecord(value) && typeof value.enabled === 'boolean';
+}
+
+export function isPasskey(value: unknown): value is Passkey {
+  return (
+    isRecord(value) &&
+    Number.isSafeInteger(value.id) &&
+    isNonEmptyString(value.name) &&
+    typeof value.synced === 'boolean' &&
+    isTimestamp(value.created_at) &&
+    (value.last_used_at === null || isTimestamp(value.last_used_at))
+  );
+}
+
+export function isPasskeyList(value: unknown): value is Passkey[] {
+  return Array.isArray(value) && value.every(isPasskey);
+}
+
+function isPasskeyCeremony(value: unknown): value is { public_key: Record<string, unknown> } {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.challenge_token) &&
+    typeof value.expires_in === 'number' &&
+    value.expires_in > 0 &&
+    isRecord(value.public_key) &&
+    isNonEmptyString(value.public_key.challenge)
+  );
+}
+
+export function isPasskeyAssertionOptions(value: unknown): value is PasskeyAssertionOptions {
+  return isPasskeyCeremony(value) && isNonEmptyString(value.public_key.rpId);
+}
+
+export function isPasskeyRegistrationOptions(value: unknown): value is PasskeyRegistrationOptions {
+  return (
+    isPasskeyCeremony(value) &&
+    isRecord(value.public_key.rp) &&
+    isRecord(value.public_key.user) &&
+    isNonEmptyString(value.public_key.user.id) &&
+    Array.isArray(value.public_key.pubKeyCredParams)
+  );
 }
 
 export function isSsoProviderList(value: unknown): value is SsoProviderSummary[] {

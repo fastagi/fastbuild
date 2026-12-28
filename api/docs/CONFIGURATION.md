@@ -153,6 +153,17 @@ restart-scoped; no JWT signing key or browser-readable claim is involved:
 | `AUTH_SESSION_TOUCH_INTERVAL` | `5m` | Activity-write throttle, positive, no more than one hour or the idle timeout |
 | `AUTH_SESSION_RETENTION` | `720h` | Terminal-row retention, zero through 365 days |
 
+Passkeys are off until a relying party is configured. See
+[`AUTHENTICATION.md`](AUTHENTICATION.md#passkeys):
+
+| Variable | Default | Validation |
+|---|---:|---|
+| `AUTH_PASSKEY_RP_ID` | empty | Domain without scheme or port, not a public suffix; `localhost` outside production |
+| `AUTH_PASSKEY_RP_NAME` | `APP_NAME` | Name shown by the browser |
+| `AUTH_PASSKEY_ORIGINS` | empty | Required with an RP ID. Comma-separated exact origins on that domain, no wildcards, `https` in production |
+| `AUTH_PASSKEY_CHALLENGE_TTL` | `5m` | 1 through 10 minutes |
+| `AUTH_PASSKEY_MAX_PER_USER` | `10` | 1 through 50 |
+
 The API remains authoritative even when a browser cookie has a longer local lifetime: revocation,
 idle expiry, account state, password security events, and persistence availability are checked on
 every protected request. Run `fastbuild auth-session:prune --batch=500` as a bounded scheduled job.

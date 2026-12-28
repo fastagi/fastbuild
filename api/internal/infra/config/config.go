@@ -136,6 +136,13 @@ func Load() (*Config, error) {
 			SSOOIDCProvidersRaw:       strings.TrimSpace(env.Get("AUTH_SSO_OIDC_PROVIDERS", "")),
 			SSOOIDCStateTTL:           env.GetDuration("AUTH_SSO_OIDC_STATE_TTL", DefaultAuthenticationSSOOIDCStateTTL),
 			SSOOIDCTimeout:            env.GetDuration("AUTH_SSO_OIDC_TIMEOUT", DefaultAuthenticationSSOOIDCTimeout),
+			Passkey: PasskeyConfig{
+				RPID:         strings.TrimSpace(env.Get("AUTH_PASSKEY_RP_ID", "")),
+				RPName:       firstNonBlank(env.Get("AUTH_PASSKEY_RP_NAME", ""), env.Get("APP_NAME", ""), "FastBuild"),
+				Origins:      splitKeyList(env.Get("AUTH_PASSKEY_ORIGINS", "")),
+				ChallengeTTL: env.GetDuration("AUTH_PASSKEY_CHALLENGE_TTL", DefaultAuthenticationPasskeyChallengeTTL),
+				MaxPerUser:   env.GetInt("AUTH_PASSKEY_MAX_PER_USER", DefaultAuthenticationPasskeysPerUser),
+			},
 		},
 		Log: LogConfig{
 			Level:       env.Get("LOG_LEVEL", defaultLogLevel(isProd)),

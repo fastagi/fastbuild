@@ -349,13 +349,17 @@ func (s *SessionService) RevokeUser(ctx context.Context, userID uint, reason str
 	)
 }
 
-// PruneAuthenticationSessions removes terminal rows older than the configured retention window.
+// PruneAuthenticationSessions removes terminal rows older than the configured retention window. It
+// also removes a batch of expired passkey ceremonies, which it does not count.
 func (s *SessionService) PruneAuthenticationSessions(ctx context.Context, batch int) (int64, error) {
 	if s == nil || s.repo == nil {
 		return 0, domain.ErrServiceUnavailable
 	}
 	if batch <= 0 || batch > 10_000 {
 		batch = defaultSessionPruneBatch
+	}
+	if _, err := s.repo.prunePasskeyChallenges(ctx, s.currentTime(), batch); err != nil {
+		return 0, err
 	}
 	return s.repo.pruneAuthenticationSessions(
 		ctx,

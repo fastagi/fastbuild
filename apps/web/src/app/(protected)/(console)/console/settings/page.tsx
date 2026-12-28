@@ -17,6 +17,11 @@ const MfaSecurityPanel = lazy(async () => {
   return { default: feature.MfaSecurityPanel };
 });
 
+const PasskeysPanel = lazy(async () => {
+  const feature = await import('@/features/auth/components/passkeys-panel');
+  return { default: feature.PasskeysPanel };
+});
+
 const AccountSessionsPanel = lazy(async () => {
   const feature = await import('@/features/auth/components/account-sessions-panel');
   return { default: feature.AccountSessionsPanel };
@@ -61,6 +66,7 @@ export default async function SettingsPage() {
 
         <TabsContent value="security" className="space-y-6 pt-5">
           <Suspense fallback={<UserSettingPanelFallback />}>
+            <PasskeysPanel />
             <MfaSecurityPanel />
             <AccountSessionsPanel />
           </Suspense>

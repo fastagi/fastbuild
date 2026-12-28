@@ -27,6 +27,7 @@ type Handler struct {
 	sso       SSOService
 
 	reauthentication ReauthenticationService
+	passkeys         *PasskeyService
 }
 
 var (
@@ -47,6 +48,7 @@ func NewHandler(
 	mfa MFAService,
 	sso SSOService,
 	reauthentication ReauthenticationService,
+	passkeys *PasskeyService,
 ) *Handler {
 	return &Handler{
 		auth:      auth,
@@ -59,6 +61,7 @@ func NewHandler(
 		sso:       sso,
 
 		reauthentication: reauthentication,
+		passkeys:         passkeys,
 	}
 }
 

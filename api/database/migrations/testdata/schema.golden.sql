@@ -177,6 +177,37 @@ TABLE organizations
   COLUMN created_at timestamp with time zone
   COLUMN updated_at timestamp with time zone
 
+TABLE passkey_challenges
+  COLUMN id character varying(32) NOT NULL
+  COLUMN token_hash character varying(64) NOT NULL
+  COLUMN purpose character varying(16) NOT NULL
+  COLUMN user_id bigint
+  COLUMN session_id character varying(64)
+  COLUMN session_data text NOT NULL
+  COLUMN expires_at timestamp with time zone NOT NULL
+  COLUMN used_at timestamp with time zone
+  COLUMN created_at timestamp with time zone NOT NULL
+
+TABLE passkey_credentials
+  COLUMN id bigint NOT NULL DEFAULT nextval('passkey_credentials_id_seq'::regclass)
+  COLUMN user_id bigint NOT NULL
+  COLUMN credential_id bytea NOT NULL
+  COLUMN public_key bytea NOT NULL
+  COLUMN sign_count bigint NOT NULL DEFAULT 0
+  COLUMN transports character varying(120) NOT NULL DEFAULT ''::character varying
+  COLUMN aaguid character varying(36) NOT NULL DEFAULT ''::character varying
+  COLUMN backup_eligible boolean NOT NULL DEFAULT false
+  COLUMN backup_state boolean NOT NULL DEFAULT false
+  COLUMN name character varying(64) NOT NULL
+  COLUMN last_used_at timestamp with time zone
+  COLUMN created_at timestamp with time zone NOT NULL
+  COLUMN updated_at timestamp with time zone NOT NULL
+
+TABLE passkey_user_handles
+  COLUMN user_id bigint NOT NULL
+  COLUMN handle bytea NOT NULL
+  COLUMN created_at timestamp with time zone NOT NULL
+
 TABLE password_reset_tokens
   COLUMN id bigint NOT NULL DEFAULT nextval('password_reset_tokens_id_seq'::regclass)
   COLUMN created_at timestamp with time zone
@@ -523,6 +554,10 @@ CONSTRAINT organization_memberships.organization_memberships_pkey PRIMARY KEY (i
 CONSTRAINT organization_memberships.organization_memberships_role_check CHECK (((role)::text = ANY ((ARRAY['owner'::character varying, 'admin'::character varying, 'member'::character varying])::text[])))
 CONSTRAINT organizations.fk_organizations_creator FOREIGN KEY (created_by) REFERENCES users(id) ON UPDATE CASCADE ON DELETE RESTRICT
 CONSTRAINT organizations.organizations_pkey PRIMARY KEY (id)
+CONSTRAINT passkey_challenges.chk_passkey_challenges_binding CHECK (((((purpose)::text = 'sign_in'::text) AND (user_id IS NULL) AND (session_id IS NULL)) OR (((purpose)::text = ANY ((ARRAY['register'::character varying, 'confirm'::character varying])::text[])) AND (user_id IS NOT NULL) AND (session_id IS NOT NULL))))
+CONSTRAINT passkey_challenges.passkey_challenges_pkey PRIMARY KEY (id)
+CONSTRAINT passkey_credentials.passkey_credentials_pkey PRIMARY KEY (id)
+CONSTRAINT passkey_user_handles.passkey_user_handles_pkey PRIMARY KEY (user_id)
 CONSTRAINT password_reset_tokens.password_reset_tokens_pkey PRIMARY KEY (id)
 CONSTRAINT permission_role_assignments.fk_permission_role_assignments_access_role FOREIGN KEY (access_role_id) REFERENCES permission_roles(id) ON UPDATE CASCADE ON DELETE CASCADE
 CONSTRAINT permission_role_assignments.fk_permission_role_assignments_membership FOREIGN KEY (membership_id) REFERENCES organization_memberships(id) ON UPDATE CASCADE ON DELETE CASCADE
@@ -691,6 +726,15 @@ INDEX CREATE UNIQUE INDEX organization_memberships_pkey ON organization_membersh
 INDEX CREATE INDEX idx_organizations_created_by ON organizations USING btree (created_by)
 INDEX CREATE UNIQUE INDEX idx_organizations_slug ON organizations USING btree (slug)
 INDEX CREATE UNIQUE INDEX organizations_pkey ON organizations USING btree (id)
+INDEX CREATE INDEX idx_passkey_challenges_expires_at ON passkey_challenges USING btree (expires_at)
+INDEX CREATE UNIQUE INDEX idx_passkey_challenges_token_hash ON passkey_challenges USING btree (token_hash)
+INDEX CREATE INDEX idx_passkey_challenges_user_id ON passkey_challenges USING btree (user_id)
+INDEX CREATE UNIQUE INDEX passkey_challenges_pkey ON passkey_challenges USING btree (id)
+INDEX CREATE UNIQUE INDEX idx_passkey_credentials_credential_id ON passkey_credentials USING btree (credential_id)
+INDEX CREATE INDEX idx_passkey_credentials_user_id ON passkey_credentials USING btree (user_id)
+INDEX CREATE UNIQUE INDEX passkey_credentials_pkey ON passkey_credentials USING btree (id)
+INDEX CREATE UNIQUE INDEX idx_passkey_user_handles_handle ON passkey_user_handles USING btree (handle)
+INDEX CREATE UNIQUE INDEX passkey_user_handles_pkey ON passkey_user_handles USING btree (user_id)
 INDEX CREATE INDEX idx_password_reset_tokens_expires_at ON password_reset_tokens USING btree (expires_at)
 INDEX CREATE UNIQUE INDEX idx_password_reset_tokens_token_hash ON password_reset_tokens USING btree (token_hash)
 INDEX CREATE INDEX idx_password_reset_tokens_used_at ON password_reset_tokens USING btree (used_at)

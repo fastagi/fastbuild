@@ -99,6 +99,20 @@ const messages = {
   signUpWithApple: 'Sign up with Apple',
   signUpWithGithub: 'Sign up with GitHub',
 
+  // Passkeys
+  signInWithPasskey: 'Sign in with a passkey',
+  passkeyErrors: {
+    alreadyRegistered: 'This device already has a passkey for your account.',
+    cancelled: 'The passkey request was cancelled or timed out. Try again when you are ready.',
+    expired: 'The passkey request expired. Try again.',
+    failed: 'The passkey could not be used. Try again, or choose another method.',
+    limitReached: 'You have reached the maximum number of passkeys. Delete one you no longer use.',
+    rateLimited: 'Too many attempts. Wait a while and try again.',
+    rejected: 'This passkey was not accepted. Choose another method.',
+    unavailable: 'Passkeys are temporarily unavailable. Try again.',
+    unsupported: 'This browser or device does not support passkeys.',
+  },
+
   // Enterprise SSO & MFA challenge
   orContinueWith: 'Or continue with',
   signInWithProvider: 'Sign in with {provider}',

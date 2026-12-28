@@ -10,6 +10,7 @@ import type {
   MfaTotpDisableResponse,
   MfaTotpEnrollResponse,
   MfaTotpVerifyResponse,
+  PasskeyAssertion,
   RegisterRequest,
   SsoOidcCallbackRequest,
   SsoOidcStartRequest,
@@ -67,7 +68,7 @@ export interface AdapterSession extends AuthResponse {
 
 export type AdapterLoginResult = AdapterSession | MfaChallengeResponse;
 
-type AdapterOperation = 'login' | 'logout' | 'register' | 'session' | 'mfa' | 'sso';
+type AdapterOperation = 'login' | 'logout' | 'register' | 'session' | 'mfa' | 'passkey' | 'sso';
 
 interface GoApiUser {
   id: number;
@@ -371,6 +372,30 @@ export class GoApiAuthAdapter {
     return this.sessionFromLoginData(result.data.data, result.data.requestId);
   }
 
+  async loginWithPasskey(
+    input: PasskeyAssertion,
+    incomingHeaders: Headers,
+    signal?: AbortSignal
+  ): Promise<AdapterResult<AdapterSession>> {
+    const result = await this.request(
+      'passkey',
+      'auth/passkeys/login',
+      {
+        method: 'POST',
+        forwardUserAgent: true,
+        body: { challenge_token: input.challenge_token, credential: input.credential },
+      },
+      incomingHeaders,
+      signal
+    );
+
+    if (!result.ok) {
+      return result;
+    }
+
+    return this.sessionFromLoginData(result.data.data, result.data.requestId);
+  }
+
   async listSsoProviders(
     incomingHeaders: Headers,
     signal?: AbortSignal
@@ -494,7 +519,7 @@ export class GoApiAuthAdapter {
     path: string,
     options: {
       method: 'GET' | 'POST';
-      body?: Record<string, string>;
+      body?: Record<string, unknown>;
       accessToken?: string;
       forwardUserAgent?: boolean;
     },

@@ -212,6 +212,24 @@ last 15 minutes.
 - A gateway that replaces the Web adapter must forward the browser's `User-Agent` on sign-in for the
   session list to show a device.
 
+### Medium — Passkeys add three tables and an `AUTH_PASSKEY_*` configuration
+
+Run `2026_12_28_000000_create_passkey_tables` before deploying the new API, **also when passkeys stay
+off**: password reset, account deletion, SSO linking, and session cleanup use the tables.
+
+- Passkeys are off by default. To turn them on, set `AUTH_PASSKEY_RP_ID` and `AUTH_PASSKEY_ORIGINS`;
+  `AUTH_PASSKEY_RP_NAME`, `AUTH_PASSKEY_CHALLENGE_TTL`, and `AUTH_PASSKEY_MAX_PER_USER` are optional.
+  Choose the RP ID carefully: changing it later makes every registered passkey unusable.
+- `api/.env.example` holds `localhost` values. Replace or empty them in an environment copied from it;
+  production does not start with an `http` origin.
+- Passkey sign-in does not ask for a TOTP code. Leave passkeys off if a policy demands TOTP itself.
+- A password reset deletes the user's passkeys; a password change keeps them.
+- `user.NewHandler` takes a `*PasskeyService` as its last argument. Run `make wire`.
+- A test that builds the user schema with `AutoMigrate` and deletes accounts, resets passwords, or prunes
+  sessions must add `PasskeyUserHandlePO`, `PasskeyCredentialPO`, and `PasskeyChallengePO`.
+- A Web gateway that sets its own `Permissions-Policy` must not disable `publickey-credentials-get` or
+  `publickey-credentials-create`.
+
 ### Medium — Single sign-on resets accounts whose email was never proven
 
 When a person arrives through an identity provider that verified their address, and a local account
