@@ -29,6 +29,7 @@ func openSSOLinkDatabase(t *testing.T) *gorm.DB {
 		"2026_12_27_000100_add_authenticated_at_to_authentication_sessions",
 		"2026_12_27_050000_add_device_to_authentication_sessions",
 		"2026_12_28_000000_create_passkey_tables",
+		"2026_12_28_010000_add_social_identity_columns",
 	} {
 		require.NoError(t, migrations.All()[name].Up(db), name)
 	}
@@ -186,7 +187,8 @@ func TestEmailVerifiedMigrationMarksAccountsThatAlreadyProvedTheAddress(t *testi
 	plain := seedAccountWithCredentials(t, db, "plain", nil)
 	now := time.Now().UTC()
 	require.NoError(t, db.Create(&UserIdentityPO{
-		UserID: linked.ID, ProviderSlug: "corp", Subject: "s", Email: linked.Email, CreatedAt: now, UpdatedAt: now,
+		UserID: linked.ID, ProviderSlug: "corp", Subject: "s", Email: linked.Email,
+		LinkOrigin: identityOriginUnproven, CreatedAt: now, UpdatedAt: now,
 	}).Error)
 	require.NoError(t, db.Model(&PasswordResetTokenPO{}).Where("user_id = ?", reset.ID).Update("used_at", now).Error)
 

@@ -42,12 +42,13 @@ func newPasskeyFixture(t *testing.T) *passkeyFixture {
 		now:    time.Now().UTC().Truncate(time.Second),
 	}
 	sessions.now = func() time.Time { return fixture.now }
-	passkeys, err := NewPasskeyService(sessions.repo, sessions, &config.Config{
+	cfg := &config.Config{
 		Authentication: config.AuthenticationConfig{Passkey: config.PasskeyConfig{
 			RPID: "example.test", RPName: "Example", Origins: []string{passkeyTestOrigin},
 			ChallengeTTL: 5 * time.Minute, MaxPerUser: 3,
 		}},
-	})
+	}
+	passkeys, err := NewPasskeyService(sessions.repo, sessions, NewAccountAccess(sessions.repo, nil, cfg), cfg)
 	require.NoError(t, err)
 	fixture.passkeys = passkeys
 	return fixture
@@ -585,7 +586,7 @@ func TestExpiredPasskeyChallengesArePruned(t *testing.T) {
 }
 
 func TestPasskeysAreOffWithoutARelyingParty(t *testing.T) {
-	service, err := NewPasskeyService(nil, nil, &config.Config{})
+	service, err := NewPasskeyService(nil, nil, nil, &config.Config{})
 	require.NoError(t, err)
 	assert.False(t, service.Enabled())
 	_, err = service.BeginSignIn(context.Background())

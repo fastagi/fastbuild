@@ -95,7 +95,8 @@ Some downstream apps keep mock routes for local or preview development. In that 
 
 - Mock-only `src/app/api/**/route.ts` files call `guardMockBffRoute()` before reading request bodies
   or touching mock state. Hybrid auth routes call `resolveAuthRoute()` first and mutate mock state
-  only when it selects the mock BFF. Hybrid organization routes call `resolveOrganizationRoute()`
+  only when it selects the mock BFF. The mock lists no sign-in provider and no connected account and
+  answers a start or callback with `404`. Hybrid organization routes call `resolveOrganizationRoute()`
   and require `NEXT_PUBLIC_OPTIONAL_FEATURES=organization` before touching their mock store.
   Hybrid permission routes call `resolvePermissionRoute()`, require the explicit
   `organization,permission` dependency selection, and preserve owner bypass plus delegated

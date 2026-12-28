@@ -54,7 +54,7 @@ not carry tenancy or integration code it does not use.
 
 | Starter | Default | What is ready to use |
 |---|:---:|---|
-| `user` | Yes | Registration, login, profile, password change and reset, account deletion; revocable opaque sessions with idle and absolute expiry; TOTP with one-time recovery codes; OIDC single sign-on with PKCE; rotating token pairs for native clients; sign-in abuse limits |
+| `user` | Yes | Registration, login, profile, password change and reset, account deletion; revocable opaque sessions with idle and absolute expiry; TOTP with one-time recovery codes; sign-in with Google, GitHub, Microsoft, and OpenID Connect providers; rotating token pairs for native clients; sign-in abuse limits |
 | `apikey` | Yes | User-owned keys shown once and stored only as hashes, exact scopes, usage tracking, revocation |
 | `audit` | Yes | An audit record for every write request, structured change details, user-facing history, privacy controls, bounded retention |
 | `organization` | | Tenants, membership, invitations, active-organization context, roles, ownership transfer |

@@ -6,9 +6,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -21,11 +21,13 @@ import (
 	auditstarter "github.com/fastagi/fastbuild/api/internal/modules/audit"
 )
 
-// SSOProviderSummary is the public metadata for one enabled OIDC provider.
+// SSOProviderSummary is the public metadata for one enabled provider.
 // It deliberately never exposes client_secret or internal endpoints.
 type SSOProviderSummary struct {
 	Slug string `json:"slug"`
 	Name string `json:"name"`
+	// Kind is google, github, or microsoft for a built-in provider and oidc for a configured one.
+	Kind string `json:"kind"`
 }
 
 // SSOOIDCStartRequest initiates an OIDC PKCE authorization flow.
@@ -34,10 +36,13 @@ type SSOOIDCStartRequest struct {
 	RedirectURI string `json:"redirect_uri" binding:"max=512"`
 }
 
-// SSOOIDCStartResponse returns the authorization URL and single-use state token.
+// SSOOIDCStartResponse returns the authorization URL and single-use state token. BrowserToken stays
+// with the browser that started the flow and never appears in a URL; completing the flow needs both.
 type SSOOIDCStartResponse struct {
 	AuthorizeURL string `json:"authorize_url"`
 	State        string `json:"state"`
+	BrowserToken string `json:"browser_token"`
+	ExpiresIn    int64  `json:"expires_in"`
 }
 
 // SSOOIDCCallbackRequest completes an OIDC authorization callback.
@@ -45,13 +50,19 @@ type SSOOIDCCallbackRequest struct {
 	Provider string `json:"provider" binding:"required,max=64"`
 	Code     string `json:"code" binding:"required,max=2048"`
 	State    string `json:"state" binding:"required,max=256"`
+	// BrowserToken proves that the browser finishing the flow is the one that started it.
+	BrowserToken string `json:"browser_token" binding:"required,max=256"`
 }
 
-// SSOService owns Enterprise OIDC provider discovery, PKCE start, and callback verification.
+// SSOService owns sign-in through identity providers and the identities connected to an account.
 type SSOService interface {
 	ListProviders(ctx context.Context) []SSOProviderSummary
 	StartOIDC(ctx context.Context, req *SSOOIDCStartRequest) (*SSOOIDCStartResponse, error)
 	CallbackOIDC(ctx context.Context, req *SSOOIDCCallbackRequest) (*UserLoginResponse, error)
+	StartConnect(ctx context.Context, userID uint, sessionID string, req *SSOOIDCStartRequest) (*SSOOIDCStartResponse, error)
+	FinishConnect(ctx context.Context, userID uint, sessionID string, req *SSOOIDCCallbackRequest) (*IdentityResponse, error)
+	ListIdentities(ctx context.Context, userID uint) ([]*IdentityResponse, error)
+	Disconnect(ctx context.Context, userID, id uint) error
 }
 
 type ssoService struct {
@@ -61,6 +72,7 @@ type ssoService struct {
 	mfa         MFAService
 	oidcClient  OIDCClient
 	credentials *CredentialRevocationPolicy
+	access      *accountAccess
 	providers   map[string]config.SSOOIDCProviderConfig
 	ordered     []SSOProviderSummary
 	stateTTL    time.Duration
@@ -78,6 +90,7 @@ func NewSSOService(
 	mfa MFAService,
 	oidcClient OIDCClient,
 	credentials *CredentialRevocationPolicy,
+	access *accountAccess,
 	cfg *config.Config,
 ) *ssoService {
 	stateTTL := config.DefaultAuthenticationSSOOIDCStateTTL
@@ -88,20 +101,18 @@ func NewSSOService(
 		if cfg.Authentication.SSOOIDCStateTTL > 0 {
 			stateTTL = cfg.Authentication.SSOOIDCStateTTL
 		}
-		for _, p := range cfg.Authentication.SSOOIDCProviders {
-			if !p.Enabled {
-				continue
-			}
+		for _, p := range cfg.Authentication.SignInProviders() {
 			slug := strings.TrimSpace(strings.ToLower(p.Slug))
 			if slug == "" {
 				continue
 			}
 			p.Slug = slug
 			providers[slug] = p
-			ordered = append(ordered, SSOProviderSummary{
-				Slug: p.Slug,
-				Name: p.Name,
-			})
+			kind := string(p.Kind)
+			if p.Kind == config.SSOProviderGeneric {
+				kind = "oidc"
+			}
+			ordered = append(ordered, SSOProviderSummary{Slug: p.Slug, Name: p.Name, Kind: kind})
 		}
 	}
 
@@ -111,6 +122,7 @@ func NewSSOService(
 		sessions:    sessions,
 		mfa:         mfa,
 		credentials: credentials,
+		access:      access,
 		oidcClient:  oidcClient,
 		providers:   providers,
 		ordered:     ordered,
@@ -130,6 +142,18 @@ func (s *ssoService) ListProviders(_ context.Context) []SSOProviderSummary {
 }
 
 func (s *ssoService) StartOIDC(ctx context.Context, req *SSOOIDCStartRequest) (*SSOOIDCStartResponse, error) {
+	return s.start(ctx, req, ssoPurposeSignIn, 0, "")
+}
+
+// start stores a flow bound to its purpose and to the browser token it returns, and for a connect
+// flow to the account and session as well.
+func (s *ssoService) start(
+	ctx context.Context,
+	req *SSOOIDCStartRequest,
+	purpose ssoPurpose,
+	userID uint,
+	sessionID string,
+) (*SSOOIDCStartResponse, error) {
 	if s == nil || s.repo == nil || s.oidcClient == nil || s.randomBytes == nil {
 		return nil, domain.ErrServiceUnavailable
 	}
@@ -160,6 +184,10 @@ func (s *ssoService) StartOIDC(ctx context.Context, req *SSOOIDCStartRequest) (*
 	if err != nil {
 		return nil, fmt.Errorf("generate SSO nonce: %w", err)
 	}
+	browserBytes, err := s.randomBytes(ssoStateTokenBytes)
+	if err != nil {
+		return nil, fmt.Errorf("generate SSO browser token: %w", err)
+	}
 	codeVerifier, codeChallenge, err := generatePKCES256()
 	if err != nil {
 		return nil, err
@@ -168,203 +196,217 @@ func (s *ssoService) StartOIDC(ctx context.Context, req *SSOOIDCStartRequest) (*
 	now := s.currentTime()
 	state := base64.RawURLEncoding.EncodeToString(stateBytes)
 	nonce := base64.RawURLEncoding.EncodeToString(nonceBytes)
+	browserToken := base64.RawURLEncoding.EncodeToString(browserBytes)
 
 	record := &SSOOIDCStatePO{
 		ID:           base64.RawURLEncoding.EncodeToString(idBytes),
 		ProviderSlug: provider.Slug,
 		StateHash:    crypto.SHA256Hex(state),
+
+		BrowserTokenHash: crypto.SHA256Hex(browserToken),
+		Purpose:          string(purpose),
+
 		Nonce:        nonce,
 		CodeVerifier: codeVerifier,
 		RedirectURI:  redirectURI,
 		ExpiresAt:    now.Add(s.stateTTL),
 		CreatedAt:    now,
 	}
+	if purpose == ssoPurposeConnect {
+		record.UserID, record.SessionID = &userID, &sessionID
+	}
 	if createErr := s.repo.CreateOIDCState(ctx, record); createErr != nil {
 		return nil, createErr
 	}
 
-	authorizeURL, err := buildOIDCAuthorizeURL(authEndpoint, provider, redirectURI, state, nonce, codeChallenge)
+	authorizeURL, err := buildOIDCAuthorizeURL(authEndpoint, provider, redirectURI, state, nonce, codeChallenge, purpose)
 	if err != nil {
 		return nil, domain.ErrSSOExchangeFailed
 	}
 	return &SSOOIDCStartResponse{
 		AuthorizeURL: authorizeURL,
 		State:        state,
+		BrowserToken: browserToken,
+		ExpiresIn:    int64(s.stateTTL / time.Second),
 	}, nil
+}
+
+// finish spends the state, redeems the code, and returns who the provider says signed in.
+func (s *ssoService) finish(
+	ctx context.Context,
+	req *SSOOIDCCallbackRequest,
+	purpose ssoPurpose,
+	userID uint,
+	sessionID string,
+	now time.Time,
+) (config.SSOOIDCProviderConfig, *OIDCVerifiedIdentity, error) {
+	provider, ok := s.lookupProvider(req.Provider)
+	if !ok {
+		return provider, nil, domain.ErrSSOProviderNotFound
+	}
+	state, err := s.repo.ConsumeOIDCState(ctx, ssoStateKey{
+		ProviderSlug:     provider.Slug,
+		StateHash:        crypto.SHA256Hex(strings.TrimSpace(req.State)),
+		BrowserTokenHash: crypto.SHA256Hex(strings.TrimSpace(req.BrowserToken)),
+		Purpose:          purpose,
+		UserID:           userID,
+		SessionID:        sessionID,
+	}, now)
+	if err != nil {
+		return provider, nil, err
+	}
+	identity, err := s.oidcClient.ExchangeAndVerify(
+		ctx, provider, strings.TrimSpace(req.Code), state.CodeVerifier, state.Nonce, state.RedirectURI,
+	)
+	if err != nil {
+		// The reason names the failed check and never holds a code, a token, or an address.
+		slog.WarnContext(ctx, "user.sso_exchange_failed", "provider", provider.Slug, "reason", err.Error())
+		return provider, nil, domain.ErrSSOExchangeFailed
+	}
+	if identity == nil || strings.TrimSpace(identity.Subject) == "" || len(identity.Subject) > maxIdentitySubjectLength {
+		return provider, nil, domain.ErrSSOExchangeFailed
+	}
+	cleaned := *identity
+	cleaned.Email = cleanIdentityEmail(identity.Email)
+	cleaned.EmailVerified = identity.EmailVerified && cleaned.Email != "" && !provider.DisableEmailLinking
+	cleaned.Name = cleanIdentityText(identity.Name, maxIdentityNameLength)
+	cleaned.Label = cleanIdentityText(identity.Label, maxIdentityLabelLength)
+	return provider, &cleaned, nil
 }
 
 func (s *ssoService) CallbackOIDC(ctx context.Context, req *SSOOIDCCallbackRequest) (*UserLoginResponse, error) {
 	if s == nil || s.repo == nil || s.users == nil || s.sessions == nil || s.oidcClient == nil {
 		return nil, domain.ErrServiceUnavailable
 	}
-	provider, ok := s.lookupProvider(req.Provider)
-	if !ok {
-		return nil, domain.ErrSSOProviderNotFound
-	}
-
 	now := s.currentTime()
-	stateHash := crypto.SHA256Hex(strings.TrimSpace(req.State))
-	consumedState, err := s.repo.ConsumeOIDCState(ctx, provider.Slug, stateHash, now)
+	provider, identity, err := s.finish(ctx, req, ssoPurposeSignIn, 0, "", now)
+	if err != nil {
+		return nil, err
+	}
+	link, err := s.resolveOrProvisionUser(ctx, provider.Slug, identity, now)
+	if errors.Is(err, errIdentityConflict) {
+		// Another callback for the same person finished first, so its account is there now.
+		link, err = s.resolveOrProvisionUser(ctx, provider.Slug, identity, now)
+	}
+	if errors.Is(err, errIdentityConflict) {
+		// The address belongs to an account that cannot be found, such as a deleted one.
+		return nil, domain.ErrSSOLinkRequired
+	}
 	if err != nil {
 		return nil, err
 	}
 
-	identity, err := s.oidcClient.ExchangeAndVerify(
-		ctx,
-		provider,
-		strings.TrimSpace(req.Code),
-		consumedState.CodeVerifier,
-		consumedState.Nonce,
-		consumedState.RedirectURI,
-	)
-	if err != nil || identity == nil || strings.TrimSpace(identity.Subject) == "" {
-		return nil, domain.ErrSSOExchangeFailed
-	}
-
-	u, err := s.resolveOrProvisionUser(ctx, provider.Slug, identity, now)
-	if err != nil {
-		return nil, err
-	}
-	if !u.IsActive() {
-		return nil, domain.ErrAccountDisabled
-	}
-
+	mfaEnabled := false
 	if s.mfa != nil {
-		enabled, mfaErr := s.mfa.IsMFAEnabled(ctx, u.ID)
-		if mfaErr != nil {
-			return nil, mfaErr
-		}
-		if enabled {
-			challengeToken, expiresIn, challengeErr := s.mfa.CreateChallenge(ctx, u.ID, mfaChallengeFlowSession)
-			if challengeErr != nil {
-				return nil, challengeErr
-			}
-			return &UserLoginResponse{
-				MFARequired:        true,
-				ChallengeToken:     challengeToken,
-				ChallengeExpiresIn: expiresIn,
-				Method:             mfaMethodTOTP,
-			}, nil
+		if mfaEnabled, err = s.mfa.IsMFAEnabled(ctx, link.UserID); err != nil {
+			return nil, err
 		}
 	}
-
-	issued, err := s.sessions.Issue(ctx, u, domain.SessionAudienceUser)
+	var user *domain.User
+	var issued *IssuedAuthenticationSession
+	err = s.repo.UseIdentity(ctx, link, now, func(ctx context.Context, account *domain.User) (issueErr error) {
+		user = account
+		if !mfaEnabled {
+			issued, issueErr = s.sessions.Issue(ctx, account, domain.SessionAudienceUser)
+		}
+		return issueErr
+	})
 	if err != nil {
 		return nil, err
 	}
-	if recordErr := s.users.RecordLogin(ctx, u.ID, now); recordErr != nil {
+	if mfaEnabled {
+		challengeToken, expiresIn, challengeErr := s.mfa.CreateChallenge(ctx, user.ID, mfaChallengeFlowSession)
+		if challengeErr != nil {
+			return nil, challengeErr
+		}
+		return &UserLoginResponse{
+			MFARequired:        true,
+			ChallengeToken:     challengeToken,
+			ChallengeExpiresIn: expiresIn,
+			Method:             mfaMethodTOTP,
+		}, nil
+	}
+	if recordErr := s.users.RecordLogin(ctx, user.ID, now); recordErr != nil {
 		// Non-fatal: login timestamp update failure must not invalidate a verified session.
-		_ = recordErr
+		slog.WarnContext(ctx, "user.last_login_update_failed", "user_id", user.ID, "err", recordErr)
 	}
 
 	return &UserLoginResponse{
 		AccessToken: issued.AccessToken,
 		TokenType:   issued.TokenType,
 		ExpiresIn:   issued.ExpiresIn,
-		User:        u,
+		User:        user,
 	}, nil
 }
 
+// resolveOrProvisionUser returns the link between the identity and its account, creating the link,
+// or the account and the link, on the first sign-in.
+//
+// Only an address the provider vouches for may lead to an existing account. Any other address that
+// already has one gets ErrSSOLinkRequired, which names neither the address nor the account: its
+// owner signs in the usual way and connects the identity.
 func (s *ssoService) resolveOrProvisionUser(
 	ctx context.Context,
 	providerSlug string,
 	identity *OIDCVerifiedIdentity,
 	now time.Time,
-) (*domain.User, error) {
+) (*UserIdentityPO, error) {
 	existingLink, err := s.repo.FindUserIdentity(ctx, providerSlug, identity.Subject)
+	if err != nil || existingLink != nil {
+		return existingLink, err
+	}
+	if identity.Email == "" {
+		return nil, domain.ErrSSOEmailRequired
+	}
+	existingUser, err := s.users.FindByEmail(ctx, identity.Email)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+	if err == nil && existingUser != nil && !identity.EmailVerified {
+		return nil, domain.ErrSSOLinkRequired
+	}
+	passwordHash, err := s.unusablePasswordHash()
 	if err != nil {
 		return nil, err
 	}
-	if existingLink != nil {
-		u, findErr := s.users.FindByID(ctx, existingLink.UserID)
-		if findErr != nil {
-			if errors.Is(findErr, gorm.ErrRecordNotFound) {
-				return nil, domain.ErrSSOExchangeFailed
-			}
-			return nil, findErr
-		}
-		return u, nil
-	}
+	link := newIdentityRecord(providerSlug, identity, now)
 
-	email := strings.TrimSpace(strings.ToLower(identity.Email))
-	if email != "" && identity.EmailVerified {
-		existingUser, findErr := s.users.FindByEmail(ctx, email)
-		if findErr != nil && !errors.Is(findErr, gorm.ErrRecordNotFound) {
-			return nil, findErr
+	if existingUser != nil {
+		// The provider proves who holds the address; the local account may predate that proof.
+		link.UserID = existingUser.ID
+		discarded, linkErr := s.repo.LinkExistingUser(ctx, link, passwordHash, now, s.credentials.Revoke)
+		if linkErr != nil {
+			return nil, linkErr
 		}
-		if existingUser != nil {
-			replacementHash, hashErr := s.unusablePasswordHash()
-			if hashErr != nil {
-				return nil, hashErr
-			}
-			link := &UserIdentityPO{
-				UserID:       existingUser.ID,
-				ProviderSlug: providerSlug,
-				Subject:      identity.Subject,
-				Email:        email,
-				CreatedAt:    now,
-				UpdatedAt:    now,
-			}
-			// The provider proves who holds the address; the local account may predate that proof.
-			discarded, linkErr := s.repo.LinkExistingUser(ctx, link, replacementHash, now, s.credentials.Revoke)
-			if linkErr != nil {
-				return nil, linkErr
-			}
-			if discarded {
-				auditstarter.RecordChange(ctx, auditstarter.Change{
-					TargetType: "user",
-					TargetID:   strconv.FormatUint(uint64(existingUser.ID), 10),
-					Result:     domain.AuditResultSuccess,
-					Metadata: map[string]any{
-						"operation": "sso_link_reset_unverified_credentials",
-						"provider":  providerSlug,
-					},
-				})
-			}
-			return existingUser, nil
+		operation := "sso_link"
+		if discarded {
+			operation = "sso_link_reset_unverified_credentials"
 		}
+		auditstarter.RecordChange(ctx, auditstarter.Change{
+			TargetType: "user",
+			TargetID:   auditUserID(existingUser.ID),
+			Result:     domain.AuditResultSuccess,
+			Metadata:   map[string]any{"operation": operation, "provider": providerSlug},
+		})
+		return link, nil
 	}
 
 	// JIT-provision a new active account with an unguessable random password hash.
-	if email == "" {
-		return nil, domain.ErrSSOExchangeFailed
-	}
 	suffixBytes, err := s.randomBytes(8)
 	if err != nil {
 		return nil, fmt.Errorf("generate SSO username suffix: %w", err)
 	}
-	hashedPassword, err := s.unusablePasswordHash()
-	if err != nil {
-		return nil, err
-	}
-
-	nickname := strings.TrimSpace(identity.Name)
-	if len(nickname) > 50 {
-		nickname = nickname[:50]
-	}
 	newUser := &domain.User{
 		Username: "sso_" + hex.EncodeToString(suffixBytes),
-		Email:    email,
-		Password: hashedPassword,
-		Nickname: nickname,
+		Email:    identity.Email,
+		Password: passwordHash,
+		Nickname: identity.Name,
 		Status:   1,
 	}
-	if err := s.users.Create(ctx, newUser); err != nil {
+	if err := s.repo.ProvisionUser(ctx, newUser, link, identity.EmailVerified); err != nil {
 		return nil, err
 	}
-
-	link := &UserIdentityPO{
-		UserID:       newUser.ID,
-		ProviderSlug: providerSlug,
-		Subject:      identity.Subject,
-		Email:        email,
-		CreatedAt:    now,
-		UpdatedAt:    now,
-	}
-	if err := s.repo.LinkNewUser(ctx, link, identity.EmailVerified); err != nil {
-		return nil, err
-	}
-	return newUser, nil
+	return link, nil
 }
 
 // unusablePasswordHash returns the hash of a random secret nobody holds, so the account cannot be
@@ -407,6 +449,7 @@ func buildOIDCAuthorizeURL(
 	state string,
 	nonce string,
 	codeChallenge string,
+	purpose ssoPurpose,
 ) (string, error) {
 	parsed, err := url.Parse(authEndpoint)
 	if err != nil || parsed.Host == "" {
@@ -417,12 +460,19 @@ func buildOIDCAuthorizeURL(
 		scopes = []string{"openid", "email", "profile"}
 	}
 	q := parsed.Query()
-	q.Set("response_type", "code")
 	q.Set("client_id", provider.ClientID)
 	q.Set("redirect_uri", redirectURI)
 	q.Set("scope", strings.Join(scopes, " "))
 	q.Set("state", state)
-	q.Set("nonce", nonce)
+	if provider.Kind != config.SSOProviderGitHub {
+		q.Set("response_type", "code")
+		q.Set("nonce", nonce)
+	}
+	if purpose == ssoPurposeConnect && provider.Kind != config.SSOProviderGeneric {
+		// The browser may hold several accounts of the provider, and connecting the wrong one gives
+		// it a way in. All three built-in providers document this value.
+		q.Set("prompt", "select_account")
+	}
 	q.Set("code_challenge", codeChallenge)
 	q.Set("code_challenge_method", "S256")
 	parsed.RawQuery = q.Encode()

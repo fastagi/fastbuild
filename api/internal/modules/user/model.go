@@ -28,6 +28,9 @@ type UserPO struct {
 	// EmailVerifiedAt is set once the holder proved the address: a completed password reset or
 	// a sign-in through an identity provider that vouches for it.
 	EmailVerifiedAt *time.Time
+	// PasswordUnusable marks an account whose password hash belongs to a random secret nobody
+	// holds, as single sign-on creates it. Setting a password clears it.
+	PasswordUnusable bool `gorm:"not null;default:false"`
 }
 
 // TableName specifies the database table name

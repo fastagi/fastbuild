@@ -259,6 +259,8 @@ func newAuthenticationSessionFixture(t *testing.T) (*SessionService, *gorm.DB, *
 		&PasskeyUserHandlePO{},
 		&PasskeyCredentialPO{},
 		&PasskeyChallengePO{},
+		&UserIdentityPO{},
+		&SSOOIDCStatePO{},
 	)
 
 	passwordHash, err := crypto.HashPassword("password123")

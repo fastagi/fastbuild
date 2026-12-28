@@ -27,6 +27,11 @@ import {
   GoApiAuthAdapter,
 } from '@/features/auth/server/go-api-auth-adapter';
 import { clearSessionCookie } from '@/features/auth/server/session';
+import {
+  beginSsoFlow,
+  ssoStateInvalidResponse,
+  takeSsoFlow,
+} from '@/features/auth/server/sso-flow';
 import { ApiErrorCode } from '@/http/codes';
 
 let adapter: GoApiAuthAdapter | undefined;
@@ -350,22 +355,31 @@ export async function startSsoOidcWithGoApi(
   input: SsoOidcStartRequest
 ): Promise<NextResponse> {
   const result = await configuredAdapter().startSsoOidc(
-    input,
+    input.provider,
     request.headers,
     request.signal
   );
   if (!result.ok) {
     return adapterErrorResponse(result.error);
   }
-  return privateAuthResponse(apiSuccessResponse(result.data));
+  return beginSsoFlow(result.data, {
+    provider: input.provider,
+    purpose: 'sign_in',
+    returnUrl: input.return_url,
+  });
 }
 
 export async function callbackSsoOidcWithGoApi(
   request: Request,
   input: SsoOidcCallbackRequest
 ): Promise<NextResponse> {
+  const flow = await takeSsoFlow(input.state, 'sign_in');
+  if (!flow) {
+    return ssoStateInvalidResponse();
+  }
+
   const result = await configuredAdapter().callbackSsoOidc(
-    input,
+    { ...input, provider: flow.provider, browser_token: flow.browserToken },
     request.headers,
     request.signal
   );

@@ -30,6 +30,8 @@ func newUsageTestFixture(t *testing.T) usageTestFixture {
 		&user.PasskeyUserHandlePO{},
 		&user.PasskeyCredentialPO{},
 		&user.PasskeyChallengePO{},
+		&user.UserIdentityPO{},
+		&user.SSOOIDCStatePO{},
 		&organization.OrganizationPO{},
 		&UsageCounterPO{},
 		&UsageQuotaPO{},

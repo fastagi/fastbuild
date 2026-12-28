@@ -103,6 +103,13 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   and the second factor when MFA is enabled, and lets the presented session perform sensitive actions
   for 15 minutes. `user.RequireRecentAuthentication()` guards a route, and the Web hook
   `useReauthentication` asks for the password and repeats the blocked action.
+- **Sign in with Google, GitHub, and Microsoft.** A client ID and secret turn a provider on
+  (`AUTH_GOOGLE_*`, `AUTH_GITHUB_*`, `AUTH_MICROSOFT_*`). Signed-in users connect and disconnect these
+  accounts in the security settings. Microsoft never links to an existing account by email address, and
+  neither a disconnect nor a passkey deletion can remove the last way to sign in. Generic OpenID Connect
+  providers gain `disable_email_linking`. See `api/docs/AUTHENTICATION.md`.
+- **A Web page that completes provider sign-in.** `/auth/sso/callback` finishes the flow, including the MFA
+  step; before, the Web app started single sign-on but could not complete it.
 - **Passkeys.** Users add WebAuthn passkeys in the security settings, sign in with one without typing an
   email (from a button or the email field's autofill list), and confirm their identity with one, which
   also works for accounts that only use single sign-on. User verification is required, so a passkey
@@ -146,6 +153,9 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 
 ### Security
 
+- **Single sign-on is bound to the browser that started it.** `state` alone completed a flow in any
+  browser, so a link could sign a victim in to an attacker's account. The callback now also needs the
+  `browser_token` from the start response. See `UPGRADING.md`.
 - **A first single sign-on no longer inherits credentials set by whoever registered the address.**
   Linking an identity to an existing account whose email was never proven now replaces that
   account's password and removes its sessions, MFA enrollment, other linked identities, reset

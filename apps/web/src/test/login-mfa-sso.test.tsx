@@ -72,7 +72,7 @@ describe('LoginForm SSO and MFA challenge flows', () => {
     firstRender.unmount();
 
     mocks.listSsoProviders.mockResolvedValueOnce([
-      { slug: 'okta', name: 'Okta Enterprise' },
+      { slug: 'okta', name: 'Okta Enterprise', kind: 'oidc' },
     ]);
     renderLoginForm();
 

@@ -32,4 +32,9 @@ func (h *Handler) RegisterErrorMappings(mapper *response.ErrorMapper) {
 	mapper.Register(domain.ErrSSOProviderNotFound, http.StatusNotFound, domain.CodeSSOProviderNotFound)
 	mapper.Register(domain.ErrSSOStateInvalid, http.StatusUnauthorized, domain.CodeSSOStateInvalid)
 	mapper.Register(domain.ErrSSOExchangeFailed, http.StatusUnauthorized, domain.CodeSSOExchangeFailed)
+	mapper.Register(domain.ErrSSOLinkRequired, http.StatusConflict, domain.CodeSSOLinkRequired)
+	mapper.Register(domain.ErrSSOEmailRequired, http.StatusForbidden, domain.CodeSSOEmailRequired)
+	mapper.Register(domain.ErrIdentityAlreadyLinked, http.StatusConflict, domain.CodeIdentityAlreadyLinked)
+	mapper.Register(domain.ErrIdentityProviderConnected, http.StatusConflict, domain.CodeIdentityProviderConnected)
+	mapper.Register(domain.ErrLastSignInMethod, http.StatusConflict, domain.CodeLastSignInMethod)
 }

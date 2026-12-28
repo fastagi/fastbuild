@@ -136,6 +136,22 @@ func Load() (*Config, error) {
 			SSOOIDCProvidersRaw:       strings.TrimSpace(env.Get("AUTH_SSO_OIDC_PROVIDERS", "")),
 			SSOOIDCStateTTL:           env.GetDuration("AUTH_SSO_OIDC_STATE_TTL", DefaultAuthenticationSSOOIDCStateTTL),
 			SSOOIDCTimeout:            env.GetDuration("AUTH_SSO_OIDC_TIMEOUT", DefaultAuthenticationSSOOIDCTimeout),
+			Social: SocialSignInConfig{
+				RedirectURI: strings.TrimSpace(env.Get("AUTH_SOCIAL_REDIRECT_URI", "")),
+				Google: SocialProviderConfig{
+					ClientID:     strings.TrimSpace(env.Get("AUTH_GOOGLE_CLIENT_ID", "")),
+					ClientSecret: strings.TrimSpace(env.Get("AUTH_GOOGLE_CLIENT_SECRET", "")),
+				},
+				GitHub: SocialProviderConfig{
+					ClientID:     strings.TrimSpace(env.Get("AUTH_GITHUB_CLIENT_ID", "")),
+					ClientSecret: strings.TrimSpace(env.Get("AUTH_GITHUB_CLIENT_SECRET", "")),
+				},
+				Microsoft: SocialProviderConfig{
+					ClientID:     strings.TrimSpace(env.Get("AUTH_MICROSOFT_CLIENT_ID", "")),
+					ClientSecret: strings.TrimSpace(env.Get("AUTH_MICROSOFT_CLIENT_SECRET", "")),
+				},
+				MicrosoftTenant: strings.ToLower(strings.TrimSpace(env.Get("AUTH_MICROSOFT_TENANT", ""))),
+			},
 			Passkey: PasskeyConfig{
 				RPID:         strings.TrimSpace(env.Get("AUTH_PASSKEY_RP_ID", "")),
 				RPName:       firstNonBlank(env.Get("AUTH_PASSKEY_RP_NAME", ""), env.Get("APP_NAME", ""), "FastBuild"),

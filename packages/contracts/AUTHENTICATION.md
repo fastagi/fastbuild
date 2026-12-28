@@ -99,8 +99,8 @@ evidence.
 
 ### Recent Authentication
 
-Deleting the account, creating an API key, disabling MFA, adding or deleting a passkey, and ending all
-other sessions need a session that signed in or confirmed its identity within the last 15 minutes. An older session
+Deleting the account, creating an API key, disabling MFA, adding or deleting a passkey,
+connecting or disconnecting a sign-in provider, and ending all other sessions need a session that signed in or confirmed its identity within the last 15 minutes. An older session
 receives `403 AUTH.REAUTHENTICATION_REQUIRED`; the client confirms and repeats the request.
 
 - `POST /v1/auth/reauthentication` checks the password and, while MFA is enabled, a TOTP or recovery
@@ -223,6 +223,8 @@ and documentation must use the `API_*` names because the adapter now serves more
 | Confirm identity | `POST /api/auth/reauthentication` sends `{ password, code? }` to `POST /v1/auth/reauthentication`; the cookie does not change. |
 | Passkeys | `GET /api/auth/passkeys/status`, `POST /api/auth/passkeys/login/options`, `GET` and `POST /api/auth/passkeys`, `POST /api/auth/passkeys/registration/options`, `PATCH` and `DELETE /api/auth/passkeys/:id`, and `POST /api/auth/reauthentication/passkey` with `/options` call the same `/v1` paths. |
 | Passkey sign-in | `POST /api/auth/passkeys/login` sends `{ challenge_token, credential }` to `POST /v1/auth/passkeys/login`, sets the API session cookie, and returns `{ user }` only. |
+| Provider sign-in | `GET /api/auth/sso/providers` lists providers. `POST /api/auth/sso/oidc/start` sends `{ provider, return_url? }`, keeps `state` and `browser_token` in a short-lived HttpOnly cookie, and returns `{ authorize_url }` only. `POST /api/auth/sso/oidc/callback` sends `{ code, state }`, adds the rest from the cookie, and answers like login. |
+| Connected accounts | `GET /api/auth/identities` and `DELETE /api/auth/identities/:id` call the same `/v1` paths. `POST /api/auth/identities/authorizations` and `POST /api/auth/identities` use the same cookie as provider sign-in. |
 | Logout | Sends the opaque credential to `POST /v1/logout`, then expires the exact-scope cookie. An upstream `401` is idempotent success because the server session is already absent; an availability failure is reported while local credential custody is still removed. |
 
 The generated username has the form `user_<random-id>` and exists only to satisfy the API starter's
@@ -408,8 +410,9 @@ is what `toJSON()` returns for the browser's answer.
   is already registered returns `409 AUTH.PASSKEY_ALREADY_REGISTERED`, and an answer that fails
   verification during registration `400 AUTH.PASSKEY_VERIFICATION_FAILED`.
 - **Own passkeys only.** An unknown and a foreign id return the same `404 COMMON.NOT_FOUND`.
-- **Deleting the last one is allowed.** The password, a linked identity provider, or a password reset
-  still signs the user in. Clients warn before the last one is deleted.
+- **Deleting the last one** is allowed while the password, a connected identity, or a password reset to a
+  proven address still signs the user in, and `409 AUTH.LAST_SIGN_IN_METHOD` otherwise. Clients warn before
+  the last one is deleted.
 - **When the account changes.** A password reset deletes all passkeys, because a reset recovers an
   account someone else may have entered. A password change keeps them. Disabling an account blocks them
   and enabling it restores them. Deleting the account, and the first single sign-on to an account whose
@@ -429,24 +432,66 @@ AUTH_PASSKEY_CHALLENGE_TTL=5m
 AUTH_PASSKEY_MAX_PER_USER=10
 ```
 
-## Enterprise SSO (OIDC)
+## Sign-In Providers
 
-The Go `user` starter provides fail-closed OpenID Connect (OIDC) authentication with PKCE (`S256`) and single-use `state`/`nonce` protection under `/v1/auth/sso/*`:
+Users sign in with Google, GitHub, Microsoft, or a configured OpenID Connect provider, and connect these
+identities to their account. Every provider is off by default.
 
 | Operation | API endpoint | Auth | Request | Successful `data` |
 |---|---|---|---|---|
-| List enabled providers | `GET /v1/auth/sso/providers` | Public | none | `[{ slug, name }]` |
-| Start OIDC sign-in | `POST /v1/auth/sso/oidc/start` | Public | `{ provider, redirect_uri? }` | `{ authorize_url, state }` |
-| Complete OIDC callback | `POST /v1/auth/sso/oidc/callback` | Public | `{ provider, code, state }` | Session or MFA challenge |
+| List enabled providers | `GET /v1/auth/sso/providers` | Public | none | `[{ slug, name, kind }]` |
+| Start sign-in | `POST /v1/auth/sso/oidc/start` | Public | `{ provider, redirect_uri? }` | `{ authorize_url, state, browser_token, expires_in }` |
+| Complete sign-in | `POST /v1/auth/sso/oidc/callback` | Public | `{ provider, code, state, browser_token }` | Session or MFA challenge |
+| List own identities | `GET /v1/auth/identities` | Bearer | none | `[{ id, provider, provider_name, provider_kind, available, label, created_at, last_used_at }]` |
+| Start connecting | `POST /v1/auth/identities/authorizations` | Bearer with a [recent identity check](#recent-authentication) | `{ provider, redirect_uri? }` | Same as start sign-in |
+| Connect | `POST /v1/auth/identities` | Bearer | `{ provider, code, state, browser_token }` | Identity (`201`) |
+| Disconnect | `DELETE /v1/auth/identities/{id}` | Bearer with a [recent identity check](#recent-authentication) | none | No content (`204`) |
 
-### OIDC Security Semantics
+`kind` is `google`, `github`, `microsoft`, or `oidc`. The same two sign-in endpoints serve GitHub, which
+uses OAuth 2 instead of OpenID Connect.
 
-- **Disabled by default (fail-closed)**: `AUTH_SSO_OIDC_PROVIDERS` defaults to empty; `GET /v1/auth/sso/providers` returns `[]` and unknown or disabled providers fail closed with `404 AUTH.SSO_PROVIDER_NOT_FOUND`. `client_secret` is never returned in API responses or logs.
-- **PKCE S256 & single-use state**: `POST /v1/auth/sso/oidc/start` generates CSPRNG `state`, `nonce`, and PKCE `S256` `code_verifier`/`code_challenge` stored with a short TTL (`AUTH_SSO_OIDC_STATE_TTL`, default `10m`). Optional `redirect_uri` overrides are validated against the provider's configured `redirect_uri` / `allowed_redirect_uris`.
-- **Token exchange & ID token verification**: `POST /v1/auth/sso/oidc/callback` atomically consumes the single-use `state`, exchanges the authorization `code` + `code_verifier` over a bounded traced HTTP client (`AUTH_SSO_OIDC_TIMEOUT`, default `10s`), and verifies the ID token signature, `iss`, `aud`, `exp`, and `nonce`.
-- **Account linking & JIT provisioning**: Verified identities resolve an existing `user_identities` link, link to an existing user with a verified matching email (a local account whose own email was never proven loses its password, sessions, MFA enrollment, passkeys, other linked identities and API keys at that moment), or JIT-provision a new active user with a `user_identities` record. Disabled accounts receive `403 AUTH.ACCOUNT_DISABLED`. If MFA is enabled on the resolved user, an MFA challenge is returned instead of an active session.
+### Provider Security Semantics
+
+- **Bound to the browser.** The client keeps `browser_token` with the browser that started the flow, out of
+  URLs and page scripts, and sends it to complete the flow. Without it, anyone could finish their own flow
+  in someone else's browser and sign them in to a foreign account. The bundled Web app uses an HttpOnly
+  cookie.
+- **One use, one purpose.** `state` expires after `AUTH_SSO_OIDC_STATE_TTL` and is stored as a hash. A
+  sign-in state cannot connect and a connect state cannot sign in; a connect state also works only for the
+  account and session that started it. Any mismatch is `AUTH.SSO_STATE_INVALID` and leaves the state
+  usable by its owner.
+- **Verified identity.** The API uses PKCE `S256`, checks signature, issuer, audience, expiry, and nonce of
+  an ID token, and for Microsoft the tenant. A failed check, a cancelled code, and an unreachable provider
+  are all `AUTH.SSO_EXCHANGE_FAILED`. These two codes have status `401` for sign-in and `400` for
+  connecting, where the session is still valid.
+- **Existing accounts.** A linked identity always signs in to its account. A new identity links to the
+  account with the same address only when the provider vouches for the address: Google for Gmail and
+  Workspace, GitHub for the primary verified address, a configured provider with `email_verified`,
+  Microsoft never. If the account's own address was never proven, it loses its password, sessions, MFA
+  enrollment, passkeys, other identities, and API keys at that moment. Otherwise the answer is
+  `409 AUTH.SSO_LINK_REQUIRED`, which names no address or account: sign in another way and connect.
+- **New accounts** need an address; without one the answer is `403 AUTH.SSO_EMAIL_REQUIRED`.
+- **Connecting** ignores the address. An identity of another account is `409 AUTH.IDENTITY_ALREADY_LINKED`,
+  a second identity of one provider `409 AUTH.IDENTITY_PROVIDER_CONNECTED`. Connecting the same identity
+  again changes nothing.
+- **Disconnecting**, like deleting a passkey, is `409 AUTH.LAST_SIGN_IN_METHOD` when it would leave no
+  usable password, passkey, identity, or password reset to a proven address.
+- **Own identities only.** An unknown and a foreign id return the same `404 COMMON.NOT_FOUND`. `label` is a
+  masked address or a public user name.
+- An unknown or disabled provider is `404 AUTH.SSO_PROVIDER_NOT_FOUND`, a disabled account
+  `403 AUTH.ACCOUNT_DISABLED`. An account with MFA gets a challenge instead of a session. All of these
+  operations except list and disconnect share the login per-IP quota.
+- Client secrets, codes, tokens, subjects, and addresses are never returned, logged, or audited.
 
 ```dotenv
+AUTH_SOCIAL_REDIRECT_URI=
+AUTH_GOOGLE_CLIENT_ID=
+AUTH_GOOGLE_CLIENT_SECRET=
+AUTH_GITHUB_CLIENT_ID=
+AUTH_GITHUB_CLIENT_SECRET=
+AUTH_MICROSOFT_CLIENT_ID=
+AUTH_MICROSOFT_CLIENT_SECRET=
+AUTH_MICROSOFT_TENANT=
 AUTH_SSO_OIDC_PROVIDERS=
 AUTH_SSO_OIDC_STATE_TTL=10m
 AUTH_SSO_OIDC_TIMEOUT=10s

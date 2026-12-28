@@ -22,6 +22,12 @@ type AuthErrorKey = Extract<
   | 'auth.mfaChallengeExpired'
   | 'auth.mfaInvalidCode'
   | 'auth.registerFailed'
+  | 'auth.identityAlreadyLinked'
+  | 'auth.identityProviderConnected'
+  | 'auth.lastSignInMethod'
+  | 'auth.ssoEmailRequired'
+  | 'auth.ssoExpired'
+  | 'auth.ssoLinkRequired'
   | 'auth.ssoStartFailed'
   | 'errors.authUnavailable'
   | 'errors.forbidden'
@@ -38,6 +44,15 @@ const fallbackKeyByAction = {
   sso: 'auth.ssoStartFailed',
 } as const satisfies Record<AuthAction, AuthErrorKey>;
 
+const ssoErrorKeys: Partial<Record<string, AuthErrorKey>> = {
+  [ApiErrorCode.AUTH_SSO_STATE_INVALID]: 'auth.ssoExpired',
+  [ApiErrorCode.AUTH_SSO_LINK_REQUIRED]: 'auth.ssoLinkRequired',
+  [ApiErrorCode.AUTH_SSO_EMAIL_REQUIRED]: 'auth.ssoEmailRequired',
+  [ApiErrorCode.AUTH_IDENTITY_ALREADY_LINKED]: 'auth.identityAlreadyLinked',
+  [ApiErrorCode.AUTH_IDENTITY_PROVIDER_CONNECTED]: 'auth.identityProviderConnected',
+  [ApiErrorCode.AUTH_LAST_SIGN_IN_METHOD]: 'auth.lastSignInMethod',
+};
+
 export function resolveAuthErrorKey(error: unknown, action: AuthAction): AuthErrorKey {
   const errorCode = getAuthErrorCode(error);
   const status = getAuthErrorStatus(error);
@@ -50,9 +65,13 @@ export function resolveAuthErrorKey(error: unknown, action: AuthAction): AuthErr
     return 'auth.mfaChallengeExpired';
   }
 
+  const ssoErrorKey = ssoErrorKeys[errorCode ?? ''];
+  if (ssoErrorKey) {
+    return ssoErrorKey;
+  }
+
   if (
     errorCode === ApiErrorCode.AUTH_SSO_PROVIDER_NOT_FOUND ||
-    errorCode === ApiErrorCode.AUTH_SSO_STATE_INVALID ||
     errorCode === ApiErrorCode.AUTH_SSO_EXCHANGE_FAILED
   ) {
     return 'auth.ssoStartFailed';

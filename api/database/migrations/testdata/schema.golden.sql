@@ -269,6 +269,10 @@ TABLE sso_oidc_states
   COLUMN expires_at timestamp with time zone NOT NULL
   COLUMN used_at timestamp with time zone
   COLUMN created_at timestamp with time zone
+  COLUMN purpose character varying(16) NOT NULL DEFAULT 'sign_in'::character varying
+  COLUMN browser_token_hash character varying(64) NOT NULL DEFAULT ''::character varying
+  COLUMN user_id bigint
+  COLUMN session_id character varying(64)
 
 TABLE usage_counters
   COLUMN id bigint NOT NULL DEFAULT nextval('usage_counters_id_seq'::regclass)
@@ -328,6 +332,9 @@ TABLE user_identities
   COLUMN email character varying(100) NOT NULL DEFAULT ''::character varying
   COLUMN created_at timestamp with time zone
   COLUMN updated_at timestamp with time zone
+  COLUMN link_origin character varying(16) NOT NULL DEFAULT 'unproven'::character varying
+  COLUMN label character varying(100) NOT NULL DEFAULT ''::character varying
+  COLUMN last_used_at timestamp with time zone
 
 TABLE user_mfa_methods
   COLUMN id bigint NOT NULL DEFAULT nextval('user_mfa_methods_id_seq'::regclass)
@@ -362,6 +369,7 @@ TABLE users
   COLUMN status bigint DEFAULT 1
   COLUMN last_login timestamp with time zone
   COLUMN email_verified_at timestamp with time zone
+  COLUMN password_unusable boolean NOT NULL DEFAULT false
 
 TABLE webhook_deliveries
   COLUMN id bigint NOT NULL DEFAULT nextval('webhook_deliveries_id_seq'::regclass)
@@ -580,6 +588,7 @@ CONSTRAINT settings.settings_scope_check CHECK (((scope)::text = ANY ((ARRAY['ap
 CONSTRAINT settings.settings_subject_check CHECK (((((scope)::text = 'app'::text) AND (subject_id = 0) AND (user_id IS NULL) AND (organization_id IS NULL)) OR (((scope)::text = 'user'::text) AND (subject_id = user_id) AND (user_id IS NOT NULL) AND (organization_id IS NULL)) OR (((scope)::text = 'organization'::text) AND (subject_id = organization_id) AND (organization_id IS NOT NULL) AND (user_id IS NULL))))
 CONSTRAINT settings.settings_value_state_check CHECK (((length(value_json) <= 4096) AND (((is_overridden = true) AND (value_json <> ''::text)) OR ((is_overridden = false) AND (value_json = ''::text)))))
 CONSTRAINT settings.settings_version_check CHECK ((version > 0))
+CONSTRAINT sso_oidc_states.chk_sso_oidc_states_binding CHECK (((((purpose)::text = 'sign_in'::text) AND (user_id IS NULL) AND (session_id IS NULL)) OR (((purpose)::text = 'connect'::text) AND (user_id IS NOT NULL) AND (session_id IS NOT NULL))))
 CONSTRAINT sso_oidc_states.sso_oidc_states_pkey PRIMARY KEY (id)
 CONSTRAINT usage_counters.fk_usage_counters_organization FOREIGN KEY (organization_id) REFERENCES organizations(id) ON UPDATE CASCADE ON DELETE CASCADE
 CONSTRAINT usage_counters.fk_usage_counters_user FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE CASCADE ON DELETE CASCADE
@@ -611,6 +620,7 @@ CONSTRAINT usage_quotas.usage_quotas_scope_check CHECK (((scope)::text = ANY ((A
 CONSTRAINT usage_quotas.usage_quotas_state_check CHECK ((((is_overridden = true) AND (limit_value IS NOT NULL)) OR ((is_overridden = false) AND (limit_value IS NULL))))
 CONSTRAINT usage_quotas.usage_quotas_subject_check CHECK (((((scope)::text = 'user'::text) AND (subject_id = user_id) AND (user_id IS NOT NULL) AND (organization_id IS NULL)) OR (((scope)::text = 'organization'::text) AND (subject_id = organization_id) AND (organization_id IS NOT NULL) AND (user_id IS NULL))))
 CONSTRAINT usage_quotas.usage_quotas_version_check CHECK ((version > 0))
+CONSTRAINT user_identities.chk_user_identities_link_origin CHECK (((link_origin)::text = ANY ((ARRAY['verified_email'::character varying, 'unproven'::character varying, 'connected'::character varying])::text[])))
 CONSTRAINT user_identities.user_identities_pkey PRIMARY KEY (id)
 CONSTRAINT user_mfa_methods.user_mfa_methods_pkey PRIMARY KEY (id)
 CONSTRAINT user_mfa_recovery_codes.user_mfa_recovery_codes_pkey PRIMARY KEY (id)
@@ -759,6 +769,7 @@ INDEX CREATE UNIQUE INDEX settings_pkey ON settings USING btree (id)
 INDEX CREATE INDEX idx_sso_oidc_states_expires_at ON sso_oidc_states USING btree (expires_at)
 INDEX CREATE INDEX idx_sso_oidc_states_provider_slug ON sso_oidc_states USING btree (provider_slug)
 INDEX CREATE UNIQUE INDEX idx_sso_oidc_states_state_hash ON sso_oidc_states USING btree (state_hash)
+INDEX CREATE INDEX idx_sso_oidc_states_user_id ON sso_oidc_states USING btree (user_id)
 INDEX CREATE UNIQUE INDEX sso_oidc_states_pkey ON sso_oidc_states USING btree (id)
 INDEX CREATE INDEX idx_usage_counters_current ON usage_counters USING btree (scope, subject_id, metric, period_end)
 INDEX CREATE UNIQUE INDEX idx_usage_counters_identity ON usage_counters USING btree (scope, subject_id, metric, period_start)

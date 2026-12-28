@@ -42,6 +42,7 @@ var knownPasskeyTransports = []string{"ble", "cable", "hybrid", "internal", "nfc
 type PasskeyService struct {
 	repo         *repository
 	sessions     *SessionService
+	access       *accountAccess
 	relyingParty *webauthn.WebAuthn
 	challengeTTL time.Duration
 	maxPerUser   int
@@ -49,8 +50,13 @@ type PasskeyService struct {
 
 // NewPasskeyService builds the service. Without a relying-party ID passkeys are off: Enabled
 // reports false and every other operation returns ErrPasskeysDisabled.
-func NewPasskeyService(repo *repository, sessions *SessionService, cfg *config.Config) (*PasskeyService, error) {
-	service := &PasskeyService{repo: repo, sessions: sessions}
+func NewPasskeyService(
+	repo *repository,
+	sessions *SessionService,
+	access *accountAccess,
+	cfg *config.Config,
+) (*PasskeyService, error) {
+	service := &PasskeyService{repo: repo, sessions: sessions, access: access}
 	if cfg == nil || cfg.Authentication.Passkey.RPID == "" {
 		return service, nil
 	}
@@ -302,13 +308,13 @@ func (s *PasskeyService) Rename(ctx context.Context, userID, id uint, name strin
 	return newPasskeyResponse(record), nil
 }
 
-// Delete removes one of the account's passkeys. The last one may go too: every account keeps its
-// password, its linked identity provider, or a password reset by email.
+// Delete removes one of the account's passkeys. The last one may go too, as long as accountAccess
+// still finds another way to sign in.
 func (s *PasskeyService) Delete(ctx context.Context, userID, id uint) error {
 	if err := s.requireEnabled(); err != nil {
 		return err
 	}
-	err := s.repo.deletePasskey(ctx, userID, id)
+	err := s.repo.deletePasskey(ctx, userID, id, s.access.requireWayIn)
 	recordPasskeyChange(ctx, "passkey_delete", id, err)
 	return err
 }

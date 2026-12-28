@@ -32,6 +32,11 @@ var (
 	ErrSSOProviderNotFound       = errors.New("SSO provider not found")
 	ErrSSOStateInvalid           = errors.New("SSO state is invalid or expired")
 	ErrSSOExchangeFailed         = errors.New("SSO identity verification failed")
+	ErrSSOLinkRequired           = errors.New("this identity cannot sign in until an account connects it")
+	ErrSSOEmailRequired          = errors.New("the identity provider shared no usable email address")
+	ErrIdentityAlreadyLinked     = errors.New("identity is connected to another account")
+	ErrIdentityProviderConnected = errors.New("another identity of this provider is already connected")
+	ErrLastSignInMethod          = errors.New("the account would have no way left to sign in")
 
 	// Permission errors
 	ErrPermissionDenied            = errors.New("permission denied")

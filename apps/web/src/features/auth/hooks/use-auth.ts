@@ -15,7 +15,6 @@ import type {
   MfaChallengeResponse,
   MfaChallengeVerifyRequest,
   RegisterRequest,
-  SsoOidcStartRequest,
 } from '@/features/auth/types';
 import { useT } from '@/i18n';
 
@@ -25,14 +24,14 @@ export const ssoProvidersQueryKey = ['auth', 'sso', 'providers'] as const;
  * @hook useCompleteLogin
  * @description Returns what every successful sign-in does: a notice, then the requested page.
  */
-export function useCompleteLogin(): () => void {
+export function useCompleteLogin(returnUrl?: string | null): () => void {
   const router = useRouter();
   const searchParams = useSearchParams();
   const t = useT();
 
   return () => {
     toast.success(t('auth.loginSuccess'));
-    router.replace(resolveReturnUrl(searchParams.get('returnUrl')));
+    router.replace(resolveReturnUrl(returnUrl ?? searchParams.get('returnUrl')));
   };
 }
 
@@ -64,8 +63,8 @@ export function useLogin(options?: {
  * @hook useVerifyMfaChallenge
  * @description Completes a pending login MFA challenge and redirects to the target route.
  */
-export function useVerifyMfaChallenge() {
-  const completeLogin = useCompleteLogin();
+export function useVerifyMfaChallenge(returnUrl?: string | null) {
+  const completeLogin = useCompleteLogin(returnUrl);
 
   return useMutation({
     mutationFn: (data: MfaChallengeVerifyRequest) => authService.verifyMfaChallenge(data),
@@ -77,7 +76,7 @@ export function useVerifyMfaChallenge() {
 
 /**
  * @hook useSsoProviders
- * @description Lists enabled OIDC SSO providers; fails closed to an empty list when unavailable.
+ * @description Lists enabled sign-in providers; fails closed to an empty list when unavailable.
  */
 export function useSsoProviders() {
   return useQuery({
@@ -91,13 +90,19 @@ export function useSsoProviders() {
 
 /**
  * @hook useStartSsoOidc
- * @description Starts an OIDC PKCE flow and returns the provider authorize URL.
+ * @description Starts a sign-in at a provider and leaves for its page.
  */
 export function useStartSsoOidc() {
+  const searchParams = useSearchParams();
+
   return useMutation({
-    mutationFn: (data: SsoOidcStartRequest) => authService.startSsoOidc(data),
+    mutationFn: (provider: string) => {
+      const returnUrl = searchParams.get('returnUrl');
+      return authService.startSsoOidc({ provider, ...(returnUrl ? { return_url: returnUrl } : {}) });
+    },
     meta: LOCAL_ERROR_HANDLING_META,
     retry: false,
+    onSuccess: data => window.location.assign(data.authorize_url),
   });
 }
 

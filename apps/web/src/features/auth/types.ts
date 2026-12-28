@@ -151,20 +151,48 @@ export interface MfaChallengeVerifyRequest {
 export interface SsoProviderSummary {
   slug: string;
   name: string;
+  kind: SsoProviderKind;
+}
+
+export type SsoProviderKind = 'google' | 'github' | 'microsoft' | 'oidc';
+
+export type SsoFlowPurpose = 'sign_in' | 'connect';
+
+/** A provider account that can sign in to the user's account. */
+export interface ConnectedIdentity {
+  id: number;
+  provider: string;
+  provider_name: string;
+  provider_kind: SsoProviderKind;
+  available: boolean;
+  label: string;
+  created_at: string;
+  last_used_at: string | null;
 }
 
 export interface SsoOidcStartRequest {
   provider: string;
-  redirect_uri?: string;
+  /** Page of this application to open after signing in. */
+  return_url?: string;
 }
 
 export interface SsoOidcStartResponse {
   authorize_url: string;
+}
+
+/** What the Go API answers. Only the server sees it; the browser token goes into a cookie. */
+export interface UpstreamSsoStart extends SsoOidcStartResponse {
   state: string;
+  browser_token: string;
+  expires_in: number;
+}
+
+export interface UpstreamSsoCallback extends SsoOidcCallbackRequest {
+  provider: string;
+  browser_token: string;
 }
 
 export interface SsoOidcCallbackRequest {
-  provider: string;
   code: string;
   state: string;
 }

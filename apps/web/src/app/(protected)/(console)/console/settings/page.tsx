@@ -22,6 +22,11 @@ const PasskeysPanel = lazy(async () => {
   return { default: feature.PasskeysPanel };
 });
 
+const ConnectedAccountsPanel = lazy(async () => {
+  const feature = await import('@/features/auth/components/connected-accounts-panel');
+  return { default: feature.ConnectedAccountsPanel };
+});
+
 const AccountSessionsPanel = lazy(async () => {
   const feature = await import('@/features/auth/components/account-sessions-panel');
   return { default: feature.AccountSessionsPanel };
@@ -30,7 +35,12 @@ const AccountSessionsPanel = lazy(async () => {
 /**
  * Replaceable settings surface for the starter console.
  */
-export default async function SettingsPage() {
+export default async function SettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { tab } = await searchParams;
   const t = await getT('settings');
   const settingEnabled = isWebFeatureEnabled('setting');
 
@@ -38,7 +48,10 @@ export default async function SettingsPage() {
     <div className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6 lg:py-8">
       <h1 className="text-2xl font-semibold">{t('title')}</h1>
 
-      <Tabs defaultValue={settingEnabled ? 'preferences' : 'api'} className="mt-5">
+      <Tabs
+        defaultValue={tab === 'security' ? tab : settingEnabled ? 'preferences' : 'api'}
+        className="mt-5"
+      >
         <TabsList className="max-w-full overflow-x-auto">
           {settingEnabled ? (
             <TabsTrigger value="preferences">
@@ -67,6 +80,7 @@ export default async function SettingsPage() {
         <TabsContent value="security" className="space-y-6 pt-5">
           <Suspense fallback={<UserSettingPanelFallback />}>
             <PasskeysPanel />
+            <ConnectedAccountsPanel />
             <MfaSecurityPanel />
             <AccountSessionsPanel />
           </Suspense>

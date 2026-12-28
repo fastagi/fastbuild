@@ -43,6 +43,11 @@ const (
 	CodeSSOProviderNotFound       = "AUTH.SSO_PROVIDER_NOT_FOUND"
 	CodeSSOStateInvalid           = "AUTH.SSO_STATE_INVALID"
 	CodeSSOExchangeFailed         = "AUTH.SSO_EXCHANGE_FAILED"
+	CodeSSOLinkRequired           = "AUTH.SSO_LINK_REQUIRED"
+	CodeSSOEmailRequired          = "AUTH.SSO_EMAIL_REQUIRED"
+	CodeIdentityAlreadyLinked     = "AUTH.IDENTITY_ALREADY_LINKED"
+	CodeIdentityProviderConnected = "AUTH.IDENTITY_PROVIDER_CONNECTED"
+	CodeLastSignInMethod          = "AUTH.LAST_SIGN_IN_METHOD"
 
 	CodePermissionDenied            = "PERMISSION.DENIED"
 	CodePermissionUnknown           = "PERMISSION.UNKNOWN"
@@ -151,6 +156,11 @@ func ErrorCodes() []string {
 		CodeSSOProviderNotFound,
 		CodeSSOStateInvalid,
 		CodeSSOExchangeFailed,
+		CodeSSOLinkRequired,
+		CodeSSOEmailRequired,
+		CodeIdentityAlreadyLinked,
+		CodeIdentityProviderConnected,
+		CodeLastSignInMethod,
 		CodePermissionDenied,
 		CodePermissionUnknown,
 		CodeAccessRoleNotFound,
