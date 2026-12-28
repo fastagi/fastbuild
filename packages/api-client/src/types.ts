@@ -222,6 +222,7 @@ export interface AuthenticationMFAChallengeVerifyRequest {
 export interface AuthenticationSSOProviderSummary {
   readonly slug: string;
   readonly name: string;
+  readonly kind: 'google' | 'github' | 'microsoft' | 'oidc';
 }
 
 export interface AuthenticationSSOOIDCStartRequest {
@@ -232,12 +233,16 @@ export interface AuthenticationSSOOIDCStartRequest {
 export interface AuthenticationSSOOIDCStart {
   readonly authorize_url: string;
   readonly state: string;
+  /** Keep it with the browser that started the flow, out of URLs. The callback needs it. */
+  readonly browser_token: string;
+  readonly expires_in: number;
 }
 
 export interface AuthenticationSSOOIDCCallbackRequest {
   readonly provider: string;
   readonly code: string;
   readonly state: string;
+  readonly browser_token: string;
 }
 
 /* --- System --- */

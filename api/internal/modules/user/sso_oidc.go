@@ -30,17 +30,24 @@ const (
 	ssoStateIDBytes      = 16
 	ssoStateTokenBytes   = 32
 	ssoNonceBytes        = 32
+	oidcMaxRedirects     = 3
 )
 
-// OIDCVerifiedIdentity is the verified identity extracted from an OIDC ID token.
+// OIDCVerifiedIdentity is who a provider says signed in.
 type OIDCVerifiedIdentity struct {
-	Subject       string
-	Email         string
+	// Subject never changes and is never reused within one provider.
+	Subject string
+	Email   string
+	// EmailVerified means the provider vouches that this person holds the address now. Only then may
+	// the address link to an existing account.
 	EmailVerified bool
 	Name          string
+	// Label is a public user name that tells the person's accounts apart, when the provider has one.
+	Label string
 }
 
-// OIDCClient defines the external OIDC token exchange and ID token verification seam.
+// OIDCClient defines the external token exchange and identity verification seam. It serves OpenID
+// Connect providers and, through the same two steps, GitHub.
 // Keeping this behind an interface allows deterministic unit tests without live network calls.
 type OIDCClient interface {
 	ResolveAuthorizationEndpoint(ctx context.Context, provider config.SSOOIDCProviderConfig) (string, error)
@@ -67,11 +74,76 @@ func NewOIDCClient(cfg *config.Config) OIDCClient {
 	}
 	return &httpOIDCClient{
 		httpClient: &http.Client{
-			Timeout:   timeout,
-			Transport: tracedhttp.NewTransport(nil, "oidc"),
+			Timeout:       timeout,
+			Transport:     tracedhttp.NewTransport(nil, "oidc"),
+			CheckRedirect: checkProviderRedirect,
 		},
 		now: time.Now,
 	}
+}
+
+// checkProviderRedirect never follows a redirect that could carry a credential to another address:
+// neither the token request, whose body holds the client secret and the code, nor a request with an
+// access token. Public documents may move a few times but not from https to http.
+func checkProviderRedirect(req *http.Request, via []*http.Request) error {
+	first := via[0]
+	if first.Method != http.MethodGet || first.Header.Get("Authorization") != "" {
+		return http.ErrUseLastResponse
+	}
+	if len(via) > oidcMaxRedirects {
+		return fmt.Errorf("too many redirects")
+	}
+	if first.URL.Scheme == "https" && req.URL.Scheme != "https" {
+		return fmt.Errorf("redirect leaves https")
+	}
+	return nil
+}
+
+// postForm sends a token request and decodes the JSON answer.
+func (c *httpOIDCClient) postForm(ctx context.Context, endpoint string, form url.Values, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
+	if err != nil {
+		return fmt.Errorf("build request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+	_, err = c.doJSON(req, out)
+	return err
+}
+
+// getJSON reads a public document.
+func (c *httpOIDCClient) getJSON(ctx context.Context, endpoint string, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return fmt.Errorf("build request: %w", err)
+	}
+	req.Header.Set("Accept", "application/json")
+	_, err = c.doJSON(req, out)
+	return err
+}
+
+// doJSON decodes a bounded 2xx answer. Errors carry the status only: a provider's error document can
+// repeat the code or name the person.
+func (c *httpOIDCClient) doJSON(req *http.Request, out any) (int, error) {
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return 0, fmt.Errorf("request failed: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return resp.StatusCode, fmt.Errorf("provider returned status %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, oidcMaxResponseBytes+1))
+	if err != nil {
+		return resp.StatusCode, fmt.Errorf("read response: %w", err)
+	}
+	if len(body) > oidcMaxResponseBytes {
+		return resp.StatusCode, fmt.Errorf("provider response is too large")
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		return resp.StatusCode, fmt.Errorf("provider response is not the expected JSON")
+	}
+	return resp.StatusCode, nil
 }
 
 type oidcDiscoveryDocument struct {
@@ -99,6 +171,8 @@ type oidcJWK struct {
 	Crv string `json:"crv"`
 	X   string `json:"x"`
 	Y   string `json:"y"`
+	// Issuer is a Microsoft extension: the issuer, or issuer template, the key may sign for.
+	Issuer string `json:"issuer"`
 }
 
 type oidcJWTHeader struct {
@@ -117,6 +191,13 @@ type oidcIDTokenClaims struct {
 	Email         string          `json:"email"`
 	EmailVerified bool            `json:"email_verified"`
 	Name          string          `json:"name"`
+
+	// HostedDomain is Google's Workspace domain.
+	HostedDomain string `json:"hd"`
+	// TenantID and ObjectID identify a Microsoft account. PreferredUsername is for display only.
+	TenantID          string `json:"tid"`
+	ObjectID          string `json:"oid"`
+	PreferredUsername string `json:"preferred_username"`
 }
 
 func (c *httpOIDCClient) ResolveAuthorizationEndpoint(ctx context.Context, provider config.SSOOIDCProviderConfig) (string, error) {
@@ -141,6 +222,9 @@ func (c *httpOIDCClient) ExchangeAndVerify(
 	expectedNonce string,
 	redirectURI string,
 ) (*OIDCVerifiedIdentity, error) {
+	if provider.Kind == config.SSOProviderGitHub {
+		return c.exchangeGitHub(ctx, provider, code, codeVerifier, redirectURI)
+	}
 	tokenEndpoint := provider.TokenEndpoint
 	jwksURI := provider.JWKSURI
 	if tokenEndpoint == "" || jwksURI == "" {
@@ -169,93 +253,28 @@ func (c *httpOIDCClient) ExchangeAndVerify(
 		form.Set("client_secret", provider.ClientSecret)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenEndpoint, strings.NewReader(form.Encode()))
-	if err != nil {
-		return nil, fmt.Errorf("build token exchange request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("OIDC token exchange failed: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, oidcMaxResponseBytes))
-	if err != nil {
-		return nil, fmt.Errorf("read OIDC token response: %w", err)
-	}
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, fmt.Errorf("OIDC token endpoint returned status %d", resp.StatusCode)
-	}
-
 	var tokenResp oidcTokenResponse
-	if unmarshalErr := json.Unmarshal(body, &tokenResp); unmarshalErr != nil || strings.TrimSpace(tokenResp.IDToken) == "" {
+	if err := c.postForm(ctx, tokenEndpoint, form, &tokenResp); err != nil {
+		return nil, fmt.Errorf("OIDC token exchange: %w", err)
+	}
+	if strings.TrimSpace(tokenResp.IDToken) == "" {
 		return nil, fmt.Errorf("OIDC token response missing id_token")
 	}
 
-	jwks, err := c.fetchJWKS(ctx, jwksURI)
-	if err != nil {
-		return nil, err
+	var jwks oidcJWKS
+	if err := c.getJSON(ctx, jwksURI, &jwks); err != nil {
+		return nil, fmt.Errorf("fetch JWKS: %w", err)
 	}
 
-	return verifyOIDCIDToken(tokenResp.IDToken, provider.Issuer, provider.ClientID, expectedNonce, jwks, c.currentTime())
+	return verifyOIDCIDToken(tokenResp.IDToken, provider, expectedNonce, &jwks, c.currentTime())
 }
 
 func (c *httpOIDCClient) fetchDiscovery(ctx context.Context, issuer string) (*oidcDiscoveryDocument, error) {
-	endpoint := strings.TrimRight(issuer, "/") + "/.well-known/openid-configuration"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, fmt.Errorf("build OIDC discovery request: %w", err)
-	}
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
+	var doc oidcDiscoveryDocument
+	if err := c.getJSON(ctx, strings.TrimRight(issuer, "/")+"/.well-known/openid-configuration", &doc); err != nil {
 		return nil, fmt.Errorf("fetch OIDC discovery: %w", err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("OIDC discovery returned status %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, oidcMaxResponseBytes))
-	if err != nil {
-		return nil, fmt.Errorf("read OIDC discovery: %w", err)
-	}
-	var doc oidcDiscoveryDocument
-	if err := json.Unmarshal(body, &doc); err != nil {
-		return nil, fmt.Errorf("parse OIDC discovery: %w", err)
-	}
 	return &doc, nil
-}
-
-func (c *httpOIDCClient) fetchJWKS(ctx context.Context, jwksURI string) (*oidcJWKS, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, jwksURI, nil)
-	if err != nil {
-		return nil, fmt.Errorf("build JWKS request: %w", err)
-	}
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("fetch JWKS: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("JWKS endpoint returned status %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, oidcMaxResponseBytes))
-	if err != nil {
-		return nil, fmt.Errorf("read JWKS: %w", err)
-	}
-	var jwks oidcJWKS
-	if err := json.Unmarshal(body, &jwks); err != nil {
-		return nil, fmt.Errorf("parse JWKS: %w", err)
-	}
-	return &jwks, nil
 }
 
 func (c *httpOIDCClient) currentTime() time.Time {
@@ -266,11 +285,10 @@ func (c *httpOIDCClient) currentTime() time.Time {
 }
 
 // verifyOIDCIDToken verifies the JWT signature against JWKS (RS256/ES256) and validates
-// standard OIDC claims (iss, aud, exp, nbf, nonce, sub).
+// standard OIDC claims (iss, aud, exp, nbf, nonce, sub), then applies the provider's own rules.
 func verifyOIDCIDToken(
 	rawToken string,
-	expectedIssuer string,
-	expectedClientID string,
+	provider config.SSOOIDCProviderConfig,
 	expectedNonce string,
 	jwks *oidcJWKS,
 	now time.Time,
@@ -301,20 +319,25 @@ func verifyOIDCIDToken(
 		return nil, fmt.Errorf("decode ID token signature: %w", err)
 	}
 
-	signingInput := []byte(parts[0] + "." + parts[1])
-	if err := verifyJWTSignature(header, signingInput, signature, jwks); err != nil {
-		return nil, err
-	}
-
 	var claims oidcIDTokenClaims
 	if err := json.Unmarshal(payloadBytes, &claims); err != nil {
 		return nil, fmt.Errorf("parse ID token claims: %w", err)
 	}
-
-	if strings.TrimRight(claims.Issuer, "/") != strings.TrimRight(expectedIssuer, "/") {
-		return nil, fmt.Errorf("ID token issuer mismatch")
+	// Which keys may sign depends on the issuer, so the issuer comes first. Nothing in the claims is
+	// trusted before the signature check below.
+	if err := verifyTokenIssuer(provider, &claims); err != nil {
+		return nil, err
 	}
-	if !audienceContains(claims.Audience, expectedClientID) {
+	keys := jwks
+	if provider.Kind == config.SSOProviderMicrosoft {
+		keys = microsoftKeysFor(jwks, &claims)
+	}
+	signingInput := []byte(parts[0] + "." + parts[1])
+	if err := verifyJWTSignature(header, signingInput, signature, keys); err != nil {
+		return nil, err
+	}
+
+	if !audienceContains(claims.Audience, provider.ClientID) {
 		return nil, fmt.Errorf("ID token audience mismatch")
 	}
 	nowUnix := now.Unix()
@@ -331,12 +354,21 @@ func verifyOIDCIDToken(
 		return nil, fmt.Errorf("ID token missing subject")
 	}
 
-	return &OIDCVerifiedIdentity{
+	identity := &OIDCVerifiedIdentity{
 		Subject:       strings.TrimSpace(claims.Subject),
 		Email:         strings.TrimSpace(strings.ToLower(claims.Email)),
 		EmailVerified: claims.EmailVerified,
 		Name:          strings.TrimSpace(claims.Name),
-	}, nil
+	}
+	switch provider.Kind {
+	case config.SSOProviderGoogle:
+		identity.EmailVerified = googleVouchesForEmail(&claims)
+	case config.SSOProviderMicrosoft:
+		return microsoftIdentity(identity, &claims)
+	default:
+		// A generic provider is taken at its word unless disable_email_linking is set.
+	}
+	return identity, nil
 }
 
 func verifyJWTSignature(header oidcJWTHeader, signingInput, signature []byte, jwks *oidcJWKS) error {

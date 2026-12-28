@@ -49,7 +49,8 @@ func TestRepositoryFindAllUsesStableOrderAndPreservesEmptyPageTotal(t *testing.T
 
 func TestRepositoryDeleteAccountRunsPolicyAndSoftDeleteAtomically(t *testing.T) {
 	db := testplatform.OpenPostgres(t, nil, &UserPO{}, &AuthenticationSessionPO{},
-		&PasskeyUserHandlePO{}, &PasskeyCredentialPO{}, &PasskeyChallengePO{})
+		&PasskeyUserHandlePO{}, &PasskeyCredentialPO{}, &PasskeyChallengePO{},
+		&UserIdentityPO{}, &SSOOIDCStatePO{})
 	po := &UserPO{
 		Username: "atomic-delete",
 		Email:    "atomic-delete@example.com",
@@ -90,7 +91,8 @@ func TestRepositoryDeleteAccountRunsPolicyAndSoftDeleteAtomically(t *testing.T) 
 
 func TestRepositoryDeleteAccountRunsAfterCommitHooksOnlyOnCommit(t *testing.T) {
 	db := testplatform.OpenPostgres(t, nil, &UserPO{}, &AuthenticationSessionPO{},
-		&PasskeyUserHandlePO{}, &PasskeyCredentialPO{}, &PasskeyChallengePO{})
+		&PasskeyUserHandlePO{}, &PasskeyCredentialPO{}, &PasskeyChallengePO{},
+		&UserIdentityPO{}, &SSOOIDCStatePO{})
 	po := &UserPO{Username: "hooked-delete", Email: "hooked-delete@example.com", Password: "not-used", Status: 1}
 	require.NoError(t, db.Create(po).Error)
 	repo := NewRepository(db)

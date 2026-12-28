@@ -77,8 +77,9 @@ func InitApplication() (*app.Application, error) {
 	userService := user.ProvideService(userRepository, userRepository, sessionService, eventBus, userMailer, accountDeletionPolicy, authAbuseGuard, mfaService)
 	ssoRepo := user.NewSSORepository(db)
 	oidcClient := user.NewOIDCClient(configConfig)
-	ssoService := user.NewSSOService(ssoRepo, userRepository, sessionService, mfaService, oidcClient, credentialRevocationPolicy, configConfig)
-	passkeyService, err := user.NewPasskeyService(userRepository, sessionService, configConfig)
+	accountAccess := user.NewAccountAccess(userRepository, userMailer, configConfig)
+	ssoService := user.NewSSOService(ssoRepo, userRepository, sessionService, mfaService, oidcClient, credentialRevocationPolicy, accountAccess, configConfig)
+	passkeyService, err := user.NewPasskeyService(userRepository, sessionService, accountAccess, configConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -256,8 +257,9 @@ func InitApplicationWithConfig(cfg *config.Config) (*app.Application, error) {
 	userService := user.ProvideService(userRepository, userRepository, sessionService, eventBus, userMailer, accountDeletionPolicy, authAbuseGuard, mfaService)
 	ssoRepo := user.NewSSORepository(db)
 	oidcClient := user.NewOIDCClient(cfg)
-	ssoService := user.NewSSOService(ssoRepo, userRepository, sessionService, mfaService, oidcClient, credentialRevocationPolicy, cfg)
-	passkeyService, err := user.NewPasskeyService(userRepository, sessionService, cfg)
+	accountAccess := user.NewAccountAccess(userRepository, userMailer, cfg)
+	ssoService := user.NewSSOService(ssoRepo, userRepository, sessionService, mfaService, oidcClient, credentialRevocationPolicy, accountAccess, cfg)
+	passkeyService, err := user.NewPasskeyService(userRepository, sessionService, accountAccess, cfg)
 	if err != nil {
 		return nil, err
 	}

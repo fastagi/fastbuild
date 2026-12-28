@@ -212,6 +212,40 @@ last 15 minutes.
 - A gateway that replaces the Web adapter must forward the browser's `User-Agent` on sign-in for the
   session list to show a device.
 
+### High — Completing single sign-on needs `browser_token`
+
+Applies to clients that call `/v1/auth/sso/oidc/*` themselves. `state` was not bound to the browser that
+started the flow, so a victim could be signed in to an attacker's account by a link.
+
+- `POST /v1/auth/sso/oidc/start` also returns `browser_token` and `expires_in`. Keep the token with the
+  browser, for example in an HttpOnly cookie, never in a URL, and send it to
+  `POST /v1/auth/sso/oidc/callback`. **Without it the callback fails validation.**
+- The Web BFF does this. Its start route returns only `authorize_url`, takes `return_url` instead of
+  `redirect_uri`, and its callback route takes `{ code, state }`. Set `redirect_uri` of your providers to
+  `https://<web origin>/auth/sso/callback`, which the Web app now serves.
+- Deploy API and Web together. Sign-ins in progress during the deployment start again.
+
+### Medium — Sign-in providers add a migration, configuration, and error codes
+
+Run `2026_12_28_010000_add_social_identity_columns` before deploying the new API, **also when every
+provider stays off**.
+
+- Google, GitHub, and Microsoft are off until you set their client ID and secret and
+  `AUTH_SOCIAL_REDIRECT_URI`. A provider in `AUTH_SSO_OIDC_PROVIDERS` with the slug `google`, `github`, or
+  `microsoft` keeps working while the built-in one is off.
+- Moving a generic Microsoft entry to the built-in provider changes the subject from `sub` to tenant and
+  object ID. Its users connect again after signing in another way. For Google the subject stays the same;
+  keep the slug `google` and the links remain.
+- Set `disable_email_linking` for a generic provider whose users or administrators choose their address.
+- Deleting the last passkey can now answer `409 AUTH.LAST_SIGN_IN_METHOD`.
+- A password reset deletes identities the user connected by hand, and account deletion deletes all.
+- New codes: `AUTH.SSO_LINK_REQUIRED` (before, a server error), `AUTH.SSO_EMAIL_REQUIRED`,
+  `AUTH.IDENTITY_ALREADY_LINKED`, `AUTH.IDENTITY_PROVIDER_CONNECTED`, `AUTH.LAST_SIGN_IN_METHOD`.
+- `GET /v1/auth/sso/providers` items have a `kind`.
+- Go: `user.NewPasskeyService` and `user.NewSSOService` take the result of `user.NewAccountAccess`. Run
+  `make wire`. Test schemas built with `AutoMigrate` that delete users, reset passwords, or prune sessions
+  must add `UserIdentityPO` and `SSOOIDCStatePO`.
+
 ### Medium — Passkeys add three tables and an `AUTH_PASSKEY_*` configuration
 
 Run `2026_12_28_000000_create_passkey_tables` before deploying the new API, **also when passkeys stay

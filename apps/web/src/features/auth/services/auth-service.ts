@@ -2,6 +2,7 @@ import request from '@/http';
 import type {
   AccountSession,
   AuthResponse,
+  ConnectedIdentity,
   LoginRequest,
   LoginResult,
   LogoutResponse,
@@ -29,6 +30,8 @@ import type {
 import {
   isAccountSessionList,
   isAuthResponse,
+  isConnectedIdentity,
+  isConnectedIdentityList,
   isLoginResult,
   isLogoutResponse,
   isMfaStatusResponse,
@@ -231,6 +234,29 @@ export const authService = {
       isLoginResult,
       'sso-oidc-callback'
     ),
+
+  listIdentities: () =>
+    validateResponse<ConnectedIdentity[]>(
+      request.get<unknown>('/auth/identities'),
+      isConnectedIdentityList,
+      'identity-list'
+    ),
+
+  startIdentityConnection: (provider: string) =>
+    validateResponse<SsoOidcStartResponse>(
+      request.post<unknown, SsoOidcStartRequest>('/auth/identities/authorizations', { provider }),
+      isSsoOidcStartResponse,
+      'identity-connection-start'
+    ),
+
+  connectIdentity: (data: SsoOidcCallbackRequest) =>
+    validateResponse<ConnectedIdentity>(
+      request.post<unknown, SsoOidcCallbackRequest>('/auth/identities', data),
+      isConnectedIdentity,
+      'identity'
+    ),
+
+  disconnectIdentity: (id: number) => request.delete<void>(`/auth/identities/${id}`),
 };
 
 export type AuthService = typeof authService;

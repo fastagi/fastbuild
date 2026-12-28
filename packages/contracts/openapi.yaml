@@ -521,7 +521,8 @@ paths:
       summary: Delete one of the authenticated user's own passkeys
       description: >-
         The session must have signed in or confirmed its identity within the last 15
-        minutes. An unknown and a foreign identifier get the same `404`.
+        minutes. Answers `409 AUTH.LAST_SIGN_IN_METHOD` when the account would have no way
+        left to sign in. An unknown and a foreign identifier get the same `404`.
       tags:
         - Authentication
       security:
@@ -537,6 +538,8 @@ paths:
           $ref: '#/components/responses/RecentAuthenticationRequired'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
   /v1/auth/reauthentication/passkey/options:
@@ -726,11 +729,154 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /v1/auth/identities:
+    get:
+      operationId: listIdentities
+      summary: List the provider accounts that can sign in to the authenticated user's account
+      description: >-
+        Newest first, at most 100. Carries no provider subject and masks email addresses.
+      tags:
+        - Authentication
+      security:
+        - bearerSession: []
+      responses:
+        '200':
+          description: The connected provider accounts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AuthenticationAccountDisabled'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      operationId: connectIdentity
+      summary: Connect a provider account to the authenticated account
+      description: >-
+        Completes a flow from `startIdentityConnection` in the same session and browser. A
+        state from any other flow answers `400 AUTH.SSO_STATE_INVALID`; a refused proof
+        answers `400 AUTH.SSO_EXCHANGE_FAILED`. Answers `409 AUTH.IDENTITY_ALREADY_LINKED`
+        when another account holds the identity and `409 AUTH.IDENTITY_PROVIDER_CONNECTED`
+        when this account already has another identity of the provider. Connecting the same
+        identity again succeeds and changes nothing.
+      tags:
+        - Authentication
+      security:
+        - bearerSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthenticationSSOOIDCCallbackRequest'
+      responses:
+        '201':
+          description: The connected provider account.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityResponse'
+        '400':
+          $ref: '#/components/responses/SSOFlowRejected'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AuthenticationAccountDisabled'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/auth/identities/authorizations:
+    post:
+      operationId: startIdentityConnection
+      summary: Start connecting a provider account to the authenticated account
+      description: >-
+        The session must have signed in or confirmed its identity within the last 15
+        minutes. The returned state works only for `connectIdentity`, in the same session,
+        with the returned browser token.
+      tags:
+        - Authentication
+      security:
+        - bearerSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthenticationSSOOIDCStartRequest'
+      responses:
+        '200':
+          description: Authorization URL, single-use state, and browser token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationSSOOIDCStartResponse'
+        '400':
+          $ref: '#/components/responses/SSOFlowRejected'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/RecentAuthenticationRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/auth/identities/{identity_id}:
+    parameters:
+      - $ref: '#/components/parameters/IdentityID'
+    delete:
+      operationId: disconnectIdentity
+      summary: Disconnect a provider account from the authenticated account
+      description: >-
+        The session must have signed in or confirmed its identity within the last 15
+        minutes. Answers `409 AUTH.LAST_SIGN_IN_METHOD` when the account would have no way
+        left to sign in. An unknown and a foreign identifier get the same `404`.
+      tags:
+        - Authentication
+      security:
+        - bearerSession: []
+      responses:
+        '204':
+          description: The provider account was disconnected.
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/RecentAuthenticationRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /v1/auth/sso/oidc/callback:
     post:
       operationId: callbackSsoOidc
-      summary: Complete an OIDC SSO callback and issue a revocable session
-      description: Atomically consumes the single-use OIDC state, exchanges the authorization code with PKCE verification, verifies the ID token, links or JIT-provisions the account, and issues a session or MFA challenge.
+      summary: Complete a sign-in at an identity provider and issue a revocable session
+      description: >-
+        Consumes the single-use state of `startSsoOidc`, which also needs that flow's browser
+        token, exchanges the authorization code with PKCE, verifies the identity, links or
+        creates the account, and issues a session or an MFA challenge. Answers `403
+        AUTH.SSO_EMAIL_REQUIRED` when a new identity comes without a usable address and `409
+        AUTH.SSO_LINK_REQUIRED` when it has to be connected from a signed-in account first.
       tags:
         - Authentication
       security: []
@@ -752,9 +898,11 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/AuthenticationAccountDisabled'
+          $ref: '#/components/responses/SSOAccountRefused'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/RequestTooLarge'
         '422':
@@ -766,7 +914,7 @@ paths:
   /v1/auth/sso/oidc/start:
     post:
       operationId: startSsoOidc
-      summary: Start an OIDC SSO login flow with PKCE S256 and single-use state
+      summary: Start a sign-in at an identity provider with PKCE S256 and single-use state
       tags:
         - Authentication
       security: []
@@ -778,13 +926,15 @@ paths:
               $ref: '#/components/schemas/AuthenticationSSOOIDCStartRequest'
       responses:
         '200':
-          description: Authorization URL and single-use state token.
+          description: Authorization URL, single-use state, and browser token.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuthenticationSSOOIDCStartResponse'
         '400':
           $ref: '#/components/responses/InvalidInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
         '413':
@@ -798,14 +948,14 @@ paths:
   /v1/auth/sso/providers:
     get:
       operationId: listSsoProviders
-      summary: List configured enabled OIDC SSO providers
-      description: Returns an empty array when no OIDC providers are configured and never exposes client secrets.
+      summary: List the enabled sign-in providers
+      description: Built-in providers come first. Returns an empty array when none is configured and never exposes client secrets.
       tags:
         - Authentication
       security: []
       responses:
         '200':
-          description: Enabled OIDC provider catalog.
+          description: Enabled provider catalog.
           content:
             application/json:
               schema:
@@ -4722,6 +4872,13 @@ components:
       description: Passkey identifier from `listPasskeys`.
       schema:
         $ref: '#/components/schemas/PositiveID'
+    IdentityID:
+      name: identity_id
+      in: path
+      required: true
+      description: Connected account identifier from `listIdentities`.
+      schema:
+        $ref: '#/components/schemas/PositiveID'
     AccountSessionID:
       name: session_id
       in: path
@@ -4994,6 +5151,20 @@ components:
             $ref: '#/components/schemas/ErrorResponse'
     Gone:
       description: The resource existed but has expired.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    SSOFlowRejected:
+      description: Malformed request, `AUTH.SSO_STATE_INVALID`, or `AUTH.SSO_EXCHANGE_FAILED`. The status
+        is not 401 because the session is still valid.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    SSOAccountRefused:
+      description: '`AUTH.ACCOUNT_DISABLED`, or `AUTH.SSO_EMAIL_REQUIRED` when the provider shared no usable
+        address for a new account.'
       content:
         application/json:
           schema:
@@ -5283,6 +5454,11 @@ components:
         - AUTH.SSO_PROVIDER_NOT_FOUND
         - AUTH.SSO_STATE_INVALID
         - AUTH.SSO_EXCHANGE_FAILED
+        - AUTH.SSO_LINK_REQUIRED
+        - AUTH.SSO_EMAIL_REQUIRED
+        - AUTH.IDENTITY_ALREADY_LINKED
+        - AUTH.IDENTITY_PROVIDER_CONNECTED
+        - AUTH.LAST_SIGN_IN_METHOD
         - USER.NOT_FOUND
         - USER.EMAIL_ALREADY_EXISTS
         - USER.USERNAME_ALREADY_EXISTS
@@ -6375,12 +6551,89 @@ components:
           oneOf:
             - $ref: '#/components/schemas/AuthenticationSession'
             - $ref: '#/components/schemas/AuthenticationNativeSession'
+    Identity:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - provider
+        - provider_name
+        - provider_kind
+        - available
+        - label
+        - created_at
+        - last_used_at
+      properties:
+        id:
+          $ref: '#/components/schemas/PositiveID'
+        provider:
+          type: string
+          minLength: 1
+          maxLength: 64
+        provider_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        provider_kind:
+          type: string
+          enum:
+            - google
+            - github
+            - microsoft
+            - oidc
+        available:
+          type: boolean
+          description: Whether the deployment still offers the provider.
+        label:
+          type: string
+          maxLength: 110
+          description: A masked email address or a public user name; empty when the provider shared neither.
+        created_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+    IdentityResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+        - data
+      properties:
+        code:
+          const: 0
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/Identity'
+    IdentityListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+        - data
+      properties:
+        code:
+          const: 0
+        message:
+          type: string
+        data:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Identity'
     AuthenticationSSOProviderSummary:
       type: object
       additionalProperties: false
       required:
         - slug
         - name
+        - kind
       properties:
         slug:
           type: string
@@ -6390,6 +6643,14 @@ components:
           type: string
           minLength: 1
           maxLength: 100
+        kind:
+          description: A built-in provider, or `oidc` for a configured one.
+          type: string
+          enum:
+            - google
+            - github
+            - microsoft
+            - oidc
     AuthenticationSSOProviderListResponse:
       type: object
       additionalProperties: false
@@ -6425,6 +6686,8 @@ components:
       required:
         - authorize_url
         - state
+        - browser_token
+        - expires_in
       properties:
         authorize_url:
           type: string
@@ -6432,6 +6695,14 @@ components:
         state:
           type: string
           minLength: 1
+        browser_token:
+          type: string
+          minLength: 1
+          description: Keep it with the browser that started the flow, out of URLs and page scripts.
+        expires_in:
+          type: integer
+          minimum: 1
+          description: Seconds until the state expires.
     AuthenticationSSOOIDCStartResponse:
       type: object
       additionalProperties: false
@@ -6453,6 +6724,7 @@ components:
         - provider
         - code
         - state
+        - browser_token
       properties:
         provider:
           type: string
@@ -6463,6 +6735,10 @@ components:
           minLength: 1
           maxLength: 2048
         state:
+          type: string
+          minLength: 1
+          maxLength: 256
+        browser_token:
           type: string
           minLength: 1
           maxLength: 256

@@ -269,7 +269,13 @@ func (r *repository) renamePasskey(
 	return &record, nil
 }
 
-func (r *repository) deletePasskey(ctx context.Context, userID, id uint) error {
+// deletePasskey removes one of the account's passkeys unless requireWayIn, which runs after the
+// removal in the same transaction, refuses the result.
+func (r *repository) deletePasskey(
+	ctx context.Context,
+	userID, id uint,
+	requireWayIn func(context.Context, uint) error,
+) error {
 	return r.withLockedAccount(ctx, userID, func(ctx context.Context) error {
 		result := infradatabase.ResolveContextDB(ctx, r.db).
 			Where("id = ? AND user_id = ?", id, userID).
@@ -280,7 +286,7 @@ func (r *repository) deletePasskey(ctx context.Context, userID, id uint) error {
 		if result.RowsAffected != 1 {
 			return domain.ErrNotFound
 		}
-		return nil
+		return requireWayIn(ctx, userID)
 	})
 }
 

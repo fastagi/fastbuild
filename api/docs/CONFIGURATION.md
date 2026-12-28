@@ -13,6 +13,7 @@ The package is one authority split across files by role:
 | `validate.go` | Startup validation: server, queue, rate limits |
 | `validate_mail.go` | Validation for the mail driver, brand, SMTP, and queue key |
 | `validate_auth.go` | Validation for authentication, single sign-on, and operator sign-in |
+| `social.go` | Built-in sign-in providers and their validation |
 | `validate_services.go` | Validation for AI, object storage, assets, and webhooks |
 | `starters.go` | Starter names |
 
@@ -163,6 +164,20 @@ Passkeys are off until a relying party is configured. See
 | `AUTH_PASSKEY_ORIGINS` | empty | Required with an RP ID. Comma-separated exact origins on that domain, no wildcards, `https` in production |
 | `AUTH_PASSKEY_CHALLENGE_TTL` | `5m` | 1 through 10 minutes |
 | `AUTH_PASSKEY_MAX_PER_USER` | `10` | 1 through 50 |
+
+Sign-in providers are off until configured. See
+[`AUTHENTICATION.md`](AUTHENTICATION.md#sign-in-providers):
+
+| Variable | Default | Validation |
+|---|---:|---|
+| `AUTH_SOCIAL_REDIRECT_URI` | empty | Required once a built-in provider is on. No query, fragment, or credentials; `https` in production |
+| `AUTH_GOOGLE_CLIENT_ID`, `AUTH_GOOGLE_CLIENT_SECRET` | empty | Both or neither |
+| `AUTH_GITHUB_CLIENT_ID`, `AUTH_GITHUB_CLIENT_SECRET` | empty | Both or neither |
+| `AUTH_MICROSOFT_CLIENT_ID`, `AUTH_MICROSOFT_CLIENT_SECRET` | empty | Both or neither |
+| `AUTH_MICROSOFT_TENANT` | `common` | `common`, `organizations`, `consumers`, or a tenant GUID; requires the Microsoft client |
+| `AUTH_SSO_OIDC_PROVIDERS` | empty | JSON array of other OpenID Connect providers; a slug may not repeat or match an enabled built-in provider |
+| `AUTH_SSO_OIDC_STATE_TTL` | `10m` | Lifetime of an open flow, for every provider |
+| `AUTH_SSO_OIDC_TIMEOUT` | `10s` | Limit of one provider request, for every provider |
 
 The API remains authoritative even when a browser cookie has a longer local lifetime: revocation,
 idle expiry, account state, password security events, and persistence availability are checked on

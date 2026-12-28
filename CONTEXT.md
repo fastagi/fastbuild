@@ -91,6 +91,9 @@ This file is the canonical glossary for the whole repository. Use these terms wh
 **Authentication session**
 : One signed-in user's server-side, revocable login state. Its bearer credential is opaque and stored only by hash; identity, account status, absolute expiry, idle expiry, and revocation are resolved from current persistence. It is not an API key, authorization claim container, browser-visible token, or global user preference.
 
+**Connected identity**
+: A user's account at a sign-in provider (Google, GitHub, Microsoft, or an OpenID Connect provider) that can sign in to their FastBuild account. The provider's immutable subject identifies it, never the email address. It belongs to one account at a time.
+
 **Passkey**
 : A WebAuthn credential that a user registers to sign in without a password and to confirm their identity. The authenticator keeps the private key; the API keeps the public key. It counts as multi-factor because the API requires user verification. It is not an API key or an authentication session.
 

@@ -69,6 +69,8 @@ after `auth`, so API keys never reach it.
 | `POST /v1/auth/mfa/totp/disable` | Removes a protection |
 | `POST /v1/auth/passkeys/registration/options` | A passkey outlives the session that added it |
 | `DELETE /v1/auth/passkeys/{id}` | Removes a way to sign in |
+| `POST /v1/auth/identities/authorizations` | A connected account outlives the session that added it |
+| `DELETE /v1/auth/identities/{id}` | Removes a way to sign in |
 | `DELETE /v1/auth/sessions/others` | A stolen session could lock the owner out of every device |
 
 Ending a single session and revoking an API key are not guarded: they only take access away, and a
@@ -86,8 +88,8 @@ code, then renews `authenticated_at` for the presented session only.
   gives no extra guesses. The cost is the one sign-in already has: someone who spends the budget
   holds the account at the limit until the window ends.
 - Every outcome is audited as `reauthenticate`, without the password or code.
-- Accounts created through SSO hold an unusable random password hash, and nothing marks them as such.
-  They cannot confirm with a password. They confirm with a passkey, or sign in again, which also
+- Accounts created through SSO hold an unusable random password hash and are marked with
+  `users.password_unusable`; the response does not reveal it. They cannot confirm with a password. They confirm with a passkey, or sign in again, which also
   counts as recent. Offer the latter in every client.
 
 ## Passkeys
@@ -147,10 +149,7 @@ schedule as sessions, at most one batch per run, and are not part of the count i
 | First SSO link, email never proven | Deleted, with the handle | Whoever registered the address first may have added them |
 | Account disabled | Kept, but refused | Enabling the account restores them |
 | Account deleted | Deleted, with the handle | |
-| Last passkey deleted | Allowed | Every account keeps its password, an SSO identity, or an email reset |
-
-The last row has one limit: an account created through SSO whose provider was later removed, on a
-deployment without mail, has no other way in. Configure mail before removing a provider.
+| Last passkey deleted | Allowed if [another way in](#the-last-way-in) remains | |
 
 Audit records use the target type `passkey` and the operations `passkey_register`, `passkey_rename`,
 `passkey_delete`, `passkey_sign_in`, and `passkey_confirm`, without credential IDs or keys.
@@ -165,6 +164,110 @@ origins are accepted. A native app additionally needs:
 - Android: `/.well-known/assetlinks.json` with the signing certificate. The origin is
   `android:apk-key-hash:<hash>`, which startup validation rejects today; accept it as an exact value,
   never a pattern.
+
+## Sign-In Providers
+
+`SSOService` signs users in through Google, GitHub, Microsoft, and any OpenID Connect provider, and
+connects those identities to existing accounts. The contract is in
+[`../../packages/contracts/AUTHENTICATION.md`](../../packages/contracts/AUTHENTICATION.md#sign-in-providers).
+
+### Setting Up A Provider
+
+```dotenv
+AUTH_SOCIAL_REDIRECT_URI=https://app.example.com/auth/sso/callback
+AUTH_GOOGLE_CLIENT_ID=...
+AUTH_GOOGLE_CLIENT_SECRET=...
+```
+
+1. Create a web client in the provider's console: a Google OAuth client, a GitHub OAuth app, or a
+   Microsoft Entra app registration with the *Web* platform.
+2. Register `AUTH_SOCIAL_REDIRECT_URI` there, character for character. The Web app serves
+   `/auth/sso/callback`.
+3. Set the client ID and secret, and for Microsoft optionally `AUTH_MICROSOFT_TENANT`, then restart.
+
+A provider without a client ID is off. An ID without a secret, a missing redirect URI, a tenant that is
+not `common`, `organizations`, `consumers`, or a GUID, or a slug in `AUTH_SSO_OIDC_PROVIDERS` that an
+enabled built-in provider uses stops startup. A client secret expires at Microsoft; note its date.
+
+| | Google | GitHub | Microsoft |
+|---|---|---|---|
+| Protocol | OpenID Connect | OAuth 2 and the REST API | OpenID Connect |
+| Scopes | `openid email profile` | `user:email` | `openid email profile` |
+| Subject | `sub` | Numeric user ID | `tid` and `oid` |
+| Address counts as proven | `email_verified`, and `@gmail.com` or a Workspace (`hd`) account | Primary and verified | Never |
+
+- **GitHub** has no ID token. The proof is that the code was redeemed with the client secret and this
+  flow's PKCE verifier. The access token is used for two requests, then dropped; it is never stored or
+  logged. The login name is a label only: it can be renamed and taken by someone else.
+- **Microsoft** puts the tenant in the issuer. The API requires `iss` to be exactly the issuer of the
+  token's own `tid`, `tid` to be allowed by the configured audience, and the signing key to be published
+  for that issuer.
+- Provider requests time out after `AUTH_SSO_OIDC_TIMEOUT`, read at most 1 MiB, and never follow a
+  redirect while they carry a secret, code, or token.
+
+### Who May Reach An Existing Account
+
+An identity that is already linked signs in. Otherwise the address decides:
+
+| Address from the provider | No account has it | An account has it |
+|---|---|---|
+| Proven | New account, address proven | Linked. If the account never proved the address, every earlier credential is discarded first |
+| Not proven | New account, address not proven | `409 AUTH.SSO_LINK_REQUIRED`, nothing changes |
+| Missing | `403 AUTH.SSO_EMAIL_REQUIRED` | |
+
+A Microsoft tenant administrator can give a user any address, including someone else's. Treating it as
+proven would hand over the account that uses it ("nOAuth"), so Microsoft never links by address. The
+person signs in the usual way and connects the account in the settings. The answer names neither the
+address nor an account.
+
+A generic provider is trusted when it sends `email_verified: true`. Set `disable_email_linking` for one
+whose users or administrators choose addresses freely; a generic entry for Microsoft Entra ID needs it if
+the tenant emits that claim.
+
+### Binding A Flow
+
+`state` alone does not show that the browser finishing a flow started it: an attacker can send a victim
+a callback link that signs them in to the attacker's account. Starting a flow therefore also returns a
+`browser_token`. Its hash is stored with the state, and completing the flow needs both. The Web app keeps
+the token in an HttpOnly cookie. A connect flow is also bound to the account and session, and neither kind
+can finish the other. A refused callback does not spend the state.
+
+`sso_oidc_states` holds open flows; `auth-session:prune` removes expired ones, one batch per run.
+
+### The Last Way In
+
+Disconnecting an identity and deleting a passkey are refused with `409 AUTH.LAST_SIGN_IN_METHOD` unless at
+least one of these remains afterwards:
+
+- a password the user knows (`users.password_unusable` is false);
+- a password reset by email: mail is configured and the user has proven the address;
+- a passkey, while passkeys are on;
+- an identity whose provider is on.
+
+The check runs after the removal in the same transaction, under the account's row lock, so two removals at
+once cannot both succeed. An unproven address does not count, because it may be mistyped or belong to
+someone else. Turning a provider or mail off is not checked: configure mail before you remove a provider.
+
+### Decisions
+
+| Event | Identities | Why |
+|---|---|---|
+| Password change | Kept | The owner proved the password |
+| Password reset | Linked by a proven address: kept. Connected by hand, or created with an unproven address: deleted, with open flows | Recovery must remove what an intruder added |
+| First link by a proven address, account address never proven | Others deleted | Whoever registered the address first may have added them |
+| Account disabled | Kept, but refused | Enabling the account restores them |
+| Account deleted | Deleted, with open flows | |
+| Disconnected | Sessions stay | Sessions do not record which credential opened them |
+
+- An account holds at most one connected identity per provider. An identity belongs to one account and
+  never moves; its owner disconnects it first.
+- A TOTP code is still asked for after a provider sign-in.
+- Migrated identities count as linked by a proven address only if the account's address was proven.
+  `password_unusable` is set for every account that had an identity and never finished a password reset.
+  A user who does know their password clears it by changing the password.
+
+Audit records use the target types `user` (`sso_link`, `sso_link_reset_unverified_credentials`) and
+`identity` (`identity_connect`, `identity_disconnect`), without subjects or addresses.
 
 ## Policy And Cleanup
 
@@ -198,6 +301,9 @@ sessions. It adds a nullable column; sessions that signed in earlier show no dev
 
 Apply `2026_12_28_000000_create_passkey_tables` before deploying the code that uses it, also when
 passkeys stay off: password reset, account deletion, SSO linking, and session cleanup touch the tables.
+
+Apply `2026_12_28_010000_add_social_identity_columns` before deploying the code that uses it, also when
+every provider stays off. It adds columns with defaults, so the prior application keeps running.
 
 Rolling the application back does not make old JWTs recoverable. A rollback requires the prior
 binary and its prior secret configuration; newly issued opaque credentials are unknown to that

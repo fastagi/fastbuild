@@ -166,6 +166,9 @@ func (r *repository) DeleteAccount(ctx context.Context, id uint, check func(cont
 		if passkeyErr := deleteUserPasskeyIdentityDB(tx.WithContext(transactionContext), id); passkeyErr != nil {
 			return passkeyErr
 		}
+		if identityErr := deleteUserIdentitiesDB(tx.WithContext(transactionContext), id); identityErr != nil {
+			return identityErr
+		}
 
 		result := tx.WithContext(transactionContext).Delete(&po)
 		if result.Error != nil {
@@ -193,8 +196,9 @@ func (r *repository) UpdatePasswordAndRevokeSessions(
 		result := tx.Model(&UserPO{}).
 			Where("id = ?", userID).
 			Updates(map[string]any{
-				"password":   passwordHash,
-				"updated_at": now,
+				"password":          passwordHash,
+				"password_unusable": false,
+				"updated_at":        now,
 			})
 		if result.Error != nil {
 			return result.Error
@@ -353,6 +357,7 @@ func (r *repository) ResetPasswordWithToken(ctx context.Context, tokenHash strin
 		// Completing a reset proves the mailbox belongs to whoever now holds the account.
 		passwordUpdate := map[string]any{
 			"password":          passwordHash,
+			"password_unusable": false,
 			"email_verified_at": gorm.Expr("COALESCE(email_verified_at, ?)", now),
 		}
 		if err := tx.Model(&UserPO{}).Where("id = ?", token.UserID).Updates(passwordUpdate).Error; err != nil {
@@ -364,9 +369,12 @@ func (r *repository) ResetPasswordWithToken(ctx context.Context, tokenHash strin
 		if err := revokeUserSessionsDB(tx, token.UserID, now, sessionRevocationPasswordReset); err != nil {
 			return err
 		}
-		// A reset is how an owner takes an account back, so a passkey someone else added must not
-		// outlive it.
+		// A reset is how an owner takes an account back, so a passkey or an identity someone else
+		// added must not outlive it.
 		if err := deleteUserPasskeysDB(tx, token.UserID); err != nil {
+			return err
+		}
+		if err := deleteUnprovenIdentitiesDB(tx, token.UserID); err != nil {
 			return err
 		}
 

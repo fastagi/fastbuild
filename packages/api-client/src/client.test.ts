@@ -251,13 +251,18 @@ describe('@fastbuild/api-client MFA and SSO methods', () => {
             return jsonResponse({
               code: 0,
               message: 'success',
-              data: [{ slug: 'okta', name: 'Okta' }],
+              data: [{ slug: 'okta', name: 'Okta', kind: 'oidc' }],
             });
           case '/v1/auth/sso/oidc/start':
             return jsonResponse({
               code: 0,
               message: 'success',
-              data: { authorize_url: 'https://idp.example.com/authorize?state=s1', state: 's1' },
+              data: {
+                authorize_url: 'https://idp.example.com/authorize?state=s1',
+                state: 's1',
+                browser_token: 'b1',
+                expires_in: 600,
+              },
             });
           case '/v1/auth/sso/oidc/callback':
             return jsonResponse({
@@ -284,10 +289,15 @@ describe('@fastbuild/api-client MFA and SSO methods', () => {
     });
 
     const providers = await client.auth.sso.providers();
-    assert.deepEqual(providers, [{ slug: 'okta', name: 'Okta' }]);
+    assert.deepEqual(providers, [{ slug: 'okta', name: 'Okta', kind: 'oidc' }]);
     const started = await client.auth.sso.startOidc({ provider: 'okta' });
     assert.equal(started.state, 's1');
-    const cb = await client.auth.sso.callbackOidc({ provider: 'okta', code: 'c1', state: 's1' });
+    const cb = await client.auth.sso.callbackOidc({
+      provider: 'okta',
+      code: 'c1',
+      state: 's1',
+      browser_token: started.browser_token,
+    });
     assert.ok('access_token' in cb);
     assert.equal(store.getTokens()?.accessToken, 'sso-access-token');
   });

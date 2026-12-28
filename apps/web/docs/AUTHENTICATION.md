@@ -135,6 +135,24 @@ password and returns only the user.
 The mock BFF issues real options and checks the challenge and the credential, but not the signature. It
 is for interface work only.
 
+## Sign-In Providers
+
+The sign-in page shows one button per provider from `/api/auth/sso/providers`. `sso-provider-icon.tsx` and
+`sso-provider-button.tsx` hold the marks and colours that the vendors' branding rules fix; do not restyle them.
+
+- Starting a flow stores `state`, `browser_token`, purpose, and return page in the HttpOnly cookie
+  `__Host-fastbuild_sso` (`fastbuild_sso` outside production). The page receives only `authorize_url`.
+  One flow is open per browser; starting another replaces it.
+- Every provider returns to `/auth/sso/callback`. The page reads the purpose from the cookie, removes the
+  code from the address, and finishes through the BFF. A callback whose `state` does not match the cookie is
+  refused and leaves the open flow alone.
+- A cancelled, refused, or expired flow shows reviewed copy, never the provider's text, and a way back.
+- `ConnectedAccountsPanel` connects and disconnects accounts in the security settings, which open directly at
+  `/console/settings?tab=security`. It is hidden when no provider is on and none is connected.
+
+The mock BFF offers no provider, because a real one would have to know the application. Test the flow against
+the Go API.
+
 ## Security Boundary
 
 - Unsafe mock BFF routes call `guardSameOriginMutation()` after the production availability guard
@@ -197,7 +215,7 @@ is for interface work only.
 ## Verification
 
 ```bash
-pnpm exec vitest run src/test/auth-adapter-route.test.ts src/test/auth-session-cookie.test.ts src/test/go-api-auth-adapter.test.ts src/test/auth-route-backend.test.ts src/test/auth-runtime-mode.test.ts src/test/auth-store.test.ts src/test/auth-guard-recovery.test.tsx src/test/auth-service-contract.test.ts src/test/auth-form-errors.test.tsx src/test/auth-logout.test.tsx src/test/account-session-route.test.ts src/test/account-sessions-ui.test.tsx src/test/passkey-route.test.ts src/test/passkeys-ui.test.tsx
+pnpm exec vitest run src/test/auth-adapter-route.test.ts src/test/auth-session-cookie.test.ts src/test/go-api-auth-adapter.test.ts src/test/auth-route-backend.test.ts src/test/auth-runtime-mode.test.ts src/test/auth-store.test.ts src/test/auth-guard-recovery.test.tsx src/test/auth-service-contract.test.ts src/test/auth-form-errors.test.tsx src/test/auth-logout.test.tsx src/test/account-session-route.test.ts src/test/account-sessions-ui.test.tsx src/test/passkey-route.test.ts src/test/passkeys-ui.test.tsx src/test/sso-flow-route.test.ts src/test/social-sign-in-ui.test.tsx
 pnpm type-check
 pnpm lint
 pnpm build

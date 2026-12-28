@@ -28,6 +28,8 @@ func newSettingTestFixture(t *testing.T) settingTestFixture {
 		&user.PasskeyUserHandlePO{},
 		&user.PasskeyCredentialPO{},
 		&user.PasskeyChallengePO{},
+		&user.UserIdentityPO{},
+		&user.SSOOIDCStatePO{},
 		&organization.OrganizationPO{},
 		&SettingPO{},
 	)

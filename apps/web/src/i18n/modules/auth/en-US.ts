@@ -116,7 +116,30 @@ const messages = {
   // Enterprise SSO & MFA challenge
   orContinueWith: 'Or continue with',
   signInWithProvider: 'Sign in with {provider}',
-  ssoStartFailed: 'Unable to start single sign-on. Please try again.',
+  ssoStartFailed: 'Single sign-on could not be completed. Please try again.',
+  identityAlreadyLinked:
+    'This provider account is already connected to another account. Disconnect it there first.',
+  identityProviderConnected:
+    'Your account is already connected to a different account at this provider. Disconnect that one first.',
+  lastSignInMethod:
+    'This is your only way to sign in. Set a password or add another sign-in method first.',
+  ssoEmailRequired:
+    'The provider did not share a verified email address. Verify your primary address there and allow access to it, then try again.',
+  ssoExpired: 'This sign-in request has expired or was started in another browser. Start again.',
+  ssoLinkRequired:
+    'We could not sign you in with this provider account. If you already have an account here, sign in another way and connect it under Settings > Security.',
+  ssoCallback: {
+    title: 'Completing sign-in',
+    connectTitle: 'Connecting your account',
+    pending: 'This takes a moment.',
+    failedTitle: 'Sign-in was not completed',
+    connectFailedTitle: 'The account was not connected',
+    cancelled: 'You cancelled the request or did not grant access. Nothing was changed.',
+    refused: 'The provider could not complete the request. Try again, or choose another method.',
+    signedOut: 'Your session has ended. Sign in and connect the account again.',
+    backToSettings: 'Back to settings',
+    connected: 'Account connected',
+  },
   mfaTitle: 'Two-factor verification',
   mfaDescription: 'Enter the 6-digit code from your authenticator app or a one-time recovery code.',
   mfaCodeLabel: 'Verification or recovery code',

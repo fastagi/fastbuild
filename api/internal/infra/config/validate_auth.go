@@ -121,6 +121,9 @@ func validateAuthenticationConfig(cfg *AuthenticationConfig, production bool) er
 			}
 		}
 	}
+	if err := validateSocialSignInConfig(&cfg.Social, seenSlugs, production); err != nil {
+		return err
+	}
 	return validatePasskeyConfig(&cfg.Passkey, production)
 }
 

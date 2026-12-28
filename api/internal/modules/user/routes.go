@@ -63,6 +63,16 @@ func (h *Handler) RegisterRoutes(r *router.Router) {
 		auth.DELETE("/auth/passkeys/:id", h.DeletePasskey).Name("auth.passkeys.destroy").WhereNumber("id").
 			Middleware(RequireRecentAuthentication())
 
+		// Identities at sign-in providers. As with passkeys, completing a connection relies on its
+		// state, which only the guarded route issues.
+		auth.GET("/auth/identities", h.ListIdentities).Name("auth.identities.index")
+		h.protectPublicRoute(auth.POST("/auth/identities/authorizations", h.StartIdentityConnection).
+			Name("auth.identities.authorizations.store").Middleware(RequireRecentAuthentication()), authEndpointLogin)
+		h.protectPublicRoute(auth.POST("/auth/identities", h.ConnectIdentity).
+			Name("auth.identities.store"), authEndpointLogin)
+		auth.DELETE("/auth/identities/:id", h.DisconnectIdentity).Name("auth.identities.destroy").
+			WhereNumber("id").Middleware(RequireRecentAuthentication())
+
 		// Profile
 		auth.GET("/users/profile", h.GetProfile).Name("users.profile")
 		auth.PUT("/users/profile", h.UpdateProfile).Name("users.profile.update")

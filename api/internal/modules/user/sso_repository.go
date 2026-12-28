@@ -3,6 +3,7 @@ package user
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -12,17 +13,56 @@ import (
 	infradatabase "github.com/fastagi/fastbuild/api/internal/infra/database"
 )
 
-// SSOOIDCStatePO stores one short-lived single-use OIDC PKCE state/nonce record.
+type ssoPurpose string
+
+const (
+	ssoPurposeSignIn  ssoPurpose = "sign_in"
+	ssoPurposeConnect ssoPurpose = "connect"
+)
+
+// How an identity came to belong to its account. Only a verified address survives a password reset:
+// the other two may have been added by someone the reset is meant to lock out.
+const (
+	// identityOriginVerifiedEmail: the provider vouched for the account's own address.
+	identityOriginVerifiedEmail = "verified_email"
+	// identityOriginUnproven: the identity created the account, with an address nobody vouched for.
+	identityOriginUnproven = "unproven"
+	// identityOriginConnected: a signed-in person connected it.
+	identityOriginConnected = "connected"
+)
+
+// errIdentityConflict reports that another request, or a deleted account, holds the address or the
+// identity a sign-in was about to store.
+var errIdentityConflict = errors.New("identity or address is already taken")
+
+// SSOOIDCStatePO stores one short-lived single-use authorization flow. It is bound to the browser
+// that started it and to its purpose; a connect flow also to the account and session.
 type SSOOIDCStatePO struct {
 	ID           string `gorm:"size:32;primaryKey"`
 	ProviderSlug string
 	StateHash    string
+
+	BrowserTokenHash string
+	Purpose          string
+	UserID           *uint
+	SessionID        *string
+
 	Nonce        string
 	CodeVerifier string
 	RedirectURI  string
 	ExpiresAt    time.Time
 	UsedAt       *time.Time
 	CreatedAt    time.Time
+}
+
+// ssoStateKey is everything a callback must match before its state is spent.
+type ssoStateKey struct {
+	ProviderSlug     string
+	StateHash        string
+	BrowserTokenHash string
+	Purpose          ssoPurpose
+	UserID           uint
+	SessionID        string
 }
 
 // TableName specifies the OIDC state table name.
@@ -37,8 +77,12 @@ type UserIdentityPO struct {
 	ProviderSlug string
 	Subject      string
 	Email        string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// Label is the provider's public user name, for providers that have one.
+	Label      string
+	LinkOrigin string
+	LastUsedAt *time.Time
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 // TableName specifies the linked identity table name.
@@ -48,9 +92,9 @@ func (UserIdentityPO) TableName() string {
 
 type ssoRepository interface {
 	CreateOIDCState(ctx context.Context, record *SSOOIDCStatePO) error
-	ConsumeOIDCState(ctx context.Context, providerSlug, stateHash string, now time.Time) (*SSOOIDCStatePO, error)
+	ConsumeOIDCState(ctx context.Context, key ssoStateKey, now time.Time) (*SSOOIDCStatePO, error)
 	FindUserIdentity(ctx context.Context, providerSlug, subject string) (*UserIdentityPO, error)
-	LinkNewUser(ctx context.Context, record *UserIdentityPO, emailVerified bool) error
+	ProvisionUser(ctx context.Context, user *domain.User, record *UserIdentityPO, emailVerified bool) error
 	LinkExistingUser(
 		ctx context.Context,
 		record *UserIdentityPO,
@@ -58,6 +102,14 @@ type ssoRepository interface {
 		now time.Time,
 		revoke func(context.Context, uint, time.Time) error,
 	) (bool, error)
+	UseIdentity(ctx context.Context, record *UserIdentityPO, now time.Time, fn func(context.Context, *domain.User) error) error
+	ConnectIdentity(ctx context.Context, record *UserIdentityPO, sessionID string, now time.Time) (*UserIdentityPO, error)
+	ListIdentities(ctx context.Context, userID uint, limit int) ([]UserIdentityPO, error)
+	DisconnectIdentity(
+		ctx context.Context,
+		userID, id uint,
+		requireWayIn func(context.Context, uint) error,
+	) (*UserIdentityPO, error)
 }
 
 type ssoRepo struct {
@@ -84,27 +136,34 @@ func (r *ssoRepo) CreateOIDCState(ctx context.Context, record *SSOOIDCStatePO) e
 	return db.WithContext(ctx).Create(record).Error
 }
 
-// ConsumeOIDCState atomically marks a matching unused, unexpired OIDC state as consumed and returns it.
-func (r *ssoRepo) ConsumeOIDCState(ctx context.Context, providerSlug, stateHash string, now time.Time) (*SSOOIDCStatePO, error) {
+// ConsumeOIDCState spends the state that matches key and returns it. A state from another browser,
+// purpose, account, or session is the same error as an unknown or used one, and stays unspent, so
+// whoever holds only the state cannot end the flow of its owner.
+func (r *ssoRepo) ConsumeOIDCState(ctx context.Context, key ssoStateKey, now time.Time) (*SSOOIDCStatePO, error) {
 	db, err := r.requireDB()
 	if err != nil {
 		return nil, err
 	}
+	if key.BrowserTokenHash == "" {
+		return nil, domain.ErrSSOStateInvalid
+	}
 	var consumed SSOOIDCStatePO
-	err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		res := tx.Model(&SSOOIDCStatePO{}).
-			Where("provider_slug = ? AND state_hash = ? AND used_at IS NULL AND expires_at > ?", providerSlug, stateHash, now).
-			Update("used_at", now)
-		if res.Error != nil {
-			return res.Error
-		}
-		if res.RowsAffected != 1 {
-			return domain.ErrSSOStateInvalid
-		}
-		return tx.Where("provider_slug = ? AND state_hash = ?", providerSlug, stateHash).First(&consumed).Error
-	})
-	if err != nil {
-		return nil, err
+	query := db.WithContext(ctx).Model(&consumed).
+		Clauses(clause.Returning{}).
+		Where("provider_slug = ? AND state_hash = ? AND browser_token_hash = ? AND purpose = ?",
+			key.ProviderSlug, key.StateHash, key.BrowserTokenHash, string(key.Purpose)).
+		Where("used_at IS NULL AND expires_at > ?", now)
+	if key.Purpose == ssoPurposeSignIn {
+		query = query.Where("user_id IS NULL AND session_id IS NULL")
+	} else {
+		query = query.Where("user_id = ? AND session_id = ?", key.UserID, key.SessionID)
+	}
+	result := query.Update("used_at", now)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	if result.RowsAffected != 1 {
+		return nil, domain.ErrSSOStateInvalid
 	}
 	return &consumed, nil
 }
@@ -115,7 +174,7 @@ func (r *ssoRepo) FindUserIdentity(ctx context.Context, providerSlug, subject st
 		return nil, err
 	}
 	var po UserIdentityPO
-	err = db.WithContext(ctx).
+	err = infradatabase.ResolveContextDB(ctx, db).
 		Where("provider_slug = ? AND subject = ?", providerSlug, subject).
 		First(&po).Error
 	if err != nil {
@@ -125,6 +184,29 @@ func (r *ssoRepo) FindUserIdentity(ctx context.Context, providerSlug, subject st
 		return nil, err
 	}
 	return &po, nil
+}
+
+// ProvisionUser creates an account and its identity together, so a failure leaves neither.
+func (r *ssoRepo) ProvisionUser(
+	ctx context.Context,
+	user *domain.User,
+	record *UserIdentityPO,
+	emailVerified bool,
+) error {
+	db, err := r.requireDB()
+	if err != nil {
+		return err
+	}
+	return identityConflict(infradatabase.RunInTransaction(ctx, db, func(ctx context.Context) error {
+		po := newUserPO(user)
+		po.PasswordUnusable = true
+		if createErr := infradatabase.ResolveContextDB(ctx, db).Create(po).Error; createErr != nil {
+			return createErr
+		}
+		user.ID, user.CreatedAt, user.UpdatedAt = po.ID, po.CreatedAt, po.UpdatedAt
+		record.UserID = po.ID
+		return r.LinkNewUser(ctx, record, emailVerified)
+	}))
 }
 
 // LinkNewUser attaches an identity to the account just provisioned for it. The address counts as
@@ -137,8 +219,11 @@ func (r *ssoRepo) LinkNewUser(ctx context.Context, record *UserIdentityPO, email
 	if record == nil || record.UserID == 0 {
 		return domain.ErrInvalidInput
 	}
-	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return infradatabase.RunInTransaction(ctx, db, func(ctx context.Context) error {
+		tx := infradatabase.ResolveContextDB(ctx, db)
+		record.LinkOrigin = identityOriginUnproven
 		if emailVerified {
+			record.LinkOrigin = identityOriginVerifiedEmail
 			if updateErr := tx.Model(&UserPO{}).Where("id = ?", record.UserID).
 				Update("email_verified_at", record.CreatedAt).Error; updateErr != nil {
 				return updateErr
@@ -178,6 +263,13 @@ func (r *ssoRepo) LinkExistingUser(
 			}
 			return findErr
 		}
+		if account.Status != 1 {
+			return domain.ErrAccountDisabled
+		}
+		if !strings.EqualFold(account.Email, record.Email) {
+			// The address moved to another account after it was looked up.
+			return errIdentityConflict
+		}
 		if account.EmailVerifiedAt == nil {
 			discarded = true
 			if discardErr := discardUserCredentialsDB(tx, account.ID, replacementPasswordHash, now); discardErr != nil {
@@ -187,10 +279,11 @@ func (r *ssoRepo) LinkExistingUser(
 				return revokeErr
 			}
 		}
+		record.LinkOrigin = identityOriginVerifiedEmail
 		return tx.Create(record).Error
 	})
 	if err != nil {
-		return false, err
+		return false, identityConflict(err)
 	}
 	return discarded, nil
 }
@@ -200,6 +293,7 @@ func (r *ssoRepo) LinkExistingUser(
 func discardUserCredentialsDB(tx *gorm.DB, userID uint, replacementPasswordHash string, now time.Time) error {
 	if err := tx.Model(&UserPO{}).Where("id = ?", userID).Updates(map[string]any{
 		"password":          replacementPasswordHash,
+		"password_unusable": true,
 		"email_verified_at": now,
 		"updated_at":        now,
 	}).Error; err != nil {
@@ -210,6 +304,7 @@ func discardUserCredentialsDB(tx *gorm.DB, userID uint, replacementPasswordHash 
 	}
 	for _, credential := range []any{
 		&UserIdentityPO{},
+		&SSOOIDCStatePO{},
 		&UserMFARecoveryCodePO{},
 		&UserMFAMethodPO{},
 		&MFAChallengePO{},

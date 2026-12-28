@@ -271,6 +271,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/identities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the provider accounts that can sign in to the authenticated user's account
+         * @description Newest first, at most 100. Carries no provider subject and masks email addresses.
+         */
+        get: operations["listIdentities"];
+        put?: never;
+        /**
+         * Connect a provider account to the authenticated account
+         * @description Completes a flow from `startIdentityConnection` in the same session and browser. A state from any other flow answers `400 AUTH.SSO_STATE_INVALID`; a refused proof answers `400 AUTH.SSO_EXCHANGE_FAILED`. Answers `409 AUTH.IDENTITY_ALREADY_LINKED` when another account holds the identity and `409 AUTH.IDENTITY_PROVIDER_CONNECTED` when this account already has another identity of the provider. Connecting the same identity again succeeds and changes nothing.
+         */
+        post: operations["connectIdentity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/identities/{identity_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Connected account identifier from `listIdentities`. */
+                identity_id: components["parameters"]["IdentityID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect a provider account from the authenticated account
+         * @description The session must have signed in or confirmed its identity within the last 15 minutes. Answers `409 AUTH.LAST_SIGN_IN_METHOD` when the account would have no way left to sign in. An unknown and a foreign identifier get the same `404`.
+         */
+        delete: operations["disconnectIdentity"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/identities/authorizations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start connecting a provider account to the authenticated account
+         * @description The session must have signed in or confirmed its identity within the last 15 minutes. The returned state works only for `connectIdentity`, in the same session, with the returned browser token.
+         */
+        post: operations["startIdentityConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/mfa/challenge/verify": {
         parameters: {
             query?: never;
@@ -481,7 +548,7 @@ export interface paths {
         post?: never;
         /**
          * Delete one of the authenticated user's own passkeys
-         * @description The session must have signed in or confirmed its identity within the last 15 minutes. An unknown and a foreign identifier get the same `404`.
+         * @description The session must have signed in or confirmed its identity within the last 15 minutes. Answers `409 AUTH.LAST_SIGN_IN_METHOD` when the account would have no way left to sign in. An unknown and a foreign identifier get the same `404`.
          */
         delete: operations["deletePasskey"];
         options?: never;
@@ -703,8 +770,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Complete an OIDC SSO callback and issue a revocable session
-         * @description Atomically consumes the single-use OIDC state, exchanges the authorization code with PKCE verification, verifies the ID token, links or JIT-provisions the account, and issues a session or MFA challenge.
+         * Complete a sign-in at an identity provider and issue a revocable session
+         * @description Consumes the single-use state of `startSsoOidc`, which also needs that flow's browser token, exchanges the authorization code with PKCE, verifies the identity, links or creates the account, and issues a session or an MFA challenge. Answers `403 AUTH.SSO_EMAIL_REQUIRED` when a new identity comes without a usable address and `409 AUTH.SSO_LINK_REQUIRED` when it has to be connected from a signed-in account first.
          */
         post: operations["callbackSsoOidc"];
         delete?: never;
@@ -722,7 +789,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start an OIDC SSO login flow with PKCE S256 and single-use state */
+        /** Start a sign-in at an identity provider with PKCE S256 and single-use state */
         post: operations["startSsoOidc"];
         delete?: never;
         options?: never;
@@ -738,8 +805,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List configured enabled OIDC SSO providers
-         * @description Returns an empty array when no OIDC providers are configured and never exposes client secrets.
+         * List the enabled sign-in providers
+         * @description Built-in providers come first. Returns an empty array when none is configured and never exposes client secrets.
          */
         get: operations["listSsoProviders"];
         put?: never;
@@ -2383,6 +2450,7 @@ export interface components {
             user: components["schemas"]["AuthenticationUser"];
         };
         AuthenticationSSOOIDCCallbackRequest: {
+            browser_token: string;
             code: string;
             provider: string;
             state: string;
@@ -2396,6 +2464,10 @@ export interface components {
         AuthenticationSSOOIDCStart: {
             /** Format: uri */
             authorize_url: string;
+            /** @description Keep it with the browser that started the flow, out of URLs and page scripts. */
+            browser_token: string;
+            /** @description Seconds until the state expires. */
+            expires_in: number;
             state: string;
         };
         AuthenticationSSOOIDCStartRequest: {
@@ -2415,6 +2487,11 @@ export interface components {
             message: string;
         };
         AuthenticationSSOProviderSummary: {
+            /**
+             * @description A built-in provider, or `oidc` for a configured one.
+             * @enum {string}
+             */
+            kind: "google" | "github" | "microsoft" | "oidc";
             name: string;
             slug: string;
         };
@@ -2470,7 +2547,7 @@ export interface components {
          * @description Stable dotted code used for client behavior.
          * @enum {string}
          */
-        ErrorCode: "COMMON.INTERNAL" | "COMMON.NOT_FOUND" | "COMMON.CONFLICT" | "COMMON.INVALID_INPUT" | "COMMON.VALIDATION_FAILED" | "COMMON.RATE_LIMITED" | "COMMON.REQUEST_TOO_LARGE" | "COMMON.TIMEOUT" | "COMMON.SERVICE_UNAVAILABLE" | "AUTH.UNAUTHORIZED" | "AUTH.FORBIDDEN" | "AUTH.INVALID_CREDENTIALS" | "AUTH.ACCOUNT_DISABLED" | "AUTH.PASSWORD_RESET_TOKEN_INVALID" | "AUTH.PASSWORD_RESET_TOKEN_EXPIRED" | "AUTH.MFA_REQUIRED" | "AUTH.REAUTHENTICATION_REQUIRED" | "AUTH.MFA_INVALID_CODE" | "AUTH.MFA_CHALLENGE_INVALID" | "AUTH.MFA_ALREADY_ENABLED" | "AUTH.MFA_NOT_ENABLED" | "AUTH.PASSKEYS_DISABLED" | "AUTH.PASSKEY_CHALLENGE_INVALID" | "AUTH.PASSKEY_VERIFICATION_FAILED" | "AUTH.PASSKEY_ALREADY_REGISTERED" | "AUTH.PASSKEY_LIMIT_REACHED" | "AUTH.SSO_PROVIDER_NOT_FOUND" | "AUTH.SSO_STATE_INVALID" | "AUTH.SSO_EXCHANGE_FAILED" | "USER.NOT_FOUND" | "USER.EMAIL_ALREADY_EXISTS" | "USER.USERNAME_ALREADY_EXISTS" | "API_KEY.NOT_FOUND" | "API_KEY.INVALID" | "API_KEY.EXPIRED" | "API_KEY.REVOKED" | "ORGANIZATION.NOT_FOUND" | "ORGANIZATION.CONTEXT_REQUIRED" | "ORGANIZATION.CONTEXT_INVALID" | "ORGANIZATION.SLUG_ALREADY_EXISTS" | "ORGANIZATION.OWNERSHIP_TRANSFER_REQUIRED" | "ORGANIZATION.OWNERSHIP_TRANSFER_TARGET_INVALID" | "ORGANIZATION.MEMBERSHIP_EXIT_REQUIRED" | "ORGANIZATION.MEMBER_NOT_FOUND" | "ORGANIZATION.INVITATION.NOT_FOUND" | "ORGANIZATION.INVITATION.INVALID" | "ORGANIZATION.INVITATION.EXPIRED" | "ORGANIZATION.INVITATION.EMAIL_MISMATCH" | "ORGANIZATION.INVITATION.ALREADY_PENDING" | "ORGANIZATION.MEMBER_ALREADY_EXISTS" | "PERMISSION.DENIED" | "PERMISSION.UNKNOWN" | "PERMISSION.ROLE_NOT_FOUND" | "PERMISSION.ROLE_SLUG_ALREADY_EXISTS" | "NOTIFICATION.NOT_FOUND" | "NOTIFICATION.IDEMPOTENCY_CONFLICT" | "NOTIFICATION.INVALID_CHANNEL" | "NOTIFICATION.STREAM_LIMIT_REACHED" | "NOTIFICATION.STREAM_CAPACITY_REACHED" | "ASSET.NOT_FOUND" | "ASSET.NOT_READY" | "ASSET.IDEMPOTENCY_CONFLICT" | "ASSET.CLEANUP_REQUIRED" | "ASSET.UPLOAD_EXPIRED" | "ASSET.SIZE_EXCEEDED" | "ASSET.INVALID_MEDIA_TYPE" | "SETTING.NOT_FOUND" | "SETTING.INVALID_VALUE" | "SETTING.VERSION_CONFLICT" | "SETTING.PRECONDITION_REQUIRED" | "USAGE.METRIC_NOT_FOUND" | "USAGE.INVALID_EVENT" | "USAGE.EVENT_OUTSIDE_WINDOW" | "USAGE.IDEMPOTENCY_CONFLICT" | "USAGE.QUOTA_EXCEEDED" | "USAGE.QUOTA_VERSION_CONFLICT" | "USAGE.PRECONDITION_REQUIRED" | "WEBHOOK.ENDPOINT_NOT_FOUND" | "WEBHOOK.DELIVERY_NOT_FOUND" | "WEBHOOK.INVALID_EVENT_TYPE" | "WEBHOOK.INVALID_TARGET" | "WEBHOOK.IDEMPOTENCY_CONFLICT" | "WEBHOOK.ENDPOINT_VERSION_CONFLICT" | "WEBHOOK.PRECONDITION_REQUIRED" | "WEBHOOK.REPLAY_NOT_ALLOWED" | "OPERATOR.FORBIDDEN" | "OPERATOR.ORIGIN_REJECTED" | "OPERATOR.CSRF_REJECTED" | "OPERATOR.TARGET_PROTECTED" | "FEATURE.FLAG_NOT_FOUND" | "FEATURE.OVERRIDE_NOT_FOUND" | "FEATURE.OVERRIDE_VERSION_CONFLICT" | "FEATURE.PRECONDITION_REQUIRED";
+        ErrorCode: "COMMON.INTERNAL" | "COMMON.NOT_FOUND" | "COMMON.CONFLICT" | "COMMON.INVALID_INPUT" | "COMMON.VALIDATION_FAILED" | "COMMON.RATE_LIMITED" | "COMMON.REQUEST_TOO_LARGE" | "COMMON.TIMEOUT" | "COMMON.SERVICE_UNAVAILABLE" | "AUTH.UNAUTHORIZED" | "AUTH.FORBIDDEN" | "AUTH.INVALID_CREDENTIALS" | "AUTH.ACCOUNT_DISABLED" | "AUTH.PASSWORD_RESET_TOKEN_INVALID" | "AUTH.PASSWORD_RESET_TOKEN_EXPIRED" | "AUTH.MFA_REQUIRED" | "AUTH.REAUTHENTICATION_REQUIRED" | "AUTH.MFA_INVALID_CODE" | "AUTH.MFA_CHALLENGE_INVALID" | "AUTH.MFA_ALREADY_ENABLED" | "AUTH.MFA_NOT_ENABLED" | "AUTH.PASSKEYS_DISABLED" | "AUTH.PASSKEY_CHALLENGE_INVALID" | "AUTH.PASSKEY_VERIFICATION_FAILED" | "AUTH.PASSKEY_ALREADY_REGISTERED" | "AUTH.PASSKEY_LIMIT_REACHED" | "AUTH.SSO_PROVIDER_NOT_FOUND" | "AUTH.SSO_STATE_INVALID" | "AUTH.SSO_EXCHANGE_FAILED" | "AUTH.SSO_LINK_REQUIRED" | "AUTH.SSO_EMAIL_REQUIRED" | "AUTH.IDENTITY_ALREADY_LINKED" | "AUTH.IDENTITY_PROVIDER_CONNECTED" | "AUTH.LAST_SIGN_IN_METHOD" | "USER.NOT_FOUND" | "USER.EMAIL_ALREADY_EXISTS" | "USER.USERNAME_ALREADY_EXISTS" | "API_KEY.NOT_FOUND" | "API_KEY.INVALID" | "API_KEY.EXPIRED" | "API_KEY.REVOKED" | "ORGANIZATION.NOT_FOUND" | "ORGANIZATION.CONTEXT_REQUIRED" | "ORGANIZATION.CONTEXT_INVALID" | "ORGANIZATION.SLUG_ALREADY_EXISTS" | "ORGANIZATION.OWNERSHIP_TRANSFER_REQUIRED" | "ORGANIZATION.OWNERSHIP_TRANSFER_TARGET_INVALID" | "ORGANIZATION.MEMBERSHIP_EXIT_REQUIRED" | "ORGANIZATION.MEMBER_NOT_FOUND" | "ORGANIZATION.INVITATION.NOT_FOUND" | "ORGANIZATION.INVITATION.INVALID" | "ORGANIZATION.INVITATION.EXPIRED" | "ORGANIZATION.INVITATION.EMAIL_MISMATCH" | "ORGANIZATION.INVITATION.ALREADY_PENDING" | "ORGANIZATION.MEMBER_ALREADY_EXISTS" | "PERMISSION.DENIED" | "PERMISSION.UNKNOWN" | "PERMISSION.ROLE_NOT_FOUND" | "PERMISSION.ROLE_SLUG_ALREADY_EXISTS" | "NOTIFICATION.NOT_FOUND" | "NOTIFICATION.IDEMPOTENCY_CONFLICT" | "NOTIFICATION.INVALID_CHANNEL" | "NOTIFICATION.STREAM_LIMIT_REACHED" | "NOTIFICATION.STREAM_CAPACITY_REACHED" | "ASSET.NOT_FOUND" | "ASSET.NOT_READY" | "ASSET.IDEMPOTENCY_CONFLICT" | "ASSET.CLEANUP_REQUIRED" | "ASSET.UPLOAD_EXPIRED" | "ASSET.SIZE_EXCEEDED" | "ASSET.INVALID_MEDIA_TYPE" | "SETTING.NOT_FOUND" | "SETTING.INVALID_VALUE" | "SETTING.VERSION_CONFLICT" | "SETTING.PRECONDITION_REQUIRED" | "USAGE.METRIC_NOT_FOUND" | "USAGE.INVALID_EVENT" | "USAGE.EVENT_OUTSIDE_WINDOW" | "USAGE.IDEMPOTENCY_CONFLICT" | "USAGE.QUOTA_EXCEEDED" | "USAGE.QUOTA_VERSION_CONFLICT" | "USAGE.PRECONDITION_REQUIRED" | "WEBHOOK.ENDPOINT_NOT_FOUND" | "WEBHOOK.DELIVERY_NOT_FOUND" | "WEBHOOK.INVALID_EVENT_TYPE" | "WEBHOOK.INVALID_TARGET" | "WEBHOOK.IDEMPOTENCY_CONFLICT" | "WEBHOOK.ENDPOINT_VERSION_CONFLICT" | "WEBHOOK.PRECONDITION_REQUIRED" | "WEBHOOK.REPLAY_NOT_ALLOWED" | "OPERATOR.FORBIDDEN" | "OPERATOR.ORIGIN_REJECTED" | "OPERATOR.CSRF_REJECTED" | "OPERATOR.TARGET_PROTECTED" | "FEATURE.FLAG_NOT_FOUND" | "FEATURE.OVERRIDE_NOT_FOUND" | "FEATURE.OVERRIDE_VERSION_CONFLICT" | "FEATURE.PRECONDITION_REQUIRED";
         ErrorResponse: {
             code: number;
             error?: string;
@@ -2555,6 +2632,33 @@ export interface components {
         };
         /** @enum {string} */
         HealthStatus: "up" | "degraded" | "down";
+        Identity: {
+            /** @description Whether the deployment still offers the provider. */
+            available: boolean;
+            /** Format: date-time */
+            created_at: string;
+            id: components["schemas"]["PositiveID"];
+            /** @description A masked email address or a public user name; empty when the provider shared neither. */
+            label: string;
+            /** Format: date-time */
+            last_used_at: string | null;
+            provider: string;
+            /** @enum {string} */
+            provider_kind: "google" | "github" | "microsoft" | "oidc";
+            provider_name: string;
+        };
+        IdentityListResponse: {
+            /** @constant */
+            code: 0;
+            data: components["schemas"]["Identity"][];
+            message: string;
+        };
+        IdentityResponse: {
+            /** @constant */
+            code: 0;
+            data: components["schemas"]["Identity"];
+            message: string;
+        };
         Notification: {
             /** @description Same-origin relative path; absent when the notification has no action. */
             action_url?: string;
@@ -3712,6 +3816,24 @@ export interface components {
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
+        /** @description `AUTH.ACCOUNT_DISABLED`, or `AUTH.SSO_EMAIL_REQUIRED` when the provider shared no usable address for a new account. */
+        SSOAccountRefused: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /** @description Malformed request, `AUTH.SSO_STATE_INVALID`, or `AUTH.SSO_EXCHANGE_FAILED`. The status is not 401 because the session is still valid. */
+        SSOFlowRejected: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
         /** @description Authentication is missing or invalid. */
         Unauthorized: {
             headers: {
@@ -3813,6 +3935,8 @@ export interface components {
         FeatureFlagName: string;
         /** @description Resolve flags for this user and include the user's own overrides. */
         FeatureFlagUserFilter: components["schemas"]["PositiveID"];
+        /** @description Connected account identifier from `listIdentities`. */
+        IdentityID: components["schemas"]["PositiveID"];
         /** @description Entity tag of the version the caller read; required for optimistic concurrency. */
         IfMatch: string;
         /** @description Positive notification identifier owned by the caller. */
@@ -4498,6 +4622,121 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    listIdentities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The connected provider accounts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["AuthenticationAccountDisabled"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    connectIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthenticationSSOOIDCCallbackRequest"];
+            };
+        };
+        responses: {
+            /** @description The connected provider account. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityResponse"];
+                };
+            };
+            400: components["responses"]["SSOFlowRejected"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["AuthenticationAccountDisabled"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["RequestTooLarge"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    disconnectIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Connected account identifier from `listIdentities`. */
+                identity_id: components["parameters"]["IdentityID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The provider account was disconnected. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["RecentAuthenticationRequired"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    startIdentityConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthenticationSSOOIDCStartRequest"];
+            };
+        };
+        responses: {
+            /** @description Authorization URL, single-use state, and browser token. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthenticationSSOOIDCStartResponse"];
+                };
+            };
+            400: components["responses"]["SSOFlowRejected"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["RecentAuthenticationRequired"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["RequestTooLarge"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     verifyMfaChallenge: {
         parameters: {
             query?: never;
@@ -4836,6 +5075,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["RecentAuthenticationRequired"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };
@@ -5172,8 +5412,9 @@ export interface operations {
             };
             400: components["responses"]["InvalidInput"];
             401: components["responses"]["Unauthorized"];
-            403: components["responses"]["AuthenticationAccountDisabled"];
+            403: components["responses"]["SSOAccountRefused"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             413: components["responses"]["RequestTooLarge"];
             422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
@@ -5193,7 +5434,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Authorization URL and single-use state token. */
+            /** @description Authorization URL, single-use state, and browser token. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5203,6 +5444,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidInput"];
+            401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             413: components["responses"]["RequestTooLarge"];
             422: components["responses"]["ValidationFailed"];
@@ -5219,7 +5461,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Enabled OIDC provider catalog. */
+            /** @description Enabled provider catalog. */
             200: {
                 headers: {
                     [name: string]: unknown;

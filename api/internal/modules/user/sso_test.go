@@ -28,14 +28,17 @@ import (
 )
 
 type memorySSORepo struct {
+	ssoRepository
+	users      *memoryUserRepo
 	verified   map[uint]bool
 	linkedWith []string
 	states     map[string]*SSOOIDCStatePO
 	identities map[string]*UserIdentityPO
 }
 
-func newMemorySSORepo() *memorySSORepo {
+func newMemorySSORepo(users *memoryUserRepo) *memorySSORepo {
 	return &memorySSORepo{
+		users:      users,
 		states:     make(map[string]*SSOOIDCStatePO),
 		identities: make(map[string]*UserIdentityPO),
 	}
@@ -47,10 +50,9 @@ func (r *memorySSORepo) CreateOIDCState(_ context.Context, record *SSOOIDCStateP
 	return nil
 }
 
-func (r *memorySSORepo) ConsumeOIDCState(_ context.Context, providerSlug, stateHash string, now time.Time) (*SSOOIDCStatePO, error) {
-	key := providerSlug + ":" + stateHash
-	row := r.states[key]
-	if row == nil || row.UsedAt != nil || !row.ExpiresAt.After(now) {
+func (r *memorySSORepo) ConsumeOIDCState(_ context.Context, key ssoStateKey, now time.Time) (*SSOOIDCStatePO, error) {
+	row := r.states[key.ProviderSlug+":"+key.StateHash]
+	if row == nil || row.BrowserTokenHash != key.BrowserTokenHash || row.Purpose != string(key.Purpose) || row.UsedAt != nil || !row.ExpiresAt.After(now) {
 		return nil, domain.ErrSSOStateInvalid
 	}
 	t := now
@@ -68,7 +70,24 @@ func (r *memorySSORepo) FindUserIdentity(_ context.Context, providerSlug, subjec
 	return &cp, nil
 }
 
-func (r *memorySSORepo) LinkNewUser(_ context.Context, record *UserIdentityPO, emailVerified bool) error {
+func (r *memorySSORepo) UseIdentity(
+	ctx context.Context,
+	record *UserIdentityPO,
+	_ time.Time,
+	fn func(context.Context, *domain.User) error,
+) error {
+	account, err := r.users.FindByID(ctx, record.UserID)
+	if err != nil {
+		return err
+	}
+	return fn(ctx, account)
+}
+
+func (r *memorySSORepo) ProvisionUser(ctx context.Context, user *domain.User, record *UserIdentityPO, emailVerified bool) error {
+	if err := r.users.Create(ctx, user); err != nil {
+		return err
+	}
+	record.UserID = user.ID
 	cp := *record
 	r.identities[record.ProviderSlug+":"+record.Subject] = &cp
 	if r.verified == nil {
@@ -126,7 +145,7 @@ func (c *stubOIDCClient) ExchangeAndVerify(
 }
 
 func TestSSOProvidersDisabledByDefaultAndNeverExposeSecret(t *testing.T) {
-	svcEmpty := NewSSOService(newMemorySSORepo(), newMockUserRepo(), &stubMFASessionAuthority{}, nil, &stubOIDCClient{}, nil, &config.Config{})
+	svcEmpty := NewSSOService(newMemorySSORepo(newMockUserRepo()), newMockUserRepo(), &stubMFASessionAuthority{}, nil, &stubOIDCClient{}, nil, nil, &config.Config{})
 	assert.Empty(t, svcEmpty.ListProviders(context.Background()))
 	assert.NotNil(t, svcEmpty.ListProviders(context.Background()))
 
@@ -157,10 +176,10 @@ func TestSSOProvidersDisabledByDefaultAndNeverExposeSecret(t *testing.T) {
 			},
 		},
 	}
-	svc := NewSSOService(newMemorySSORepo(), newMockUserRepo(), &stubMFASessionAuthority{}, nil, &stubOIDCClient{}, nil, cfg)
+	svc := NewSSOService(newMemorySSORepo(newMockUserRepo()), newMockUserRepo(), &stubMFASessionAuthority{}, nil, &stubOIDCClient{}, nil, nil, cfg)
 	providers := svc.ListProviders(context.Background())
 	require.Len(t, providers, 1)
-	assert.Equal(t, SSOProviderSummary{Slug: "okta", Name: "Okta Enterprise"}, providers[0])
+	assert.Equal(t, SSOProviderSummary{Slug: "okta", Name: "Okta Enterprise", Kind: "oidc"}, providers[0])
 
 	rawJSON, err := json.Marshal(providers)
 	require.NoError(t, err)
@@ -183,7 +202,7 @@ func TestSSOPKCEStartSingleUseStateAndJITLinking(t *testing.T) {
 	}
 	userRepo.users[existingUser.ID] = existingUser
 
-	ssoRepo := newMemorySSORepo()
+	ssoRepo := newMemorySSORepo(userRepo)
 	sessions := &stubMFASessionAuthority{}
 	oidcStub := &stubOIDCClient{
 		authEndpoint: "https://idp.example.com/oauth2/authorize",
@@ -205,7 +224,7 @@ func TestSSOPKCEStartSingleUseStateAndJITLinking(t *testing.T) {
 			},
 		},
 	}
-	svc := NewSSOService(ssoRepo, userRepo, sessions, nil, oidcStub, nil, cfg)
+	svc := NewSSOService(ssoRepo, userRepo, sessions, nil, oidcStub, nil, nil, cfg)
 	svc.now = func() time.Time { return now }
 
 	// Disallowed redirect_uri fails closed.
@@ -238,9 +257,10 @@ func TestSSOPKCEStartSingleUseStateAndJITLinking(t *testing.T) {
 		Name:          "Existing User",
 	}
 	callbackResp, err := svc.CallbackOIDC(ctx, &SSOOIDCCallbackRequest{
-		Provider: "okta",
-		Code:     "auth-code-1",
-		State:    startResp.State,
+		Provider:     "okta",
+		Code:         "auth-code-1",
+		State:        startResp.State,
+		BrowserToken: startResp.BrowserToken,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "session-access-token", callbackResp.AccessToken)
@@ -254,9 +274,10 @@ func TestSSOPKCEStartSingleUseStateAndJITLinking(t *testing.T) {
 
 	// Replaying the same single-use state fails closed.
 	_, err = svc.CallbackOIDC(ctx, &SSOOIDCCallbackRequest{
-		Provider: "okta",
-		Code:     "auth-code-1",
-		State:    startResp.State,
+		Provider:     "okta",
+		Code:         "auth-code-1",
+		State:        startResp.State,
+		BrowserToken: startResp.BrowserToken,
 	})
 	assert.ErrorIs(t, err, domain.ErrSSOStateInvalid)
 
@@ -270,9 +291,10 @@ func TestSSOPKCEStartSingleUseStateAndJITLinking(t *testing.T) {
 		Name:          "New Enterprise User",
 	}
 	jitResp, err := svc.CallbackOIDC(ctx, &SSOOIDCCallbackRequest{
-		Provider: "okta",
-		Code:     "auth-code-2",
-		State:    startResp2.State,
+		Provider:     "okta",
+		Code:         "auth-code-2",
+		State:        startResp2.State,
+		BrowserToken: startResp2.BrowserToken,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, jitResp.User)
@@ -330,16 +352,17 @@ func TestSSOCallbackRespectsMFA(t *testing.T) {
 			EmailVerified: true,
 		},
 	}
-	ssoSvc := NewSSOService(newMemorySSORepo(), userRepo, sessions, mfaSvc, oidcStub, nil, cfg)
+	ssoSvc := NewSSOService(newMemorySSORepo(userRepo), userRepo, sessions, mfaSvc, oidcStub, nil, nil, cfg)
 	ssoSvc.now = func() time.Time { return now }
 
 	started, err := ssoSvc.StartOIDC(ctx, &SSOOIDCStartRequest{Provider: "okta"})
 	require.NoError(t, err)
 
 	cbResp, err := ssoSvc.CallbackOIDC(ctx, &SSOOIDCCallbackRequest{
-		Provider: "okta",
-		Code:     "code-1",
-		State:    started.State,
+		Provider:     "okta",
+		Code:         "code-1",
+		State:        started.State,
+		BrowserToken: started.BrowserToken,
 	})
 	require.NoError(t, err)
 	assert.True(t, cbResp.MFARequired)
@@ -376,26 +399,26 @@ func TestVerifyOIDCIDTokenRS256AndES256(t *testing.T) {
 		"email_verified": true,
 		"name":           "RSA User",
 	})
-	id, err := verifyOIDCIDToken(validRSAToken, "https://idp.example.com", "client-1", "nonce-123", rsaJWKS, now)
+	id, err := verifyOIDCIDToken(validRSAToken, config.SSOOIDCProviderConfig{Issuer: "https://idp.example.com", ClientID: "client-1"}, "nonce-123", rsaJWKS, now)
 	require.NoError(t, err)
 	assert.Equal(t, "user-rsa-1", id.Subject)
 	assert.Equal(t, "rsa@example.com", id.Email)
 	assert.True(t, id.EmailVerified)
 
 	// Wrong nonce rejected.
-	_, err = verifyOIDCIDToken(validRSAToken, "https://idp.example.com", "client-1", "wrong-nonce", rsaJWKS, now)
+	_, err = verifyOIDCIDToken(validRSAToken, config.SSOOIDCProviderConfig{Issuer: "https://idp.example.com", ClientID: "client-1"}, "wrong-nonce", rsaJWKS, now)
 	require.Error(t, err)
 
 	// Wrong issuer rejected.
-	_, err = verifyOIDCIDToken(validRSAToken, "https://other.example.com", "client-1", "nonce-123", rsaJWKS, now)
+	_, err = verifyOIDCIDToken(validRSAToken, config.SSOOIDCProviderConfig{Issuer: "https://other.example.com", ClientID: "client-1"}, "nonce-123", rsaJWKS, now)
 	require.Error(t, err)
 
 	// Wrong audience rejected.
-	_, err = verifyOIDCIDToken(validRSAToken, "https://idp.example.com", "other-client", "nonce-123", rsaJWKS, now)
+	_, err = verifyOIDCIDToken(validRSAToken, config.SSOOIDCProviderConfig{Issuer: "https://idp.example.com", ClientID: "other-client"}, "nonce-123", rsaJWKS, now)
 	require.Error(t, err)
 
 	// Expired token rejected.
-	_, err = verifyOIDCIDToken(validRSAToken, "https://idp.example.com", "client-1", "nonce-123", rsaJWKS, now.Add(10*time.Minute))
+	_, err = verifyOIDCIDToken(validRSAToken, config.SSOOIDCProviderConfig{Issuer: "https://idp.example.com", ClientID: "client-1"}, "nonce-123", rsaJWKS, now.Add(10*time.Minute))
 	require.Error(t, err)
 
 	// ES256 test
@@ -423,14 +446,14 @@ func TestVerifyOIDCIDTokenRS256AndES256(t *testing.T) {
 		"exp":   now.Add(5 * time.Minute).Unix(),
 		"nonce": "nonce-ec",
 	})
-	ecID, err := verifyOIDCIDToken(validECToken, "https://idp.example.com", "client-1", "nonce-ec", ecJWKS, now)
+	ecID, err := verifyOIDCIDToken(validECToken, config.SSOOIDCProviderConfig{Issuer: "https://idp.example.com", ClientID: "client-1"}, "nonce-ec", ecJWKS, now)
 	require.NoError(t, err)
 	assert.Equal(t, "user-ec-1", ecID.Subject)
 }
 
 func TestSSOHandlerEndpoints(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	ssoSvc := NewSSOService(newMemorySSORepo(), newMockUserRepo(), &stubMFASessionAuthority{}, nil, &stubOIDCClient{}, nil, &config.Config{})
+	ssoSvc := NewSSOService(newMemorySSORepo(newMockUserRepo()), newMockUserRepo(), &stubMFASessionAuthority{}, nil, &stubOIDCClient{}, nil, nil, &config.Config{})
 	h := NewHandler(nil, nil, nil, nil, nil, newAuthAbuseGuard(config.AuthenticationRateLimitConfig{}), nil, ssoSvc, nil, nil)
 	h.RegisterErrorMappings(response.DefaultErrorMapper)
 

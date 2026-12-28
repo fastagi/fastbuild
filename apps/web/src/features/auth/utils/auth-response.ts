@@ -1,6 +1,7 @@
 import type {
   AccountSession,
   AuthResponse,
+  ConnectedIdentity,
   LoginResult,
   LogoutResponse,
   MfaChallengeResponse,
@@ -16,6 +17,7 @@ import type {
   RevokeOtherSessionsResponse,
   SsoOidcStartResponse,
   SsoProviderSummary,
+  UpstreamSsoStart,
 } from '@/features/auth/types';
 import { isAuthUser } from '@/features/auth/utils/auth-user';
 
@@ -160,12 +162,35 @@ export function isPasskeyRegistrationOptions(value: unknown): value is PasskeyRe
   );
 }
 
+const ssoProviderKinds: readonly unknown[] = ['google', 'github', 'microsoft', 'oidc'];
+
+export function isConnectedIdentity(value: unknown): value is ConnectedIdentity {
+  return (
+    isRecord(value) &&
+    Number.isSafeInteger(value.id) &&
+    isNonEmptyString(value.provider) &&
+    isNonEmptyString(value.provider_name) &&
+    ssoProviderKinds.includes(value.provider_kind) &&
+    typeof value.available === 'boolean' &&
+    typeof value.label === 'string' &&
+    isTimestamp(value.created_at) &&
+    (value.last_used_at === null || isTimestamp(value.last_used_at))
+  );
+}
+
+export function isConnectedIdentityList(value: unknown): value is ConnectedIdentity[] {
+  return Array.isArray(value) && value.every(isConnectedIdentity);
+}
+
 export function isSsoProviderList(value: unknown): value is SsoProviderSummary[] {
   return (
     Array.isArray(value) &&
     value.every(
       item =>
-        isRecord(item) && isNonEmptyString(item.slug) && isNonEmptyString(item.name)
+        isRecord(item) &&
+        isNonEmptyString(item.slug) &&
+        isNonEmptyString(item.name) &&
+        ssoProviderKinds.includes(item.kind)
     )
   );
 }
@@ -173,7 +198,18 @@ export function isSsoProviderList(value: unknown): value is SsoProviderSummary[]
 export function isSsoOidcStartResponse(value: unknown): value is SsoOidcStartResponse {
   return (
     isRecord(value) &&
-    isNonEmptyString(value.authorize_url) &&
-    isNonEmptyString(value.state)
+    typeof value.authorize_url === 'string' &&
+    /^https?:\/\//.test(value.authorize_url)
+  );
+}
+
+export function isUpstreamSsoStart(value: unknown): value is UpstreamSsoStart {
+  return (
+    isRecord(value) &&
+    isSsoOidcStartResponse(value) &&
+    isNonEmptyString(value.state) &&
+    isNonEmptyString(value.browser_token) &&
+    typeof value.expires_in === 'number' &&
+    value.expires_in >= 1
   );
 }

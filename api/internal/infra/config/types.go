@@ -274,6 +274,46 @@ type SSOOIDCProviderConfig struct {
 	RedirectURI           string   `json:"redirect_uri"`
 	AllowedRedirectURIs   []string `json:"allowed_redirect_uris"`
 	Scopes                []string `json:"scopes"`
+	// DisableEmailLinking stops this provider from linking to an existing account by email address.
+	// Set it for a provider whose users or tenant administrators choose the address themselves.
+	DisableEmailLinking bool `json:"disable_email_linking"`
+
+	// Kind, Tenant, and APIEndpoint describe a built-in provider and cannot be set from JSON.
+	Kind        SSOProviderKind `json:"-"`
+	Tenant      string          `json:"-"`
+	APIEndpoint string          `json:"-"`
+}
+
+// SSOProviderKind selects the protocol and the trust rules of a sign-in provider.
+type SSOProviderKind string
+
+// Provider kinds. The zero value is a generic OpenID Connect provider.
+const (
+	SSOProviderGeneric   SSOProviderKind = ""
+	SSOProviderGoogle    SSOProviderKind = "google"
+	SSOProviderGitHub    SSOProviderKind = "github"
+	SSOProviderMicrosoft SSOProviderKind = "microsoft"
+)
+
+// SocialSignInConfig turns on built-in providers. A provider without a client ID is off.
+type SocialSignInConfig struct {
+	// RedirectURI is the browser address every built-in provider returns to.
+	RedirectURI string
+	Google      SocialProviderConfig
+	GitHub      SocialProviderConfig
+	Microsoft   SocialProviderConfig
+	// MicrosoftTenant is common, organizations, consumers, or one tenant ID.
+	MicrosoftTenant string
+}
+
+// SocialProviderConfig holds the credentials of one built-in provider.
+type SocialProviderConfig struct {
+	ClientID     string
+	ClientSecret string
+	// Authority and APIAuthority replace the vendor's addresses. They are not read from the
+	// environment; tests point them at a local server.
+	Authority    string
+	APIAuthority string
 }
 
 // AuthenticationConfig owns the server-side user session, MFA, and SSO lifecycle.
@@ -293,6 +333,7 @@ type AuthenticationConfig struct {
 	SSOOIDCProvidersRaw       string
 	SSOOIDCStateTTL           time.Duration
 	SSOOIDCTimeout            time.Duration
+	Social                    SocialSignInConfig
 	Passkey                   PasskeyConfig
 }
 

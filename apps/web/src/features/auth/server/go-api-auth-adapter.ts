@@ -12,10 +12,9 @@ import type {
   MfaTotpVerifyResponse,
   PasskeyAssertion,
   RegisterRequest,
-  SsoOidcCallbackRequest,
-  SsoOidcStartRequest,
-  SsoOidcStartResponse,
   SsoProviderSummary,
+  UpstreamSsoCallback,
+  UpstreamSsoStart,
 } from '@/features/auth/types';
 import {
   isMfaChallengeResponse,
@@ -23,8 +22,8 @@ import {
   isMfaTotpDisableResponse,
   isMfaTotpEnrollResponse,
   isMfaTotpVerifyResponse,
-  isSsoOidcStartResponse,
   isSsoProviderList,
+  isUpstreamSsoStart,
 } from '@/features/auth/utils/auth-response';
 import {
   authenticationSessionMaxAgeSeconds,
@@ -421,20 +420,16 @@ export class GoApiAuthAdapter {
   }
 
   async startSsoOidc(
-    input: SsoOidcStartRequest,
+    provider: string,
     incomingHeaders: Headers,
     signal?: AbortSignal
-  ): Promise<AdapterResult<SsoOidcStartResponse>> {
-    const body: Record<string, string> = { provider: input.provider };
-    if (input.redirect_uri) {
-      body.redirect_uri = input.redirect_uri;
-    }
+  ): Promise<AdapterResult<UpstreamSsoStart>> {
     const result = await this.request(
       'sso',
       'auth/sso/oidc/start',
       {
         method: 'POST',
-        body,
+        body: { provider },
       },
       incomingHeaders,
       signal
@@ -443,7 +438,7 @@ export class GoApiAuthAdapter {
     if (!result.ok) {
       return result;
     }
-    if (!isSsoOidcStartResponse(result.data.data)) {
+    if (!isUpstreamSsoStart(result.data.data)) {
       return adapterUnavailable(result.data.requestId);
     }
 
@@ -451,7 +446,7 @@ export class GoApiAuthAdapter {
   }
 
   async callbackSsoOidc(
-    input: SsoOidcCallbackRequest,
+    input: UpstreamSsoCallback,
     incomingHeaders: Headers,
     signal?: AbortSignal
   ): Promise<AdapterResult<AdapterLoginResult>> {
@@ -465,6 +460,7 @@ export class GoApiAuthAdapter {
           provider: input.provider,
           code: input.code,
           state: input.state,
+          browser_token: input.browser_token,
         },
       },
       incomingHeaders,

@@ -33,8 +33,9 @@ import {
 } from '@/features/auth/hooks/use-reauthentication';
 import { authService } from '@/features/auth/services/auth-service';
 import type { Passkey } from '@/features/auth/types';
-import { getAuthErrorStatus } from '@/features/auth/utils/auth-failure';
+import { getAuthErrorCode, getAuthErrorStatus } from '@/features/auth/utils/auth-failure';
 import { resolvePasskeyErrorKey } from '@/features/auth/utils/passkey-error';
+import { ApiErrorCode } from '@/http/codes';
 import { useT } from '@/i18n';
 
 /** Lists and manages the user's passkeys. It renders nothing where passkeys are unavailable. */
@@ -260,6 +261,7 @@ interface DeletePasskeyDialogProps {
 
 function DeletePasskeyDialog({ passkey, last, run, onClose }: DeletePasskeyDialogProps) {
   const t = useT('settings.passkeys');
+  const tAuth = useT('auth');
   const deletePasskey = useDeletePasskey();
 
   const confirmDelete = async () => {
@@ -269,7 +271,11 @@ function DeletePasskeyDialog({ passkey, last, run, onClose }: DeletePasskeyDialo
       if (error instanceof ReauthenticationCancelledError) return;
       // Already deleted elsewhere is what the user asked for.
       if (getAuthErrorStatus(error) !== 404) {
-        toast.error(t('deleteError'));
+        toast.error(
+          getAuthErrorCode(error) === ApiErrorCode.AUTH_LAST_SIGN_IN_METHOD
+            ? tAuth('lastSignInMethod')
+            : t('deleteError')
+        );
         return;
       }
     }
