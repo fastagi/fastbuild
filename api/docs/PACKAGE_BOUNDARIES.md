@@ -27,6 +27,10 @@ by starter modules and selected assembly code, but it does not depend on FastBui
   `internal/domain/` or `internal/modules/`.
 - `internal/modules/` are route-owning starter modules and may import `internal/domain/` plus
   lower runtime layers when a real seam needs them.
+- Test-support packages under `internal/capabilities/` and `pkg/` are named `<package>test`
+  (`workflowtest`, `aitest`, `storagetest`, `tracedhttptest`, `clocktest`, `durabletest`). Only
+  `_test.go` files, other test-support packages, and `internal/infra/testing` may import them. See
+  [`TESTING_FAKES.md`](TESTING_FAKES.md).
 
 ## Boundary Check
 

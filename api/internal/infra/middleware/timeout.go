@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
+	"github.com/fastagi/fastbuild/api/pkg/handler"
 	"github.com/fastagi/fastbuild/api/pkg/response"
 )
 
@@ -58,6 +59,9 @@ func Timeout(timeout time.Duration) gin.HandlerFunc {
 // Gin chain synchronously. Handlers and downstream calls should observe
 // c.Request.Context().Done(). If the chain returns after the deadline without
 // writing a response, the middleware emits the standard timeout error.
+//
+// A route declared with Streaming replaces this deadline with its own longer one and answers its
+// own timeout, so this middleware leaves such a request alone.
 func TimeoutWithConfig(cfg TimeoutConfig) gin.HandlerFunc {
 	defaults := DefaultTimeoutConfig()
 	if cfg.Timeout <= 0 {
@@ -68,14 +72,17 @@ func TimeoutWithConfig(cfg TimeoutConfig) gin.HandlerFunc {
 	}
 
 	return func(c *gin.Context) {
-		ctx, cancel := context.WithTimeout(c.Request.Context(), cfg.Timeout)
+		base := c.Request.Context()
+		ctx, cancel := context.WithTimeout(base, cfg.Timeout)
 		defer cancel()
 
+		// Streaming needs the context from before this deadline: a deadline cannot be extended.
+		c.Set(requestBaseContextKey, base)
 		c.Request = c.Request.WithContext(ctx)
 
 		c.Next()
 
-		if ctx.Err() != context.DeadlineExceeded || c.Writer.Written() {
+		if handler.IsStreaming(c) || ctx.Err() != context.DeadlineExceeded || c.Writer.Written() {
 			return
 		}
 

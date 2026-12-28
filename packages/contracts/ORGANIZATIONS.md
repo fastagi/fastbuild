@@ -244,8 +244,9 @@ An invitation view contains no plaintext token:
   failures remain separately actionable.
 - Invitation persistence commits before email is attempted. The invite call still returns `201`
   when email is unavailable or rejected so retrying the HTTP request cannot accidentally create a
-  second business record. `email_send_status` is one of `accepted_by_provider`, `failed`, or
-  `not_configured`; it describes only this synchronous send attempt and is not a delivery receipt.
+  second business record. `email_send_status` is one of `accepted_by_provider`, `queued`,
+  `failed`, or `not_configured`; it describes only the hand-off made by this request and is not a
+  delivery receipt. `queued` means a background worker sends the message and retries failures.
 - Invitation create, revoke, and accept transitions emit audit changes using internal invitation,
   organization, and user IDs. Email addresses and tokens are not audit metadata.
 

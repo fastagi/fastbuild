@@ -2,6 +2,7 @@ package apikey
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/fastagi/fastbuild/api/internal/domain"
+	infradatabase "github.com/fastagi/fastbuild/api/internal/infra/database"
 	testplatform "github.com/fastagi/fastbuild/api/internal/infra/testing"
 )
 
@@ -146,4 +148,32 @@ func TestRepositoryRevokeIsOwnedAndIdempotent(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, stored.RevokedAt)
 	assert.True(t, revokedAt.Equal(*stored.RevokedAt))
+}
+
+func TestRevokeUserCredentialsRevokesOnlyThatUsersKeysInTheCallersTransaction(t *testing.T) {
+	db := newAPIKeyRepositoryTestDB(t)
+	repo := NewRepository(db)
+	ctx := context.Background()
+	for _, key := range []*domain.APIKey{
+		{UserID: 7, Name: "a", KeyPrefix: "p", KeyHash: "hash-a"},
+		{UserID: 7, Name: "b", KeyPrefix: "p", KeyHash: "hash-b"},
+		{UserID: 8, Name: "c", KeyPrefix: "p", KeyHash: "hash-c"},
+	} {
+		require.NoError(t, repo.Create(ctx, key))
+	}
+	active := func(userID uint) int64 {
+		var count int64
+		require.NoError(t, db.Model(&APIKeyPO{}).Where("user_id = ? AND revoked_at IS NULL", userID).Count(&count).Error)
+		return count
+	}
+	rollback := errors.New("rollback")
+	require.ErrorIs(t, infradatabase.RunInTransaction(ctx, db, func(tx context.Context) error {
+		require.NoError(t, repo.RevokeUserCredentials(tx, 7, time.Now().UTC()))
+		return rollback
+	}), rollback)
+	assert.EqualValues(t, 2, active(7), "a rolled-back link keeps the keys")
+
+	require.NoError(t, repo.RevokeUserCredentials(ctx, 7, time.Now().UTC()))
+	assert.Zero(t, active(7))
+	assert.EqualValues(t, 1, active(8))
 }

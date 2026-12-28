@@ -6,6 +6,8 @@ import (
 	"github.com/google/wire"
 	"gorm.io/gorm"
 
+	"github.com/fastagi/fastbuild/api/internal/capabilities/ai"
+	realtimecapability "github.com/fastagi/fastbuild/api/internal/capabilities/realtime"
 	"github.com/fastagi/fastbuild/api/internal/capabilities/workflow"
 	"github.com/fastagi/fastbuild/api/internal/capabilities/workflow/durable"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/fastagi/fastbuild/api/internal/infra/events"
 	"github.com/fastagi/fastbuild/api/internal/infra/migration"
 	"github.com/fastagi/fastbuild/api/internal/infra/ratelimit"
+	"github.com/fastagi/fastbuild/api/internal/infra/realtime"
 	"github.com/fastagi/fastbuild/api/internal/infra/storage"
 )
 
@@ -47,14 +50,47 @@ var ConfiguredProviderSet = wire.NewSet(
 	// Rate-limit stores - process-local or shared PostgreSQL, from the typed config
 	ratelimit.ProvideStores,
 
+	// Realtime hints - PostgreSQL LISTEN/NOTIFY, process-local, or disabled, from the typed config
+	realtime.ProvideBroker,
+	wire.Bind(new(realtimecapability.Publisher), new(realtimecapability.Broker)),
+	wire.Bind(new(realtimecapability.Subscriber), new(realtimecapability.Broker)),
+
 	// Durable workflows - PostgreSQL run ledger on the workflow queue; nil without a database
 	NewDurableWorkflows,
+
+	// AI capability - provider manager from the typed config; reports ai.ErrDisabled when off
+	NewAIManager,
 )
 
 // NewEventBus provides the process event bus. Asynchronous deliveries published with a
 // transaction context start only after that transaction commits.
 func NewEventBus() *events.EventBus {
 	return events.NewEventBus(events.WithAfterCommit(database.AfterCommit))
+}
+
+// NewAIManager provides the AI capability manager for modules that inject it. It is always
+// constructed: with AI_ENABLED=false every call returns ai.ErrDisabled, and a provider without
+// a secret is not registered.
+func NewAIManager(cfg *config.Config) *ai.Manager {
+	return ai.NewManager(ai.Config{
+		Enabled:         cfg.AI.Enabled,
+		DefaultProvider: cfg.AI.DefaultProvider,
+		DefaultModel:    cfg.AI.DefaultModel,
+		RequestTimeout:  cfg.AI.RequestTimeout,
+		Limits: ai.RequestLimits{
+			MaxInputBytes:       cfg.AI.MaxInputBytes,
+			MaxResponseBytes:    cfg.AI.MaxResponseBytes,
+			MaxStreamEventBytes: cfg.AI.MaxStreamEventBytes,
+		},
+		OpenAI: ai.ProviderConfig{
+			APIKey:  cfg.AI.OpenAI.APIKey,
+			BaseURL: cfg.AI.OpenAI.BaseURL,
+		},
+		Anthropic: ai.ProviderConfig{
+			APIKey:  cfg.AI.Anthropic.APIKey,
+			BaseURL: cfg.AI.Anthropic.BaseURL,
+		},
+	})
 }
 
 // NewDurableWorkflows provides the durable workflow engine on the process workflow queue. Runs

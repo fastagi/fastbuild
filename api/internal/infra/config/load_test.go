@@ -157,6 +157,60 @@ func TestLoad_EmailRequestTimeout(t *testing.T) {
 	}
 }
 
+func TestLoad_MailDriverBrandAndSMTPSettings(t *testing.T) {
+	withoutEnv(t,
+		"MAIL_DRIVER", "MAIL_FROM", "RESEND_API_KEY", "MAIL_REPLY_TO", "MAIL_SUPPORT_ADDRESS", "MAIL_BASE_URL",
+		"MAIL_DEFAULT_LOCALE", "MAIL_QUEUE_ENCRYPTION_KEY", "SMTP_HOST", "SMTP_PORT", "SMTP_USERNAME",
+		"SMTP_PASSWORD", "SMTP_ENCRYPTION",
+	)
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("APP_URL", "https://api.example.com")
+	t.Setenv("DB_ENABLED", "false")
+	t.Setenv("CORS_ALLOW_ORIGINS", "https://app.example.com")
+
+	cfg, err := LoadFresh()
+	if err != nil {
+		t.Fatalf("LoadFresh() error = %v", err)
+	}
+	if cfg.Email.Enabled() || cfg.Email.BaseURL != "https://api.example.com" || cfg.Email.DefaultLocale != DefaultMailLocale {
+		t.Fatalf("default mail config = %+v", cfg.Email)
+	}
+	if cfg.Email.SMTP.Port != DefaultSMTPPort || cfg.Email.SMTP.Encryption != SMTPEncryptionSTARTTLS {
+		t.Fatalf("default SMTP config = %+v", cfg.Email.SMTP)
+	}
+
+	t.Setenv("MAIL_DRIVER", "SMTP")
+	t.Setenv("MAIL_FROM", "Acme <noreply@example.com>")
+	t.Setenv("MAIL_REPLY_TO", "help@example.com")
+	t.Setenv("MAIL_SUPPORT_ADDRESS", "help@example.com")
+	t.Setenv("MAIL_BASE_URL", "https://app.example.com")
+	t.Setenv("MAIL_DEFAULT_LOCALE", "zh-Hans")
+	t.Setenv("MAIL_QUEUE_ENCRYPTION_KEY", strings.Repeat("k", 32))
+	t.Setenv("SMTP_HOST", "smtp.example.com")
+	t.Setenv("SMTP_PORT", "465")
+	t.Setenv("SMTP_USERNAME", "mailer")
+	t.Setenv("SMTP_PASSWORD", "secret")
+	t.Setenv("SMTP_ENCRYPTION", "TLS")
+	cfg, err = LoadFresh()
+	if err != nil {
+		t.Fatalf("LoadFresh() with SMTP config error = %v", err)
+	}
+	want := EmailConfig{
+		Driver:             MailDriverSMTP,
+		From:               "Acme <noreply@example.com>",
+		ReplyTo:            "help@example.com",
+		SupportAddress:     "help@example.com",
+		BaseURL:            "https://app.example.com",
+		DefaultLocale:      "zh-Hans",
+		RequestTimeout:     DefaultEmailRequestTimeout,
+		QueueEncryptionKey: strings.Repeat("k", 32),
+		SMTP:               SMTPConfig{Host: "smtp.example.com", Port: 465, Username: "mailer", Password: "secret", Encryption: SMTPEncryptionTLS},
+	}
+	if cfg.Email != want {
+		t.Fatalf("mail config = %+v, want %+v", cfg.Email, want)
+	}
+}
+
 func TestLoad_DatabaseRuntimeDurationsAndLegacySeconds(t *testing.T) {
 	withoutEnv(t,
 		"DB_ENABLED",
@@ -422,8 +476,8 @@ func TestLoad_AuthenticationRateLimitDefaultsByEnvironment(t *testing.T) {
 	if got.MaxBucketsPerRule != DefaultRateLimitMaxBuckets {
 		t.Fatalf("authentication max buckets per rule = %d, want %d", got.MaxBucketsPerRule, DefaultRateLimitMaxBuckets)
 	}
-	if got.Login.PerIP.Max != 20 || got.Login.PerIP.Window != 5*time.Minute {
-		t.Fatalf("login per-IP default = %#v, want 20/5m", got.Login.PerIP)
+	if got.Login.PerIP.Max != 60 || got.Login.PerIP.Window != 5*time.Minute {
+		t.Fatalf("login per-IP default = %#v, want 60/5m", got.Login.PerIP)
 	}
 	if got.Login.PerSubject.Max != 10 || got.Login.PerSubject.Window != 15*time.Minute {
 		t.Fatalf("login per-subject default = %#v, want 10/15m", got.Login.PerSubject)
@@ -547,6 +601,7 @@ func serverTransportEnvKeys() []string {
 		"SERVER_IDLE_TIMEOUT",
 		"SERVER_MAX_HEADER_BYTES",
 		"MIDDLEWARE_REQUEST_TIMEOUT",
+		"MIDDLEWARE_STREAM_MAX_DURATION",
 	}
 }
 
@@ -585,6 +640,30 @@ func TestLoad_ServerTransportDefaultsAreSafeAndCoherent(t *testing.T) {
 			cfg.Server.WriteTimeout,
 			cfg.Middleware.RequestTimeout,
 		)
+	}
+	if cfg.Middleware.StreamMaxDuration != 10*time.Minute {
+		t.Fatalf("stream max duration = %s, want 10m", cfg.Middleware.StreamMaxDuration)
+	}
+}
+
+func TestLoad_StreamMaxDurationIsReadAndBounded(t *testing.T) {
+	withoutEnv(t, serverTransportEnvKeys()...)
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("DB_ENABLED", "false")
+	t.Setenv("CORS_ALLOW_ORIGINS", "https://app.example.com")
+
+	t.Setenv("MIDDLEWARE_STREAM_MAX_DURATION", "25m")
+	cfg, err := LoadFresh()
+	if err != nil {
+		t.Fatalf("LoadFresh() error = %v", err)
+	}
+	if cfg.Middleware.StreamMaxDuration != 25*time.Minute {
+		t.Fatalf("stream max duration = %s, want 25m", cfg.Middleware.StreamMaxDuration)
+	}
+
+	t.Setenv("MIDDLEWARE_STREAM_MAX_DURATION", "2h")
+	if _, err := LoadFresh(); err == nil || !strings.Contains(err.Error(), "MIDDLEWARE_STREAM_MAX_DURATION") {
+		t.Fatalf("LoadFresh() error = %v, want MIDDLEWARE_STREAM_MAX_DURATION rejection", err)
 	}
 }
 
@@ -650,7 +729,7 @@ func TestLoad_LogOutputEnvironment(t *testing.T) {
 }
 
 func TestLoadAIConfigDoesNotRequireServerRuntimeSecrets(t *testing.T) {
-	withoutEnv(t, "AI_ENABLED", "AI_DEFAULT_PROVIDER", "AI_DEFAULT_MODEL", "AI_REQUEST_TIMEOUT", "AI_MAX_INPUT_BYTES", "AI_MAX_RESPONSE_BYTES", "AI_MAX_STREAM_EVENT_BYTES", "OPENAI_API_KEY", "OPENAI_BASE_URL", "DB_PASSWORD")
+	withoutEnv(t, "AI_ENABLED", "AI_DEFAULT_PROVIDER", "AI_DEFAULT_MODEL", "AI_REQUEST_TIMEOUT", "AI_MAX_INPUT_BYTES", "AI_MAX_RESPONSE_BYTES", "AI_MAX_STREAM_EVENT_BYTES", "OPENAI_API_KEY", "OPENAI_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "DB_PASSWORD")
 	t.Setenv("AI_ENABLED", "true")
 	t.Setenv("AI_DEFAULT_PROVIDER", "openai")
 	t.Setenv("AI_DEFAULT_MODEL", "provider-model")
@@ -680,7 +759,7 @@ func TestLoadAIConfigDoesNotRequireServerRuntimeSecrets(t *testing.T) {
 }
 
 func TestLoadAIConfigDefaultsToDisabledWithoutModel(t *testing.T) {
-	withoutEnv(t, "AI_ENABLED", "AI_DEFAULT_PROVIDER", "AI_DEFAULT_MODEL", "AI_REQUEST_TIMEOUT", "AI_MAX_INPUT_BYTES", "AI_MAX_RESPONSE_BYTES", "AI_MAX_STREAM_EVENT_BYTES", "OPENAI_API_KEY", "OPENAI_BASE_URL")
+	withoutEnv(t, "AI_ENABLED", "AI_DEFAULT_PROVIDER", "AI_DEFAULT_MODEL", "AI_REQUEST_TIMEOUT", "AI_MAX_INPUT_BYTES", "AI_MAX_RESPONSE_BYTES", "AI_MAX_STREAM_EVENT_BYTES", "OPENAI_API_KEY", "OPENAI_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL")
 	if err := pkgenv.LoadFresh(); err != nil {
 		t.Fatalf("env.LoadFresh() error = %v", err)
 	}
@@ -695,7 +774,7 @@ func TestLoadAIConfigDefaultsToDisabledWithoutModel(t *testing.T) {
 }
 
 func TestLoadAIConfigRejectsIncompleteEnabledProvider(t *testing.T) {
-	withoutEnv(t, "APP_ENV", "AI_ENABLED", "AI_DEFAULT_PROVIDER", "AI_DEFAULT_MODEL", "AI_REQUEST_TIMEOUT", "AI_MAX_INPUT_BYTES", "AI_MAX_RESPONSE_BYTES", "AI_MAX_STREAM_EVENT_BYTES", "OPENAI_API_KEY", "OPENAI_BASE_URL")
+	withoutEnv(t, "APP_ENV", "AI_ENABLED", "AI_DEFAULT_PROVIDER", "AI_DEFAULT_MODEL", "AI_REQUEST_TIMEOUT", "AI_MAX_INPUT_BYTES", "AI_MAX_RESPONSE_BYTES", "AI_MAX_STREAM_EVENT_BYTES", "OPENAI_API_KEY", "OPENAI_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL")
 	t.Setenv("APP_ENV", "development")
 	t.Setenv("AI_ENABLED", "true")
 	t.Setenv("AI_DEFAULT_PROVIDER", "openai")
@@ -712,7 +791,7 @@ func TestLoadAIConfigRejectsIncompleteEnabledProvider(t *testing.T) {
 }
 
 func TestLoadAIConfigRejectsInsecureProductionEndpoint(t *testing.T) {
-	withoutEnv(t, "APP_ENV", "AI_ENABLED", "AI_DEFAULT_PROVIDER", "AI_DEFAULT_MODEL", "AI_REQUEST_TIMEOUT", "AI_MAX_INPUT_BYTES", "AI_MAX_RESPONSE_BYTES", "AI_MAX_STREAM_EVENT_BYTES", "OPENAI_API_KEY", "OPENAI_BASE_URL")
+	withoutEnv(t, "APP_ENV", "AI_ENABLED", "AI_DEFAULT_PROVIDER", "AI_DEFAULT_MODEL", "AI_REQUEST_TIMEOUT", "AI_MAX_INPUT_BYTES", "AI_MAX_RESPONSE_BYTES", "AI_MAX_STREAM_EVENT_BYTES", "OPENAI_API_KEY", "OPENAI_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL")
 	t.Setenv("APP_ENV", "production")
 	t.Setenv("AI_ENABLED", "true")
 	t.Setenv("AI_DEFAULT_PROVIDER", "openai")

@@ -75,6 +75,20 @@ export interface GoApiError {
   responseHeaders?: Record<string, string>;
 }
 
+export type GoApiEventStreamRequest = Pick<
+  GoApiRequest,
+  'path' | 'incomingHeaders' | 'accessToken' | 'signal'
+>;
+
+export interface GoApiEventStream {
+  body: ReadableStream<Uint8Array>;
+  requestId: string;
+}
+
+export type GoApiEventStreamResult =
+  | { ok: true; data: GoApiEventStream }
+  | { ok: false; error: GoApiError };
+
 export type GoApiResult = { ok: true; data: GoApiSuccess } | { ok: false; error: GoApiError };
 
 export class GoApiClient {
@@ -104,45 +118,57 @@ export class GoApiClient {
     return this.performRequest(url, options);
   }
 
+  /**
+   * Open a server-sent event stream. The timeout covers the wait for the response headers; an open
+   * stream lives until either side closes it, and `signal` closes it from the browser's side.
+   */
+  async openEventStream(options: GoApiEventStreamRequest): Promise<GoApiEventStreamResult> {
+    if (!isSafeRelativePath(options.path)) {
+      throw new Error('Go API requests require a fixed relative API path');
+    }
+    const requestId = resolveRequestId(options.incomingHeaders, this.dependencies.randomUUID);
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(), this.config.timeoutMs);
+    try {
+      const response = await this.dependencies.fetch(new URL(options.path, this.baseUrl), {
+        method: 'GET',
+        headers: this.requestHeaders({ ...options, method: 'GET' }, requestId, 'text/event-stream'),
+        cache: 'no-store',
+        redirect: 'error',
+        signal: options.signal
+          ? AbortSignal.any([options.signal, timeout.signal])
+          : timeout.signal,
+      });
+      const responseRequestId = resolveResponseRequestId(response.headers, requestId);
+      const responseHeaders = forwardedResponseHeaders(response.headers);
+      if (!response.ok) {
+        const body = await readBoundedBody(response.body, this.config.maxResponseBytes);
+        const payload = body.ok ? parseJson(body.text) : null;
+        return {
+          ok: false,
+          error: upstreamError(response, payload, responseRequestId, responseHeaders, undefined),
+        };
+      }
+      const isEventStream = /^text\/event-stream\s*(?:;|$)/i.test(
+        response.headers.get('content-type') ?? ''
+      );
+      if (!response.body || !isEventStream) {
+        await response.body?.cancel();
+        return failure('unavailable', ApiErrorCode.COMMON_SERVICE_UNAVAILABLE, responseRequestId);
+      }
+      return { ok: true, data: { body: response.body, requestId: responseRequestId } };
+    } catch (error) {
+      return isAbortError(error)
+        ? failure('timeout', ApiErrorCode.COMMON_TIMEOUT, requestId)
+        : failure('unavailable', ApiErrorCode.COMMON_SERVICE_UNAVAILABLE, requestId);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   private async performRequest(url: URL, options: GoApiRequest): Promise<GoApiResult> {
     const requestId = resolveRequestId(options.incomingHeaders, this.dependencies.randomUUID);
-    const headers = new Headers({
-      accept: 'application/json',
-      'x-request-id': requestId,
-    });
-
-    if (options.body !== undefined) {
-      headers.set('content-type', 'application/json');
-    }
-    if (options.accessToken) {
-      headers.set('authorization', `Bearer ${options.accessToken}`);
-    }
-    if (options.organizationId) {
-      headers.set('organization-id', options.organizationId);
-    }
-    if (options.ifMatch !== undefined) {
-      if (!SAFE_IF_MATCH.test(options.ifMatch)) {
-        throw new Error('Go API If-Match must be bounded visible ASCII');
-      }
-      headers.set('if-match', options.ifMatch);
-    }
-    if (options.ifNoneMatch !== undefined) {
-      if (!SAFE_IF_NONE_MATCH.test(options.ifNoneMatch)) {
-        throw new Error('Go API If-None-Match must be bounded visible ASCII');
-      }
-      headers.set('if-none-match', options.ifNoneMatch);
-    }
-    if (options.idempotencyKey !== undefined) {
-      if (!SAFE_IDEMPOTENCY_KEY.test(options.idempotencyKey)) {
-        throw new Error('Go API Idempotency-Key must be canonical bounded ASCII');
-      }
-      headers.set('idempotency-key', options.idempotencyKey);
-    }
-
-    const clientIp = resolveClientIp(options.incomingHeaders, this.config.clientIpHeader);
-    if (clientIp) {
-      headers.set('x-forwarded-for', clientIp);
-    }
+    const headers = this.requestHeaders(options, requestId, 'application/json');
 
     const timeoutSignal = AbortSignal.timeout(this.config.timeoutMs);
     const combinedSignal = options.signal
@@ -242,6 +268,47 @@ export class GoApiClient {
       },
     };
   }
+
+  private requestHeaders(options: GoApiRequest, requestId: string, accept: string): Headers {
+    const headers = new Headers({
+      accept,
+      'x-request-id': requestId,
+    });
+
+    if (options.body !== undefined) {
+      headers.set('content-type', 'application/json');
+    }
+    if (options.accessToken) {
+      headers.set('authorization', `Bearer ${options.accessToken}`);
+    }
+    if (options.organizationId) {
+      headers.set('organization-id', options.organizationId);
+    }
+    if (options.ifMatch !== undefined) {
+      if (!SAFE_IF_MATCH.test(options.ifMatch)) {
+        throw new Error('Go API If-Match must be bounded visible ASCII');
+      }
+      headers.set('if-match', options.ifMatch);
+    }
+    if (options.ifNoneMatch !== undefined) {
+      if (!SAFE_IF_NONE_MATCH.test(options.ifNoneMatch)) {
+        throw new Error('Go API If-None-Match must be bounded visible ASCII');
+      }
+      headers.set('if-none-match', options.ifNoneMatch);
+    }
+    if (options.idempotencyKey !== undefined) {
+      if (!SAFE_IDEMPOTENCY_KEY.test(options.idempotencyKey)) {
+        throw new Error('Go API Idempotency-Key must be canonical bounded ASCII');
+      }
+      headers.set('idempotency-key', options.idempotencyKey);
+    }
+
+    const clientIp = resolveClientIp(options.incomingHeaders, this.config.clientIpHeader);
+    if (clientIp) {
+      headers.set('x-forwarded-for', clientIp);
+    }
+    return headers;
+  }
 }
 
 function isSafeRelativePath(path: string): boolean {
@@ -293,7 +360,7 @@ function failure(
   errorCode: ApiErrorCodeValue,
   requestId: string,
   responseHeaders?: Record<string, string>
-): GoApiResult {
+): { ok: false; error: GoApiError } {
   return {
     ok: false,
     error: {

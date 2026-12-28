@@ -74,6 +74,26 @@ TABLE authentication_sessions
   COLUMN family_id character varying(32) NOT NULL DEFAULT ''::character varying
   COLUMN refresh_token_hash character varying(64)
   COLUMN refresh_expires_at timestamp with time zone
+  COLUMN authenticated_at timestamp with time zone
+
+TABLE feature_overrides
+  COLUMN id bigint NOT NULL DEFAULT nextval('feature_overrides_id_seq'::regclass)
+  COLUMN flag character varying(96) NOT NULL
+  COLUMN scope_type character varying(24) NOT NULL
+  COLUMN scope_id bigint NOT NULL
+  COLUMN organization_id bigint
+  COLUMN user_id bigint
+  COLUMN enabled boolean NOT NULL
+  COLUMN version bigint NOT NULL
+  COLUMN updated_by bigint
+  COLUMN created_at timestamp with time zone NOT NULL
+  COLUMN updated_at timestamp with time zone NOT NULL
+
+TABLE locks
+  COLUMN name text NOT NULL
+  COLUMN owner text NOT NULL
+  COLUMN token bigint NOT NULL
+  COLUMN expires_at timestamp with time zone NOT NULL
 
 TABLE mfa_challenges
   COLUMN id character varying(32) NOT NULL
@@ -309,6 +329,7 @@ TABLE users
   COLUMN bio character varying(500)
   COLUMN status bigint DEFAULT 1
   COLUMN last_login timestamp with time zone
+  COLUMN email_verified_at timestamp with time zone
 
 TABLE webhook_deliveries
   COLUMN id bigint NOT NULL DEFAULT nextval('webhook_deliveries_id_seq'::regclass)
@@ -383,6 +404,28 @@ TABLE webhook_subscriptions
   COLUMN event_type character varying(100) NOT NULL
   COLUMN created_at timestamp with time zone
 
+TABLE workflow_batches
+  COLUMN id uuid NOT NULL
+  COLUMN name character varying(128) NOT NULL
+  COLUMN allow_failures boolean NOT NULL DEFAULT false
+  COLUMN total_jobs bigint NOT NULL DEFAULT 0
+  COLUMN pending_jobs bigint NOT NULL DEFAULT 0
+  COLUMN succeeded_jobs bigint NOT NULL DEFAULT 0
+  COLUMN failed_jobs bigint NOT NULL DEFAULT 0
+  COLUMN skipped_jobs bigint NOT NULL DEFAULT 0
+  COLUMN completion_queue character varying(128) NOT NULL DEFAULT ''::character varying
+  COLUMN completion_payload jsonb
+  COLUMN completion_on character varying(20) NOT NULL
+  COLUMN canceled_at timestamp with time zone
+  COLUMN finished_at timestamp with time zone
+  COLUMN created_at timestamp with time zone NOT NULL
+  COLUMN updated_at timestamp with time zone NOT NULL
+
+TABLE workflow_queue_pauses
+  COLUMN queue character varying(128) NOT NULL
+  COLUMN paused_at timestamp with time zone NOT NULL
+  COLUMN paused_until timestamp with time zone
+
 TABLE workflow_run_steps
   COLUMN id uuid NOT NULL
   COLUMN run_id uuid NOT NULL
@@ -435,6 +478,10 @@ TABLE workflow_tasks
   COLUMN last_failure_code character varying(64) NOT NULL DEFAULT ''::character varying
   COLUMN created_at timestamp with time zone NOT NULL
   COLUMN updated_at timestamp with time zone NOT NULL
+  COLUMN debounce_key character varying(128)
+  COLUMN debounce_started_at timestamp with time zone
+  COLUMN batch_id uuid
+  COLUMN batch_settled_at timestamp with time zone
 
 CONSTRAINT api_keys.api_keys_pkey PRIMARY KEY (id)
 CONSTRAINT assets.assets_pkey PRIMARY KEY (id)
@@ -443,6 +490,16 @@ CONSTRAINT assets.fk_assets_user FOREIGN KEY (user_id) REFERENCES users(id) ON U
 CONSTRAINT audit_logs.audit_logs_pkey PRIMARY KEY (id)
 CONSTRAINT authentication_sessions.authentication_sessions_pkey PRIMARY KEY (id)
 CONSTRAINT authentication_sessions.chk_authentication_sessions_audience CHECK (((audience)::text = ANY ((ARRAY['user'::character varying, 'operator'::character varying])::text[])))
+CONSTRAINT feature_overrides.feature_overrides_flag_check CHECK (((length((flag)::text) >= 1) AND (length((flag)::text) <= 96)))
+CONSTRAINT feature_overrides.feature_overrides_pkey PRIMARY KEY (id)
+CONSTRAINT feature_overrides.feature_overrides_scope_owner_check CHECK (((((scope_type)::text = 'app'::text) AND (scope_id = 0) AND (organization_id IS NULL) AND (user_id IS NULL)) OR (((scope_type)::text = 'organization'::text) AND (organization_id IS NOT NULL) AND (scope_id = organization_id) AND (user_id IS NULL)) OR (((scope_type)::text = 'user'::text) AND (user_id IS NOT NULL) AND (scope_id = user_id) AND (organization_id IS NULL))))
+CONSTRAINT feature_overrides.feature_overrides_scope_type_check CHECK (((scope_type)::text = ANY ((ARRAY['app'::character varying, 'organization'::character varying, 'user'::character varying])::text[])))
+CONSTRAINT feature_overrides.feature_overrides_version_check CHECK ((version > 0))
+CONSTRAINT feature_overrides.fk_feature_overrides_organization FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
+CONSTRAINT feature_overrides.fk_feature_overrides_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+CONSTRAINT locks.locks_name_check CHECK (((octet_length(name) >= 1) AND (octet_length(name) <= 200)))
+CONSTRAINT locks.locks_owner_check CHECK (((octet_length(owner) >= 1) AND (octet_length(owner) <= 64)))
+CONSTRAINT locks.locks_pkey PRIMARY KEY (name)
 CONSTRAINT mfa_challenges.mfa_challenges_pkey PRIMARY KEY (id)
 CONSTRAINT migrations.migrations_pkey PRIMARY KEY (id)
 CONSTRAINT notification_deliveries.fk_notifications_deliveries FOREIGN KEY (notification_id) REFERENCES notifications(id) ON UPDATE CASCADE ON DELETE CASCADE
@@ -544,6 +601,10 @@ CONSTRAINT webhook_events.webhook_events_payload_check CHECK (((length(payload_j
 CONSTRAINT webhook_events.webhook_events_pkey PRIMARY KEY (id)
 CONSTRAINT webhook_subscriptions.fk_webhook_endpoints_subscriptions FOREIGN KEY (endpoint_id) REFERENCES webhook_endpoints(id) ON UPDATE CASCADE ON DELETE CASCADE
 CONSTRAINT webhook_subscriptions.webhook_subscriptions_pkey PRIMARY KEY (id)
+CONSTRAINT workflow_batches.workflow_batches_completion_on_check CHECK (((completion_on)::text = ANY ((ARRAY['success'::character varying, 'always'::character varying])::text[])))
+CONSTRAINT workflow_batches.workflow_batches_pending_check CHECK ((pending_jobs >= 0))
+CONSTRAINT workflow_batches.workflow_batches_pkey PRIMARY KEY (id)
+CONSTRAINT workflow_queue_pauses.workflow_queue_pauses_pkey PRIMARY KEY (queue)
 CONSTRAINT workflow_run_steps.fk_workflow_run_steps_run FOREIGN KEY (run_id) REFERENCES workflow_runs(id) ON DELETE CASCADE
 CONSTRAINT workflow_run_steps.workflow_run_steps_kind_check CHECK (((kind)::text = ANY ((ARRAY['step'::character varying, 'sleep'::character varying, 'wait'::character varying])::text[])))
 CONSTRAINT workflow_run_steps.workflow_run_steps_pkey PRIMARY KEY (id)
@@ -588,6 +649,13 @@ INDEX CREATE UNIQUE INDEX idx_authentication_sessions_refresh_token_hash ON auth
 INDEX CREATE INDEX idx_authentication_sessions_revoked_at ON authentication_sessions USING btree (revoked_at)
 INDEX CREATE UNIQUE INDEX idx_authentication_sessions_token_hash ON authentication_sessions USING btree (token_hash)
 INDEX CREATE INDEX idx_authentication_sessions_user_id ON authentication_sessions USING btree (user_id)
+INDEX CREATE UNIQUE INDEX feature_overrides_pkey ON feature_overrides USING btree (id)
+INDEX CREATE UNIQUE INDEX idx_feature_overrides_flag_scope ON feature_overrides USING btree (flag, scope_type, scope_id)
+INDEX CREATE INDEX idx_feature_overrides_organization ON feature_overrides USING btree (organization_id) WHERE (organization_id IS NOT NULL)
+INDEX CREATE INDEX idx_feature_overrides_scope ON feature_overrides USING btree (scope_type, scope_id)
+INDEX CREATE INDEX idx_feature_overrides_user ON feature_overrides USING btree (user_id) WHERE (user_id IS NOT NULL)
+INDEX CREATE INDEX idx_locks_expires_at ON locks USING btree (expires_at)
+INDEX CREATE UNIQUE INDEX locks_pkey ON locks USING btree (name)
 INDEX CREATE INDEX idx_mfa_challenges_expires_at ON mfa_challenges USING btree (expires_at)
 INDEX CREATE UNIQUE INDEX idx_mfa_challenges_token_hash ON mfa_challenges USING btree (token_hash)
 INDEX CREATE INDEX idx_mfa_challenges_user_id ON mfa_challenges USING btree (user_id)
@@ -699,6 +767,9 @@ INDEX CREATE UNIQUE INDEX webhook_events_pkey ON webhook_events USING btree (id)
 INDEX CREATE UNIQUE INDEX idx_webhook_subscriptions_endpoint_type ON webhook_subscriptions USING btree (endpoint_id, event_type)
 INDEX CREATE INDEX idx_webhook_subscriptions_organization_type ON webhook_subscriptions USING btree (organization_id, event_type)
 INDEX CREATE UNIQUE INDEX webhook_subscriptions_pkey ON webhook_subscriptions USING btree (id)
+INDEX CREATE INDEX idx_workflow_batches_finished ON workflow_batches USING btree (finished_at) WHERE (finished_at IS NOT NULL)
+INDEX CREATE UNIQUE INDEX workflow_batches_pkey ON workflow_batches USING btree (id)
+INDEX CREATE UNIQUE INDEX workflow_queue_pauses_pkey ON workflow_queue_pauses USING btree (queue)
 INDEX CREATE UNIQUE INDEX idx_workflow_run_steps_run_name ON workflow_run_steps USING btree (run_id, name)
 INDEX CREATE UNIQUE INDEX workflow_run_steps_pkey ON workflow_run_steps USING btree (id)
 INDEX CREATE INDEX idx_workflow_runs_created ON workflow_runs USING btree (created_at)
@@ -706,7 +777,9 @@ INDEX CREATE INDEX idx_workflow_runs_finished ON workflow_runs USING btree (fini
 INDEX CREATE INDEX idx_workflow_runs_wake ON workflow_runs USING btree (status, wake_at)
 INDEX CREATE UNIQUE INDEX idx_workflow_runs_workflow_idempotency ON workflow_runs USING btree (workflow, idempotency_key) WHERE (idempotency_key IS NOT NULL)
 INDEX CREATE UNIQUE INDEX workflow_runs_pkey ON workflow_runs USING btree (id)
+INDEX CREATE INDEX idx_workflow_tasks_batch_open ON workflow_tasks USING btree (status, batch_id) WHERE ((batch_id IS NOT NULL) AND (batch_settled_at IS NULL))
 INDEX CREATE INDEX idx_workflow_tasks_claim ON workflow_tasks USING btree (queue, status, available_at)
 INDEX CREATE INDEX idx_workflow_tasks_lease ON workflow_tasks USING btree (status, lease_expires_at)
+INDEX CREATE UNIQUE INDEX idx_workflow_tasks_queue_debounce ON workflow_tasks USING btree (queue, debounce_key) WHERE ((debounce_key IS NOT NULL) AND ((status)::text = 'pending'::text))
 INDEX CREATE UNIQUE INDEX idx_workflow_tasks_queue_idempotency ON workflow_tasks USING btree (queue, idempotency_key) WHERE (idempotency_key IS NOT NULL)
 INDEX CREATE UNIQUE INDEX workflow_tasks_pkey ON workflow_tasks USING btree (id)

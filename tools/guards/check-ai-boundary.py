@@ -13,6 +13,15 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def read(relative_path: str) -> str:
+    # A directory stands for a Go package: its non-test files read as one text, so a check
+    # holds wherever in the package a declaration lives.
+    package_dir = ROOT / relative_path
+    if package_dir.is_dir():
+        return "\n".join(
+            source.read_text(encoding="utf-8")
+            for source in sorted(package_dir.glob("*.go"))
+            if not source.name.endswith("_test.go")
+        )
     path = ROOT / relative_path
     if not path.exists():
         raise FileNotFoundError(relative_path)
@@ -37,7 +46,7 @@ def main() -> int:
 
     require_all(
         failures,
-        "api/internal/infra/config/config.go",
+        "api/internal/infra/config",
         (
             "DefaultAIRequestTimeout = 120 * time.Second",
             "DefaultAIMaxInputBytes = 1024 * 1024",
@@ -47,7 +56,9 @@ def main() -> int:
             'env.Get("AI_DEFAULT_MODEL", "")',
             'env.GetInt("AI_MAX_INPUT_BYTES", DefaultAIMaxInputBytes)',
             "validateAIConfig(cfg.AI, isProd)",
-            "OPENAI_BASE_URL must use https in production",
+            'validateAIBaseURL("OPENAI_BASE_URL", aiConfig.OpenAI.BaseURL, production)',
+            'validateAIBaseURL("ANTHROPIC_BASE_URL", aiConfig.Anthropic.BaseURL, production)',
+            "%s must use https in production",
         ),
     )
     require_all(
@@ -67,9 +78,9 @@ def main() -> int:
     )
     require_all(
         failures,
-        "api/internal/capabilities/ai/openai.go",
+        "api/internal/capabilities/ai/provider_http.go",
         (
-            "context.WithTimeout(ctx, p.timeout)",
+            "context.WithTimeout(ctx, c.timeout)",
             "io.LimitReader(body, maxBytes+1)",
             "io.LimitReader(body, maxProviderErrorDrainBytes)",
             "MaxResponseHeaderBytes: maxProviderResponseHeaderBytes",
@@ -77,9 +88,20 @@ def main() -> int:
             "Proxy: http.ProxyFromEnvironment",
             "CheckRedirect:",
             "scanner.Buffer(",
-            "ProviderError{Provider: ProviderOpenAI}",
         ),
     )
+    # Both adapters go through the shared bounded transport instead of building their own.
+    for adapter, provider in (("openai.go", "ProviderOpenAI"), ("anthropic.go", "ProviderAnthropic")):
+        require_all(
+            failures,
+            f"api/internal/capabilities/ai/{adapter}",
+            (
+                f"newProviderClient({provider}, timeout, limits",
+                "p.postJSON(ctx, p.",
+                "p.openStream(ctx, p.",
+                f"ProviderError{{Provider: {provider}",
+            ),
+        )
     require_all(
         failures,
         "api/internal/infra/console/commands/ai.go",
@@ -109,13 +131,11 @@ def main() -> int:
             "AI_MAX_INPUT_BYTES=1048576",
             "AI_MAX_RESPONSE_BYTES=4194304",
             "AI_MAX_STREAM_EVENT_BYTES=1048576",
+            "OPENAI_API_KEY=\n",
+            "ANTHROPIC_API_KEY=\n",
         ),
     )
 
-    try:
-        source = read("api/internal/capabilities/ai/openai.go")
-    except FileNotFoundError:
-        source = ""
     forbidden = (
         (r"io\.ReadAll\(httpResp\.Body\)", "unbounded provider response read"),
         (r"string\((?:respBody|errBody|responseBody)\)", "provider body exposure"),
@@ -123,16 +143,26 @@ def main() -> int:
         (r"client:\s*&http\.Client\{\}", "bare provider HTTP client"),
         (r"http\.NewRequest\(", "provider request without caller context"),
     )
-    for pattern, description in forbidden:
-        if re.search(pattern, source):
-            failures.append(
-                f"api/internal/capabilities/ai/openai.go contains forbidden {description}"
-            )
-
-    if source.count("context.WithTimeout(ctx, p.timeout)") != 2:
-        failures.append(
-            "api/internal/capabilities/ai/openai.go must bound both one-shot and streaming calls"
-        )
+    transport = "api/internal/capabilities/ai/provider_http.go"
+    for relative_path in (
+        transport,
+        "api/internal/capabilities/ai/openai.go",
+        "api/internal/capabilities/ai/anthropic.go",
+    ):
+        try:
+            source = read(relative_path)
+        except FileNotFoundError:
+            continue
+        for pattern, description in forbidden:
+            if re.search(pattern, source):
+                failures.append(f"{relative_path} contains forbidden {description}")
+        if relative_path == transport:
+            if source.count("context.WithTimeout(ctx, c.timeout)") != 2:
+                failures.append(
+                    f"{relative_path} must bound both one-shot and streaming calls"
+                )
+        elif "http.Client{" in source or "http.NewRequest" in source:
+            failures.append(f"{relative_path} must send through the shared transport")
 
     env_example = read("api/.env.example")
     if re.search(r"^AI_ENABLED=true$", env_example, re.MULTILINE):

@@ -3,6 +3,7 @@ package user
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -177,4 +178,52 @@ func TestLoginIdentifierPrefersEmailForAddresses(t *testing.T) {
 	legacy, err := repo.FindByLoginIdentifier(ctx, "squatter@example.test")
 	require.NoError(t, err)
 	assert.Equal(t, squatter.ID, legacy.ID)
+}
+
+func TestUserAdministrationSearchEdgeCasesPostgres(t *testing.T) {
+	db := testplatform.OpenPostgres(t, nil, &UserPO{}, &AuthenticationSessionPO{})
+	ctx := context.Background()
+	repo := NewRepository(db)
+	svc := &service{repo: repo, admin: repo}
+
+	for _, seed := range []UserPO{
+		{Username: `back\slash`, Email: "one@example.test", Password: "x", Status: userStatusActive},
+		{Username: "MiXeD-Case", Email: "Two@Example.Test", Password: "x", Status: userStatusActive},
+		{Username: "张伟", Email: "three@example.test", Password: "x", Status: userStatusActive},
+		{Username: "plain", Email: "école@example.test", Password: "x", Status: userStatusActive},
+	} {
+		require.NoError(t, db.Create(&seed).Error)
+	}
+
+	for query, wanted := range map[string][]string{
+		`\`:           {`back\slash`},
+		`k\s`:         {`back\slash`},
+		`\\`:          {},
+		`\%`:          {},
+		"mixed-CASE":  {"MiXeD-Case"},
+		"TWO@example": {"MiXeD-Case"},
+		"张":           {"张伟"},
+		"张伟":          {"张伟"},
+		"伟张":          {},
+		"école":       {"plain"},
+		"  plain  ":   {"plain"},
+		"_":           {},
+		"%%":          {},
+	} {
+		users, total, err := svc.ListUsers(ctx, domain.UserListFilter{Query: query}, 1, 20)
+		require.NoError(t, err, query)
+		names := make([]string, len(users))
+		for index, user := range users {
+			names[index] = user.Username
+		}
+		assert.ElementsMatch(t, wanted, names, query)
+		assert.EqualValues(t, len(wanted), total, query)
+	}
+
+	t.Run("keeps the 100-byte limit", func(t *testing.T) {
+		_, _, err := svc.ListUsers(ctx, domain.UserListFilter{Query: strings.Repeat("a", 100)}, 1, 20)
+		require.NoError(t, err)
+		_, _, err = svc.ListUsers(ctx, domain.UserListFilter{Query: strings.Repeat("a", 101)}, 1, 20)
+		require.ErrorIs(t, err, domain.ErrInvalidInput)
+	})
 }

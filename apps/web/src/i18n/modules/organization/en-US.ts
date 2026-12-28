@@ -72,6 +72,7 @@ const messages = {
   invitationCreated: 'Invitation created',
   emailSendStatus: {
     accepted_by_provider: 'The email provider accepted the message',
+    queued: 'The invitation email is on its way',
     failed: 'The invitation was saved, but email delivery failed',
     not_configured: 'The invitation was saved, but email is not configured',
   },

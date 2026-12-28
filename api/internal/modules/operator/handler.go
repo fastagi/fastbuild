@@ -9,6 +9,7 @@ import (
 
 	"github.com/fastagi/fastbuild/api/internal/domain"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
+	"github.com/fastagi/fastbuild/api/internal/modules/feature"
 	"github.com/fastagi/fastbuild/api/internal/modules/notification"
 	"github.com/fastagi/fastbuild/api/internal/modules/organization"
 	"github.com/fastagi/fastbuild/api/internal/modules/setting"
@@ -31,6 +32,7 @@ type Surfaces struct {
 	Organizations *organization.OperatorHandler
 	Webhooks      *webhook.OperatorHandler
 	Notifications *notification.OperatorHandler
+	FeatureFlags  *feature.OperatorHandler
 }
 
 // Handler serves the operator browser session and operator routes.
@@ -42,6 +44,7 @@ type Handler struct {
 	organizations *organization.OperatorHandler
 	webhooks      *webhook.OperatorHandler
 	notifications *notification.OperatorHandler
+	featureFlags  *feature.OperatorHandler
 	cfg           *config.Config
 }
 
@@ -68,6 +71,9 @@ func NewHandler(
 	}
 	if cfg.Starters.Selected(config.StarterNotification) {
 		handler.notifications = surfaces.Notifications
+	}
+	if cfg.Starters.Selected(config.StarterFeature) {
+		handler.featureFlags = surfaces.FeatureFlags
 	}
 	return handler
 }

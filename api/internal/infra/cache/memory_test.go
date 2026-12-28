@@ -6,22 +6,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/fastagi/fastbuild/api/pkg/clocktest"
 )
 
-type cacheTestClock struct {
-	now time.Time
-}
-
-func (c *cacheTestClock) Now() time.Time {
-	return c.now
-}
-
-func (c *cacheTestClock) Advance(duration time.Duration) {
-	c.now = c.now.Add(duration)
-}
-
 func TestMemoryStoreExpiresAtExactTTLBoundary(t *testing.T) {
-	clock := &cacheTestClock{now: time.Unix(1_700_000_000, 0)}
+	clock := clocktest.NewAt(time.Unix(1_700_000_000, 0))
 	store, constructionErr := newMemoryStore(MemoryConfig{}, clock.Now)
 	if constructionErr != nil {
 		t.Fatal(constructionErr)

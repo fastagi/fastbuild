@@ -613,7 +613,7 @@ func (s *service) deliverPasswordReset(ctx context.Context, email string) {
 		return
 	}
 	resetToken := "zrp_" + strings.ToLower(idgen.ShortID()) + "." + secret
-	expiresAt := time.Now().Add(30 * time.Minute)
+	expiresAt := time.Now().Add(passwordResetTokenTTL)
 
 	if err := s.passwordResets.StorePasswordResetToken(ctx, user.ID, crypto.SHA256Hex(resetToken), expiresAt); err != nil {
 		slog.ErrorContext(ctx, "user.password_reset_token_store_failed", "user_id", user.ID, "err", err)

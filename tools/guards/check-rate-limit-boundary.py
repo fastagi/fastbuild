@@ -13,6 +13,15 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def read(relative_path: str) -> str:
+    # A directory stands for a Go package: its non-test files read as one text, so a check
+    # holds wherever in the package a declaration lives.
+    package_dir = ROOT / relative_path
+    if package_dir.is_dir():
+        return "\n".join(
+            source.read_text(encoding="utf-8")
+            for source in sorted(package_dir.glob("*.go"))
+            if not source.name.endswith("_test.go")
+        )
     return (ROOT / relative_path).read_text(encoding="utf-8")
 
 
@@ -78,7 +87,7 @@ def main() -> int:
 
     require_all(
         failures,
-        "api/internal/infra/config/config.go",
+        "api/internal/infra/config",
         (
             'env.GetInt("MIDDLEWARE_RATE_LIMIT_MAX_BUCKETS", DefaultRateLimitMaxBuckets)',
             'env.GetInt("AUTH_RATE_LIMIT_MAX_BUCKETS_PER_RULE", DefaultRateLimitMaxBuckets)',
@@ -88,7 +97,7 @@ def main() -> int:
     )
     require_absent(
         failures,
-        "api/internal/infra/config/config.go",
+        "api/internal/infra/config",
         ("type RedisConfig struct", 'env.Get("REDIS_HOST"'),
     )
     require_all(
@@ -118,7 +127,7 @@ def main() -> int:
     )
     require_all(
         failures,
-        "api/internal/infra/config/config.go",
+        "api/internal/infra/config",
         (
             'env.Get("RATE_LIMIT_STORE", RateLimitStoreMemory)',
             'env.Get("RATE_LIMIT_STORE_FAILURE", RateLimitStoreFailureLocal)',

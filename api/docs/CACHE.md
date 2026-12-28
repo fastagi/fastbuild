@@ -130,3 +130,9 @@ FASTBUILD_TEST_REDIS_ADDR=127.0.0.1:6379 go test ./internal/infra/cache -run '^T
 
 Architecture rationale is recorded in
 [`adr/0012-cache-capability-boundary.md`](adr/0012-cache-capability-boundary.md).
+
+## Tracing
+
+Wrap a store with `tracing.TraceCache` where it is constructed to get one span per cache operation.
+The decorator implements the same `Store` contract and exports no keys or values; see
+[OBSERVABILITY.md](OBSERVABILITY.md#database-and-tracing).

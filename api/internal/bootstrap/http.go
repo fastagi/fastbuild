@@ -152,7 +152,12 @@ func newHTTPServer(cfg *config.Config, handler http.Handler) *http.Server {
 		host = config.DefaultServerHost
 	}
 
-	return &http.Server{
+	// Shutdown waits for open connections, and a stream can stay open for minutes. Routes
+	// declared streaming watch this context and end as soon as shutdown starts; ordinary
+	// requests do not see it and drain as before.
+	streamShutdown, endStreams := context.WithCancel(context.Background())
+
+	srv := &http.Server{
 		Addr:              net.JoinHostPort(host, strconv.Itoa(serverCfg.Port)),
 		Handler:           handler,
 		ReadTimeout:       time.Duration(serverCfg.ReadTimeout) * time.Second,
@@ -160,7 +165,12 @@ func newHTTPServer(cfg *config.Config, handler http.Handler) *http.Server {
 		WriteTimeout:      time.Duration(serverCfg.WriteTimeout) * time.Second,
 		IdleTimeout:       time.Duration(serverCfg.IdleTimeout) * time.Second,
 		MaxHeaderBytes:    serverCfg.MaxHeaderBytes,
+		BaseContext: func(net.Listener) context.Context {
+			return infraMiddleware.WithStreamShutdown(context.Background(), streamShutdown)
+		},
 	}
+	srv.RegisterOnShutdown(endStreams)
+	return srv
 }
 
 // gracefulShutdown handles graceful shutdown of the server and resources
@@ -187,24 +197,31 @@ func (k *HttpKernel) gracefulShutdown(srv *http.Server, serverErr <-chan error, 
 		_ = diagnostics.Close() // profiles in progress are diagnostic only; do not delay shutdown
 	}
 
-	// 2. Let asynchronous event handlers finish first: they may still call into starters.
+	// 2. Stop realtime delivery. Shutdown above already ended the streams that use it.
+	if k.App.Realtime != nil {
+		if err := k.App.Realtime.Shutdown(ctx); err != nil {
+			log.Printf("Realtime shutdown error: %v", err)
+		}
+	}
+
+	// 3. Let asynchronous event handlers finish first: they may still call into starters.
 	if k.App.EventBus != nil {
 		if err := k.App.EventBus.Shutdown(ctx); err != nil {
 			log.Printf("Event bus shutdown error: %v", err)
 		}
 	}
 
-	// 3. Let starters finish background work, such as queued audit records, while the database is open.
+	// 4. Let starters finish background work, such as queued audit records, while the database is open.
 	if k.App.Starters != nil {
 		if err := k.App.Starters.Shutdown(ctx); err != nil {
 			log.Printf("Starter shutdown error: %v", err)
 		}
 	}
 
-	// 4. Shutdown tracer provider (flush remaining spans)
+	// 5. Shutdown tracer provider (flush remaining spans)
 	ShutdownTracing(k.TracerProvider)
 
-	// 5. Close database connection
+	// 6. Close database connection
 	if k.App.DB != nil {
 		if sqlDB, err := k.App.DB.DB(); err == nil {
 			if err := sqlDB.Close(); err != nil {

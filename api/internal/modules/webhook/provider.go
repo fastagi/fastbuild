@@ -22,6 +22,7 @@ var ProviderSet = wire.NewSet(
 	wire.Bind(new(domain.WebhookDispatcher), new(*service)),
 	wire.Bind(new(domain.WebhookTester), new(*service)),
 	wire.Bind(new(domain.WebhookMaintainer), new(*service)),
+	wire.Bind(new(domain.WebhookSecretReencrypter), new(*service)),
 	NewHandler,
 	NewOperatorHandler,
 )

@@ -153,7 +153,7 @@ api_environment() {
   export DB_NAME=fastbuild DB_USERNAME=fastbuild DB_PASSWORD=fastbuild-local-only DB_SSLMODE=disable
   export OPTIONAL_STARTERS="${STARTERS}"
   export AI_ENABLED=false
-  export QUEUE_DRIVER=postgres
+  export QUEUE_DRIVER="${QUEUE_DRIVER:-postgres}"
   # `fastbuild work` runs the schedules (run recovery, pruning) next to the queue and delivery loops.
   export SCHEDULER_ENABLED=true
   export AUTH_MFA_ENCRYPTION_KEY=fastbuild-local-only-mfa-encryption-key-0123456789

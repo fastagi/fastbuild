@@ -3,7 +3,8 @@
 FastBuild treats the database connection as core runtime infrastructure. `internal/infra/database` owns
 GORM construction, the process-wide `database/sql` pool, startup readiness, diagnostics, and
 shutdown. Each starter still owns its tables, migrations, transactions, query shape, ordering, and
-pagination semantics.
+pagination semantics. Text search predicates and their index SQL are described in
+[SEARCH.md](SEARCH.md).
 
 ## Dialect Authority
 
@@ -68,6 +69,13 @@ GORM automatic ping is disabled. FastBuild applies the finite pool policy first,
 `PingContext` with `DB_CONNECT_TIMEOUT`. A failed ping closes the newly created pool before startup
 returns an error. The HTTP kernel closes the long-lived shared pool after request draining and trace
 shutdown.
+
+Lost connections need no application retry code. The `pgx` driver pings a pooled connection that has
+been idle for more than one second before handing it out, and `database/sql` discards a connection
+the driver reports as bad and repeats the statement on another one when nothing was sent yet. A
+connection that drops in the middle of a statement returns its error to the caller, and a statement
+inside a transaction is never repeated. Do not add a blanket retry around writes: a write that
+committed before the connection dropped would be applied twice.
 
 Do not enable GORM `PrepareStmt` or `SkipDefaultTransaction` globally without a transaction audit
 and measurements against the deployment's pooler mode. GORM write transactions protect

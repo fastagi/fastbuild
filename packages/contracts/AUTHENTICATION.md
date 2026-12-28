@@ -42,7 +42,7 @@ The Go `user` starter exposes server-side authentication-session endpoints under
 | Profile | `GET /v1/users/profile` | Bearer token | API user |
 | Update profile | `PUT /v1/users/profile` | `{ nickname?, avatar?, phone?, bio? }` | API user |
 | Change password | `PUT /v1/users/password` | `{ old_password, new_password }` | `{ message }`; every session is revoked |
-| Delete account | `DELETE /v1/users/account` | Bearer token | No content (`204`) |
+| Delete account | `DELETE /v1/users/account` | Bearer token from a sign-in in the last 15 minutes, else `403 AUTH.REAUTHENTICATION_REQUIRED` | No content (`204`) |
 
 `access_token` is an opaque, cryptographically random session credential. It is not a JWT and has
 no client-readable claims. The API stores only its SHA-256 hash and resolves identity, account
@@ -304,7 +304,7 @@ The Go `user` starter provides RFC 6238 TOTP multi-factor authentication with on
 ### MFA Security Semantics
 
 - **RFC 6238 TOTP**: 160-bit CSPRNG secret encoded as unpadded base32, HMAC-SHA1, 30-second time step, 6 digits, constant-time comparison across a ±1 step window. Replaying a code from the same or earlier time step is rejected via persisted `last_used_step`.
-- **Encryption at rest**: Pending and active TOTP secrets are encrypted with AES-256-GCM using `AUTH_MFA_ENCRYPTION_KEY`. If `AUTH_MFA_ENCRYPTION_KEY` is unset, enrollment and verification fail closed with `503 COMMON.SERVICE_UNAVAILABLE`.
+- **Encryption at rest**: Pending and active TOTP secrets are encrypted with AES-256-GCM using `AUTH_MFA_ENCRYPTION_KEY`. If `AUTH_MFA_ENCRYPTION_KEY` is unset, enrollment and verification fail closed with `503 COMMON.SERVICE_UNAVAILABLE`. The key is rotated without re-enrolling users by listing the old key in `AUTH_MFA_PREVIOUS_ENCRYPTION_KEYS`; a stored secret that no configured key decrypts fails closed with the same `503`. See `api/docs/KEY_ROTATION.md`.
 - **One-time recovery codes**: Activating TOTP generates 8 single-use recovery codes returned once in plaintext and stored only as SHA-256 hashes. Each code is consumed atomically on use.
 - **Challenge flow**: When an account with active MFA signs in via `POST /v1/login`, `POST /v1/auth/native/login`, or `POST /v1/auth/sso/oidc/callback`, the API creates a single-use, time-bounded `mfa_challenges` record (stored only by SHA-256 hash) and returns `{ mfa_required: true, challenge_token, challenge_expires_in, method: "totp" }`. Submitting `{ challenge_token, code }` to `POST /v1/auth/mfa/challenge/verify` atomically consumes the challenge and issues the appropriate revocable session (or native token pair if initiated from native login). Operator sign-in does not use a challenge: it takes the code in the sign-in request and answers `401 AUTH.MFA_REQUIRED` when it is missing; see [`OPERATORS.md`](OPERATORS.md).
 - **Telemetry redaction**: Secrets, TOTP codes, recovery codes, and raw challenge tokens are never logged, traced, or recorded in audit metadata.
@@ -330,7 +330,7 @@ The Go `user` starter provides fail-closed OpenID Connect (OIDC) authentication 
 - **Disabled by default (fail-closed)**: `AUTH_SSO_OIDC_PROVIDERS` defaults to empty; `GET /v1/auth/sso/providers` returns `[]` and unknown or disabled providers fail closed with `404 AUTH.SSO_PROVIDER_NOT_FOUND`. `client_secret` is never returned in API responses or logs.
 - **PKCE S256 & single-use state**: `POST /v1/auth/sso/oidc/start` generates CSPRNG `state`, `nonce`, and PKCE `S256` `code_verifier`/`code_challenge` stored with a short TTL (`AUTH_SSO_OIDC_STATE_TTL`, default `10m`). Optional `redirect_uri` overrides are validated against the provider's configured `redirect_uri` / `allowed_redirect_uris`.
 - **Token exchange & ID token verification**: `POST /v1/auth/sso/oidc/callback` atomically consumes the single-use `state`, exchanges the authorization `code` + `code_verifier` over a bounded traced HTTP client (`AUTH_SSO_OIDC_TIMEOUT`, default `10s`), and verifies the ID token signature, `iss`, `aud`, `exp`, and `nonce`.
-- **Account linking & JIT provisioning**: Verified identities resolve an existing `user_identities` link, link to an existing user with a verified matching email, or JIT-provision a new active user with a `user_identities` record. Disabled accounts receive `403 AUTH.ACCOUNT_DISABLED`. If MFA is enabled on the resolved user, an MFA challenge is returned instead of an active session.
+- **Account linking & JIT provisioning**: Verified identities resolve an existing `user_identities` link, link to an existing user with a verified matching email (a local account whose own email was never proven loses its password, sessions, MFA enrollment, other linked identities and API keys at that moment), or JIT-provision a new active user with a `user_identities` record. Disabled accounts receive `403 AUTH.ACCOUNT_DISABLED`. If MFA is enabled on the resolved user, an MFA challenge is returned instead of an active session.
 
 ```dotenv
 AUTH_SSO_OIDC_PROVIDERS=

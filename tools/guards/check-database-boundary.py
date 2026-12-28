@@ -39,6 +39,15 @@ SKIPPED_PARTS = {
 
 
 def read(relative_path: str) -> str:
+    # A directory stands for a Go package: its non-test files read as one text, so a check
+    # holds wherever in the package a declaration lives.
+    package_dir = ROOT / relative_path
+    if package_dir.is_dir():
+        return "\n".join(
+            source.read_text(encoding="utf-8")
+            for source in sorted(package_dir.glob("*.go"))
+            if not source.name.endswith("_test.go")
+        )
     return (ROOT / relative_path).read_text(encoding="utf-8")
 
 
@@ -125,7 +134,7 @@ def main() -> int:
 
     require_all(
         failures,
-        "api/internal/infra/config/config.go",
+        "api/internal/infra/config",
         (
             'DefaultDatabaseQueryExecMode = "simple_protocol"',
             'strictDatabaseInt("DB_MAX_IDLE_CONNS", maxOpen)',
@@ -150,7 +159,7 @@ def main() -> int:
     )
     require_absent(
         failures,
-        "api/internal/infra/config/config.go",
+        "api/internal/infra/config",
         (
             'env.GetInt("DB_MAX_IDLE_CONNS"',
             'env.GetInt("DB_MAX_OPEN_CONNS"',

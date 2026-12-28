@@ -3,6 +3,22 @@
 FastBuild uses one typed configuration authority: [`internal/infra/config.Config`](../internal/infra/config/config.go).
 Environment files are inputs to that startup snapshot; they are not a second configuration API.
 
+The package is one authority split across files by role:
+
+| File | Holds |
+|---|---|
+| `config.go` | `Config`, `Load`, and every environment read |
+| `defaults.go` | Default values |
+| `types.go` | The typed section structs |
+| `validate.go` | Startup validation: server, queue, rate limits |
+| `validate_mail.go` | Validation for the mail driver, brand, SMTP, and queue key |
+| `validate_auth.go` | Validation for authentication, single sign-on, and operator sign-in |
+| `validate_services.go` | Validation for AI, object storage, assets, and webhooks |
+| `starters.go` | Starter names |
+
+Only `config.go` imports `pkg/env`; a guard enforces it. Add a setting by reading it in `Load`,
+typing it in `types.go`, and validating it in the matching `validate*.go` file.
+
 ## Authority And Lifecycle
 
 1. A process calls `config.Load()` during bootstrap.
@@ -187,8 +203,12 @@ and the `__Host-` prefix is rejected outside production because it requires a `S
 
 Selecting `webhook` requires `WEBHOOK_ENCRYPTION_KEY` with at least 32 characters. It protects
 endpoint signing secrets at rest and must be supplied from the deployment secret store. Keep the
-same key available to HTTP replicas, workers, replay/prune jobs, and migration-safe rollback windows;
-changing it without an explicit data-key migration makes existing endpoints unreadable.
+same key available to HTTP replicas, workers, replay/prune jobs, and migration-safe rollback windows.
+To change it, list the old key in `WEBHOOK_PREVIOUS_ENCRYPTION_KEYS` and follow
+[KEY_ROTATION.md](KEY_ROTATION.md); replacing the key without that makes existing endpoints unreadable.
+`AUTH_MFA_ENCRYPTION_KEY` and `AUTH_MFA_PREVIOUS_ENCRYPTION_KEYS` rotate the same way. A
+previous-key list is comma-separated, holds at most 8 keys of at least 32 characters each, and is
+rejected at startup when it has an empty or repeated entry or its current key is unset.
 
 `WEBHOOK_REQUEST_TIMEOUT` bounds each receiver call and defaults to `15s` with a hard maximum of
 `30s`. `WEBHOOK_MAX_RESPONSE_BYTES` bounds response draining and defaults to 65,536 bytes. Responses
@@ -205,15 +225,34 @@ policy independently of application validation. See [`WEBHOOKS.md`](WEBHOOKS.md)
 
 `AI_ENABLED` defaults to `false`. Enabling it requires an explicit `AI_DEFAULT_MODEL` and the secret
 for the selected registered provider; FastBuild intentionally does not choose a model whose behavior and
-availability can change independently of the scaffold. The built-in provider requires
-`OPENAI_API_KEY`. `OPENAI_BASE_URL` must be an absolute HTTP(S) URL without credentials, query, or
-fragment, and production requires HTTPS.
+availability can change independently of the scaffold. `AI_DEFAULT_PROVIDER` is
+`openai` or `anthropic` and requires `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. Setting both keys makes
+both providers available. For each provider with a key, `OPENAI_BASE_URL` or `ANTHROPIC_BASE_URL` must
+be an absolute HTTP(S) URL without credentials, query, or fragment, and production requires HTTPS.
+`ANTHROPIC_BASE_URL` must not end in `/v1`, which the adapter adds. Startup errors name the key and
+never its value.
 
 `AI_REQUEST_TIMEOUT` defaults to `120s` and bounds both a one-shot request and the complete lifetime
 of a streaming session. `AI_MAX_INPUT_BYTES`, `AI_MAX_RESPONSE_BYTES`, and
 `AI_MAX_STREAM_EVENT_BYTES` default to 1 MiB, 4 MiB, and 1 MiB respectively. Typed startup validation
 keeps each value inside its documented hard range and ensures the stream-event cap cannot exceed the
 response cap. See [`AI.md`](AI.md) for transport, privacy, error, retry, and product-boundary rules.
+
+## Streaming Route Configuration
+
+`MIDDLEWARE_STREAM_MAX_DURATION` defaults to `10m` and bounds a route declared with
+`middleware.Streaming`, in place of `MIDDLEWARE_REQUEST_TIMEOUT` and `SERVER_WRITE_TIMEOUT`. Startup
+validation accepts `1s` to `1h`; `0` selects the default, so a streaming route is never unbounded.
+An AI stream also ends at `AI_REQUEST_TIMEOUT`, whichever comes first. See
+[`MIDDLEWARE.md`](MIDDLEWARE.md#streaming-routes).
+
+## Realtime Configuration
+
+`REALTIME_DRIVER` selects how change hints reach event streams: `postgres` (default, all replicas),
+`memory` (one process), or `disabled`. `REALTIME_LISTEN_DSN` is a secret `postgres://` URL, needed
+only when `DB_HOST` is a transaction-mode pooler; production requires a TLS-requiring `sslmode` in
+it. `REALTIME_MAX_STREAMS` (`1000`) and `REALTIME_MAX_STREAMS_PER_USER` (`10`) apply per API process,
+and `REALTIME_SESSION_CHECK_INTERVAL` (`30s`) accepts `1s` to `5m`. See [`REALTIME.md`](REALTIME.md).
 
 ## Object Storage And Asset Configuration
 
@@ -234,16 +273,16 @@ policy is independently typed through `ASSET_MAX_BYTES`, `ASSET_UPLOAD_GRANT_TTL
 than weakening upload or cleanup behavior. See [`ASSETS.md`](ASSETS.md) for the storage boundary,
 CORS/lifecycle deployment responsibilities, and privacy rules.
 
-## Email Provider Configuration
+## Mail Configuration
 
-The optional email capability reads `MAIL_FROM`, `RESEND_API_KEY`, and `MAIL_REQUEST_TIMEOUT` from
-the same typed snapshot. Sender and API key are an all-or-none pair; partial configuration fails
-startup instead of silently skipping delivery. When configured, the sender must be a valid mailbox
-and the timeout must be positive. The default provider request timeout is 10 seconds.
+`MAIL_DRIVER` selects `resend`, `smtp`, or `log`. Empty selects `resend` when `RESEND_API_KEY` is set
+and disables mail otherwise. `MAIL_FROM` and the driver's own settings must be complete, or startup
+fails instead of silently skipping delivery. `MAIL_REQUEST_TIMEOUT` is a duration such as `3s`; it
+defaults to `10s`, must be positive, and bounds each delivery attempt.
 
-The timeout is a duration value such as `3s` or `500ms`, not a bare millisecond count. It bounds each
-provider call independently and composes with caller cancellation. See [`EMAIL.md`](EMAIL.md) for the
-64 KiB response cap, privacy rules, best-effort semantics, and downstream adapter boundary.
+In production, `MAIL_QUEUE_ENCRYPTION_KEY` (at least 32 characters) is required when mail is
+configured and `QUEUE_DRIVER=postgres`. Production rejects `MAIL_DRIVER=log` and
+`SMTP_ENCRYPTION=none`. See [`MAIL.md`](MAIL.md) for every key, templates, and delivery behavior.
 
 ## Secrets And Deployment
 

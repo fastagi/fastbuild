@@ -309,6 +309,12 @@ func (r *doctorReport) addConfigChecks(cfg *config.Config) {
 		} else {
 			r.add(checkOK, "OPENAI_API_KEY is set", "")
 		}
+	case ai.ProviderAnthropic:
+		if strings.TrimSpace(cfg.AI.Anthropic.APIKey) == "" {
+			r.add(checkWarning, "AI enabled but ANTHROPIC_API_KEY is empty", "ai:chat will fail for the built-in Anthropic provider")
+		} else {
+			r.add(checkOK, "ANTHROPIC_API_KEY is set", "")
+		}
 	default:
 		r.add(
 			checkWarning,

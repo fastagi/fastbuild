@@ -1,6 +1,7 @@
 package feature
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"github.com/fastagi/fastbuild/api/internal/app"
 	"github.com/fastagi/fastbuild/api/internal/bootstrap"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
 	test_platform "github.com/fastagi/fastbuild/api/internal/infra/testing"
@@ -37,6 +39,14 @@ func setupApp(t *testing.T, configure func(*config.Config), optionalStarters ...
 // setupAppWithDB also returns the application's database, for state that has no HTTP surface, such
 // as an operator grant.
 func setupAppWithDB(t *testing.T, configure func(*config.Config), optionalStarters ...string) (*gin.Engine, *gorm.DB) {
+	t.Helper()
+	cfg := featureConfig(t, configure, optionalStarters...)
+	application, engine := startReplica(t, cfg)
+	return engine, application.DB
+}
+
+// featureConfig builds the test configuration with its own migrated database.
+func featureConfig(t *testing.T, configure func(*config.Config), optionalStarters ...string) *config.Config {
 	t.Helper()
 	cfg := &config.Config{}
 	cfg.App.Name = "FastBuild Test"
@@ -74,7 +84,13 @@ func setupAppWithDB(t *testing.T, configure func(*config.Config), optionalStarte
 	cfg.Database = test_platform.CreatePostgresDatabaseFromTemplate(
 		t, migratedTemplateKey(cfg), migratedTemplateBuilder(cfg),
 	)
+	return cfg
+}
 
+// startReplica assembles one API process. Calling it twice with one configuration models two
+// replicas on one database.
+func startReplica(t *testing.T, cfg *config.Config) (*app.Application, *gin.Engine) {
+	t.Helper()
 	if _, err := config.Use(cfg); err != nil {
 		panic("failed to register test config: " + err.Error())
 	}
@@ -89,8 +105,15 @@ func setupAppWithDB(t *testing.T, configure func(*config.Config), optionalStarte
 		t.Cleanup(func() { _ = sqlDB.Close() })
 	}
 
-	kernel := bootstrap.NewHttpKernel(application)
-	return kernel.Engine, application.DB
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := application.Realtime.Shutdown(ctx); err != nil {
+			t.Errorf("shut down realtime: %v", err)
+		}
+	})
+
+	return application, bootstrap.NewHttpKernel(application).Engine
 }
 
 // migratedTemplateKey names the schema a configuration produces. Registered

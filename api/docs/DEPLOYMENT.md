@@ -126,7 +126,8 @@ A downstream production deployment must inject at least:
 - `DB_DRIVER`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, and a TLS-requiring
   `DB_SSLMODE` when the default database-backed starters remain installed. Budget
   `DB_MAX_OPEN_CONNS` per API, worker, and command replica against PostgreSQL or pooler capacity;
-  see [`DATABASE.md`](DATABASE.md).
+  see [`DATABASE.md`](DATABASE.md). Each API process that serves event streams holds one more
+  connection, which cannot use a transaction-mode pooler; see [`REALTIME.md`](REALTIME.md).
 - `SERVER_TRUSTED_PROXIES`: only exact ingress/load-balancer IPs or CIDRs when forwarding headers are
   trusted.
 - `OPTIONAL_STARTERS`: one identical additive selection for every API replica, migration job, and
@@ -142,6 +143,10 @@ A downstream production deployment must inject at least:
 - Asset deployments: `OBJECT_STORAGE_DRIVER=r2` plus the complete R2 secret group, exact provider
   CORS rules for browser PUT/GET, and a short lifecycle rule for `asset-uploads/`. Do not use a
   container filesystem as durable production storage.
+- Mail deployments: a complete mail driver and, with `QUEUE_DRIVER=postgres`, a strong
+  `MAIL_QUEUE_ENCRYPTION_KEY` and at least one queue worker (`work` or `workflow:work`) with the same
+  mail settings. Password-reset, welcome, and invitation mail is delivered by that worker. See
+  [`MAIL.md`](MAIL.md).
 - Webhook deployments: a strong `WEBHOOK_ENCRYPTION_KEY`, dedicated worker replicas, restricted
   outbound egress, DNS/connection monitoring, and terminal-failure alerting. Never enable insecure
   HTTP or private targets in production.
@@ -196,9 +201,8 @@ container a termination grace period longer than `QUEUE_WORKER_TIMEOUT` plus 15 
 restart it when it exits non-zero: one failed loop stops the whole process on purpose.
 
 `work` may run with more than one replica. Row leases keep the queue and delivery loops safe, and
-each scheduled prune takes a PostgreSQL session advisory lock, so only one replica runs it at a
-time. The lock needs a direct connection or a session-mode pooler and `DB_MAX_OPEN_CONNS` of at
-least 2.
+each scheduled prune holds a lease from the [lock capability](LOCK.md), so only one replica runs
+it at a time. The lease needs the `locks` table, so run migrations before starting workers.
 
 The topologies can be mixed while migrating. Running `work` together with the separate workers or
 the maintenance CronJobs is harmless, because every loop is lease-based and every prune is

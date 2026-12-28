@@ -20,3 +20,5 @@ dated update section instead of rewriting history.
 | [0013](0013-database-runtime-and-query-baseline.md) | Database Runtime And Query Baseline |
 | [0014](0014-wire-maintenance-posture.md) | Wire Maintenance Posture |
 | [0015](0015-shared-postgresql-rate-limit-store.md) | Shared PostgreSQL Rate-Limit Store |
+| [0016](0016-lease-lock-capability.md) | Lease Lock Capability |
+| [0017](0017-feature-flag-boundary.md) | Feature Flag Boundary |

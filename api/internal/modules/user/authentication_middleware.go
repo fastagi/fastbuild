@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -11,7 +12,27 @@ import (
 	"github.com/fastagi/fastbuild/api/pkg/response"
 )
 
-const authenticationSessionContextKey = "authentication_session_id"
+const (
+	authenticationSessionContextKey = "authentication_session_id"
+	authenticatedAtContextKey       = "authentication_authenticated_at"
+)
+
+// recentAuthenticationWindow is how long after signing in a session may still perform actions
+// that cannot be undone. A stolen session older than this cannot perform them.
+const recentAuthenticationWindow = 15 * time.Minute
+
+// requireRecentAuthentication guards an irreversible action: the session must come from a sign-in
+// within recentAuthenticationWindow. Otherwise it answers AUTH.REAUTHENTICATION_REQUIRED and
+// reports false; the client signs in again and repeats the request.
+func requireRecentAuthentication(c *gin.Context, now time.Time) bool {
+	value, _ := c.Get(authenticatedAtContextKey)
+	authenticatedAt, ok := value.(time.Time)
+	if ok && now.Sub(authenticatedAt) <= recentAuthenticationWindow {
+		return true
+	}
+	response.AbortWithCode(c, http.StatusForbidden, domain.CodeReauthenticationRequired, "Sign in again to continue")
+	return false
+}
 
 // sessionAuth resolves an opaque bearer credential through the user starter's session authority.
 func sessionAuth(authenticator domain.SessionAuthenticator) gin.HandlerFunc {
@@ -68,8 +89,17 @@ func sessionAuth(authenticator domain.SessionAuthenticator) gin.HandlerFunc {
 		c.Set("userID", identity.UserID)
 		c.Set("username", identity.Username)
 		c.Set(authenticationSessionContextKey, identity.SessionID)
+		if identity.AuthenticatedAt != nil {
+			c.Set(authenticatedAtContextKey, *identity.AuthenticatedAt)
+		}
 		c.Next()
 	}
+}
+
+// AuthenticatedSessionID returns the ID of the session the "auth" middleware accepted, for a
+// starter that must re-check it with domain.SessionVerifier while a long response is open.
+func AuthenticatedSessionID(c *gin.Context) (string, bool) {
+	return authenticationSessionID(c)
 }
 
 func authenticationSessionID(c *gin.Context) (string, bool) {

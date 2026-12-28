@@ -7,27 +7,12 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/fastagi/fastbuild/api/pkg/clocktest"
 )
 
-type manualClock struct {
-	mu  sync.Mutex
-	now time.Time
-}
-
-func (c *manualClock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.now
-}
-
-func (c *manualClock) Advance(duration time.Duration) {
-	c.mu.Lock()
-	c.now = c.now.Add(duration)
-	c.mu.Unlock()
-}
-
 func TestMemoryStoreTakeEnforcesQuotaAndExactWindowBoundary(t *testing.T) {
-	clock := &manualClock{now: time.Unix(1_700_000_000, 0)}
+	clock := clocktest.NewAt(time.Unix(1_700_000_000, 0))
 	store := NewMemoryStore(2, time.Minute, withClock(clock.Now))
 	ctx := context.Background()
 
@@ -60,7 +45,7 @@ func TestMemoryStoreTakeEnforcesQuotaAndExactWindowBoundary(t *testing.T) {
 }
 
 func TestMemoryStoreNormalizesInvalidDirectPolicyToDefaults(t *testing.T) {
-	clock := &manualClock{now: time.Unix(1_700_000_000, 0)}
+	clock := clocktest.NewAt(time.Unix(1_700_000_000, 0))
 	store := NewMemoryStore(0, 0, withClock(clock.Now))
 
 	allowed, remaining, resetAt := store.Take(context.Background(), "client")
@@ -99,7 +84,7 @@ func TestMemoryStoreTakeIsAtomicUnderConcurrency(t *testing.T) {
 }
 
 func TestMemoryStoreBoundsBucketsAndEvictsLeastRecentlyUsed(t *testing.T) {
-	clock := &manualClock{now: time.Unix(1_700_000_000, 0)}
+	clock := clocktest.NewAt(time.Unix(1_700_000_000, 0))
 	store := NewMemoryStore(1, time.Hour, WithMaxBuckets(2), withClock(clock.Now))
 	ctx := context.Background()
 
@@ -125,7 +110,7 @@ func TestMemoryStoreBoundsBucketsAndEvictsLeastRecentlyUsed(t *testing.T) {
 }
 
 func TestMemoryStoreOpportunisticallyRemovesExpiredBuckets(t *testing.T) {
-	clock := &manualClock{now: time.Unix(1_700_000_000, 0)}
+	clock := clocktest.NewAt(time.Unix(1_700_000_000, 0))
 	store := NewMemoryStore(1, 30*time.Second, WithMaxBuckets(3), withClock(clock.Now))
 	ctx := context.Background()
 

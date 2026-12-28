@@ -11,7 +11,7 @@ Use this document when changing `api/internal/bootstrap/http.go`, adding starter
 | Core default | Always part of the API HTTP kernel or enabled by safe production defaults. | request ID, recovery, security headers, body limit, timeout, CORS, production rate limit |
 | Core opt-in | Core operational behavior with explicit runtime configuration. | Prometheus request instrumentation and `/metrics` |
 | Starter-owned | Registered by a default or optional starter because it needs starter dependencies or domain rules. | authentication-session auth, authentication abuse guard, API key auth, audit logging |
-| Route/starter opt-in | Available in the scaffold, but only specific routes or starters should choose it. | compression, version middleware, custom throttles |
+| Route/starter opt-in | Available in the scaffold, but only specific routes or starters should choose it. | compression, version middleware, custom throttles, streaming routes |
 | Deployment-owned | Better handled by the gateway, CDN, WAF, load balancer, or hosting platform. | global compression, distributed rate limits, TLS termination, bot protection |
 
 ## Default Kernel
@@ -47,13 +47,14 @@ therefore controls the real socket bind address and must not be treated as displ
 |---|---:|---|
 | `SERVER_READ_HEADER_TIMEOUT` | 10 seconds | Bounds slow request-header delivery. |
 | `SERVER_READ_TIMEOUT` | 60 seconds | Bounds reading the complete request, including its body. |
-| `SERVER_WRITE_TIMEOUT` | 190 seconds | Outlives the 180-second cooperative request deadline so its error can be written. |
+| `SERVER_WRITE_TIMEOUT` | 190 seconds | Outlives the 180-second cooperative request deadline so its error can be written. A route declared streaming moves this deadline to its own limit. |
 | `SERVER_IDLE_TIMEOUT` | 120 seconds | Bounds idle keep-alive connections. |
 | `SERVER_MAX_HEADER_BYTES` | 65536 bytes | Bounds request-header memory. |
 
 Negative transport values fail configuration validation. A positive `SERVER_WRITE_TIMEOUT` must
 exceed `MIDDLEWARE_REQUEST_TIMEOUT`; `0` explicitly disables the Go server write deadline and should
-only be used when a streaming endpoint or deployment proxy owns that limit. Oversized or incomplete
+only be used when a deployment proxy owns that limit. A streaming endpoint does not need it: see
+[Streaming Routes](#streaming-routes). Oversized or incomplete
 requests can be rejected by the Go transport before Gin, so they do not use the JSON error envelope.
 
 ## Default Guardrails
@@ -61,10 +62,10 @@ requests can be rejected by the Go transport before Gin, so they do not use the 
 | Middleware | Default behavior | Contract |
 |---|---|---|
 | `Helmet` | Sends baseline security headers. | Response headers only. |
-| `BodyLimit` | Limits request bodies to `MIDDLEWARE_BODY_LIMIT_MB`, default 10 MB. | `413` + `COMMON.REQUEST_TOO_LARGE`. |
-| `Timeout` | Adds a cooperative request context deadline from `MIDDLEWARE_REQUEST_TIMEOUT`, default 180 seconds. | `503` + `COMMON.TIMEOUT` when the handler respects context and has not written a response. |
+| `BodyLimit` | Limits request bodies to `MIDDLEWARE_BODY_LIMIT_MB`, default 10 MB. For a JSON body, or one with no `Content-Type`, it also stops reading once arrays and objects nest more than 64 levels deep. | `413` + `COMMON.REQUEST_TOO_LARGE`; `400` + `COMMON.INVALID_INPUT` for nesting. |
+| `Timeout` | Adds a cooperative request context deadline from `MIDDLEWARE_REQUEST_TIMEOUT`, default 180 seconds. A route declared with `Streaming` uses `MIDDLEWARE_STREAM_MAX_DURATION` instead. | `503` + `COMMON.TIMEOUT` when the handler respects context and has not written a response. |
 | `CORS` | Allows configured browser origins. Production must use explicit origins. | CORS headers and preflight handling. |
-| `RateLimit` | Enabled by default only when `APP_ENV=production`; default `600` requests per minute per client IP, with at most 10,000 active process-local buckets, or one budget shared by every replica with `RATE_LIMIT_STORE=postgres`. | `429` + `COMMON.RATE_LIMITED`, `Retry-After`, and `X-RateLimit-*` headers. |
+| `RateLimit` | Enabled by default only when `APP_ENV=production`; default `600` requests per minute per client network (the address for IPv4, the enclosing `/64` for IPv6, because one IPv6 customer controls a whole `/64`), with at most 10,000 active process-local buckets, or one budget shared by every replica with `RATE_LIMIT_STORE=postgres`. | `429` + `COMMON.RATE_LIMITED`, `Retry-After`, and `X-RateLimit-*` headers. |
 | `Metrics` | Enabled by default outside production and disabled by default in production. Unmatched routes share the bounded `unmatched` path label. | Prometheus text endpoint at `/metrics` when enabled. |
 
 Environment knobs:
@@ -77,6 +78,7 @@ SERVER_WRITE_TIMEOUT=190
 SERVER_IDLE_TIMEOUT=120
 SERVER_MAX_HEADER_BYTES=65536
 MIDDLEWARE_REQUEST_TIMEOUT=180
+MIDDLEWARE_STREAM_MAX_DURATION=10m
 MIDDLEWARE_BODY_LIMIT_MB=10
 MIDDLEWARE_RATE_LIMIT_ENABLED=true
 MIDDLEWARE_RATE_LIMIT_MAX=600
@@ -85,6 +87,44 @@ MIDDLEWARE_RATE_LIMIT_MAX_BUCKETS=10000
 MIDDLEWARE_RATE_LIMIT_SKIP_PATHS=/health,/health/live,/health/ready,/metrics,/v1/health
 METRICS_ENABLED=true
 ```
+
+## Streaming Routes
+
+A response that is delivered over minutes, such as Server-Sent Events, cannot live under the
+180-second request deadline or the 190-second server write deadline. A route opts out of both by
+wrapping its handler, and gets one bounded limit of its own:
+
+```go
+r.GET("/reports/:id/events", middleware.Streaming(cfg.Middleware.StreamMaxDuration, handler.Wrap(h.Events)))
+```
+
+| Behavior | Detail |
+|---|---|
+| Limit | `MIDDLEWARE_STREAM_MAX_DURATION`, default `10m`, accepted range `1s`-`1h`. A zero, negative, or larger value passed to `Streaming` falls back to the default; no route can be unbounded. |
+| Request context | Ends at the limit, when the client disconnects, or when the server starts shutting down. The global request deadline no longer applies to it. |
+| Write deadline | Moved to the limit plus 10 seconds, so the terminal event can still be written. |
+| Shutdown | `SIGTERM` ends open streams immediately with a terminal `COMMON.SERVICE_UNAVAILABLE` event; ordinary requests keep draining. |
+| Compression | `Compress` passes a streaming route through untouched, and also any `text/event-stream` response or one that already set `Content-Encoding` (`NoCompress`). |
+| Nothing written | A streaming handler that reaches its limit without writing gets `503` + `COMMON.TIMEOUT`. |
+
+`Streaming` wraps the handler instead of being passed to `Route.Middleware`, because route guards
+return before the handler runs and the limit must stay in force while it streams. Other guards
+(authentication, permissions, rate limits) still run first.
+
+Write the stream with `handler.StreamSSE` (`pkg/handler`). It sets `Content-Type:
+text/event-stream`, `Cache-Control: no-cache`, and `X-Accel-Buffering: no`, flushes every event,
+sends a `: keep-alive` comment after 15 idle seconds, and stops when the request context ends. It
+returns an error before writing anything when the route is not declared streaming or the
+connection cannot flush, so the client still receives the JSON error envelope. After the first
+byte a failure is reported by the terminal `error` event defined in
+[the shared contract](../../packages/contracts/README.md#streaming-responses), and the real error
+is logged as `http.stream_failed`.
+
+Set `SSEOptions.WriteTimeout` on a long-lived stream. A client that stops reading then fails the
+write after that time instead of holding the handler until the stream limit.
+
+A reverse proxy in front of the API needs its own read timeout raised to at least the stream
+limit for these paths. See [AI.md](AI.md#streaming-over-http) for streaming an AI response.
 
 ## Proxy Trust Boundary
 
@@ -169,7 +209,7 @@ quota diagnostics or a bucket-specific reason.
 ```bash
 AUTH_RATE_LIMIT_ENABLED=true
 AUTH_RATE_LIMIT_MAX_BUCKETS_PER_RULE=10000
-AUTH_RATE_LIMIT_LOGIN_IP_MAX=20
+AUTH_RATE_LIMIT_LOGIN_IP_MAX=60
 AUTH_RATE_LIMIT_LOGIN_IP_WINDOW=5m
 AUTH_RATE_LIMIT_LOGIN_SUBJECT_MAX=10
 AUTH_RATE_LIMIT_LOGIN_SUBJECT_WINDOW=15m
@@ -280,3 +320,10 @@ Before moving middleware between categories:
 5. Run targeted tests and `golangci-lint run ./...`.
 6. Run `make benchmark-http` when the core chain or request metrics change, and report before/after
    timing, bytes, and allocations from the same machine.
+
+## Client Identity For Limits
+
+Key any limit that counts by client address with `ratelimit.ClientNetwork(c)`, not `c.ClientIP()`.
+It returns the IPv4 address unchanged and the `/64` network for IPv6, so a client cannot get a fresh
+budget by rotating through the addresses of its own allocation. The global limit, `ByRoute`,
+`ByAPIKey` (when the header is absent), and the per-IP authentication abuse limits already use it.

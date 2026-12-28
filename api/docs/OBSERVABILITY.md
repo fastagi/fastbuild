@@ -66,11 +66,18 @@ carrying only the processed count.
 
 Outbound HTTP for the AI provider, webhook delivery, and R2 storage goes through
 `pkg/tracedhttp`. Its client spans carry the method, a code-owned `peer.service` label (`openai`,
-`webhook`, `r2`), the status code, and the stable `error.type`, and nothing else: no URL, host,
+`anthropic`, `webhook`, `r2`), the status code, and the stable `error.type`, and nothing else: no URL, host,
 path, query, or header. Webhook URLs are customer-supplied and can embed credentials in the path,
 and storage paths contain object keys, so `otelhttp` is intentionally not used because its client
 spans always export `url.full`. The transport also never injects `traceparent` into requests to
 these third parties. The span ends when response headers arrive, so it excludes body streaming.
+
+Cache stores are traced by wrapping them with `tracing.TraceCache(store, serviceName, system)`. Each
+operation records one client span named `cache.get`, `cache.set`, `cache.set_forever`, `cache.add`,
+`cache.take`, or `cache.delete` with the code-owned `cache.system` label, `cache.hit` on reads,
+`cache.added` on `Add`, and the stable `error.type` on a backend failure. A miss is an outcome, not
+an error. Keys and values are never exported, because keys routinely embed user, organization, or
+token identifiers.
 
 ## Database Metrics
 

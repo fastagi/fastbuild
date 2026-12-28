@@ -55,9 +55,7 @@ func DefaultConfig() Config {
 		Max:        60,
 		Duration:   time.Minute,
 		MaxBuckets: DefaultMaxBuckets,
-		KeyFunc: func(c *gin.Context) string {
-			return c.ClientIP()
-		},
+		KeyFunc:    ClientNetwork,
 		ErrorHandler: func(c *gin.Context, resetAt time.Time) {
 			retryAfter := int(math.Ceil(time.Until(resetAt).Seconds()))
 			if retryAfter < 1 {
@@ -369,10 +367,10 @@ func ByUser(max int, duration time.Duration, userIDFunc func(*gin.Context) strin
 	return Custom(max, duration, WithKeyFunc(userIDFunc))
 }
 
-// ByRoute creates a rate limiter keyed by route + IP
+// ByRoute creates a rate limiter keyed by route + client network
 func ByRoute(max int, duration time.Duration) gin.HandlerFunc {
 	return Custom(max, duration, WithKeyFunc(func(c *gin.Context) string {
-		return c.FullPath() + ":" + c.ClientIP()
+		return c.FullPath() + ":" + ClientNetwork(c)
 	}))
 }
 
@@ -381,7 +379,7 @@ func ByAPIKey(max int, duration time.Duration, headerName string) gin.HandlerFun
 	return Custom(max, duration, WithKeyFunc(func(c *gin.Context) string {
 		apiKey := c.GetHeader(headerName)
 		if apiKey == "" {
-			return c.ClientIP()
+			return ClientNetwork(c)
 		}
 		return apiKey
 	}))

@@ -11,7 +11,207 @@ has an impact level:
 Newest changes come first. Merge the upstream branch, run `make check`, then work through the
 entries in order.
 
-## Unreleased — Desktop client choice
+## Unreleased — Locks, job batches, mail, realtime, key rotation, AI, feature flags, search
+
+### High — Queued mail needs a key and a running worker
+
+Applies when mail is configured and `QUEUE_DRIVER=postgres`. Password-reset, welcome, and invitation
+mail now goes through the workflow queue instead of being sent by the API process.
+
+- Set `MAIL_QUEUE_ENCRYPTION_KEY` (at least 32 characters, for example `openssl rand -hex 32`) to the
+  same value on the API and every worker. **Production does not start without it.**
+- Run `fastbuild work` or `workflow:work` with the same mail settings as the API. Without a worker
+  this mail is not sent.
+- Deploy workers before the API. An old worker does not know the mail job and marks it failed.
+- `workflow:work` now wires the whole application, so it needs the API's full configuration.
+
+The `sync` and `memory` queues still send during the call and need no key. Existing `MAIL_FROM`,
+`RESEND_API_KEY`, and `MAIL_REQUEST_TIMEOUT` values keep working.
+
+New optional keys: `MAIL_DRIVER`, `MAIL_REPLY_TO`, `MAIL_SUPPORT_ADDRESS`, `MAIL_BASE_URL` (defaults
+to `APP_URL`), `MAIL_DEFAULT_LOCALE`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and
+`SMTP_ENCRYPTION`. Messages show `APP_NAME` as the product name; check that it is the name customers
+know. See `api/docs/MAIL.md`.
+
+### High — The Go mail API changed
+
+Only code that calls `email.Service` directly, or implements a mail interface, must change.
+
+| Before | After |
+|---|---|
+| `SendEmail(ctx, to, subject, html)` | `Enqueue(ctx, mail.Message{...})`, or `SendTemplate` with a module-owned template |
+| `SendEmailIdempotent(ctx, to, subject, html, key)` | `Deliver(ctx, mail.Message{..., IdempotencyKey: key})` |
+| `SendPasswordResetEmail`, `SendWelcomeEmail` | Owned by the `user` starter; edit `internal/modules/user/mail_*.tmpl` |
+
+- `organization.InvitationMailer.SendInvitation` also returns an `email.Disposition`.
+- `ProviderError` has a `Temporary` field. Use it instead of comparing status codes: a 5xx is
+  temporary over HTTP and permanent over SMTP.
+- `testing.FakeMailer` has the same new methods. Read template inputs from `SentMail.Data` instead of
+  `Token` and `Username`.
+
+### Medium — Invitations can report `queued`
+
+`email_send_status` has a new value, `queued`. A client that validates the enum strictly must accept
+it; the FastBuild Web app does. Deploy Web before the API.
+
+### Medium — Schedules need the `locks` table
+
+Built-in schedules now hold a lease in the new `locks` table instead of a PostgreSQL session
+advisory lock. Run migrations before starting `work` or `workflow:schedule:work`; without the
+table every scheduled run fails and logs `schedule.run_failed`.
+
+- `schedules.NewPostgresAdvisoryLocker` and `schedules.AdvisoryLockKey` are removed. Use
+  `schedules.NewPostgresLeaseLocker`, or the lock capability directly (`api/docs/LOCK.md`).
+- A worker that dies mid-run now blocks that schedule on other replicas for up to one minute.
+- Workers no longer need a direct or session-mode connection.
+- The old and the new lock do not exclude each other. During a rolling deploy a schedule can run
+  once on an old worker and once on a new one in the same minute. Every built-in schedule is
+  idempotent and bounded; stop old workers first if a custom schedule is not.
+
+### Medium — The queue writes new `workflow_tasks` columns
+
+Migration `2026_12_26_010000_add_workflow_task_debounce` adds two nullable columns and a partial
+unique index to `workflow_tasks`. The new API and workers write those columns on every claim, so
+run migrations before deploying them. A custom queue driver may add `PushTaskDebounced`; without
+it a debounced job is dispatched normally.
+
+### Medium — Every queue claim reads the batch and pause tables
+
+Migrations `2026_12_27_030000_create_workflow_batches_table` and
+`2026_12_27_040000_create_workflow_queue_pauses_table` add `workflow_batches`,
+`workflow_queue_pauses`, two nullable columns, and a partial index on `workflow_tasks`. With
+`QUEUE_DRIVER=postgres`, run them before deploying the new workers: without the tables every claim
+fails and no job runs. The old release keeps working on the migrated schema.
+
+While workers of the old release still run next to new ones:
+
+- **They ignore a pause.** Pause a queue only when all its workers run the new release, or stop the
+  old ones first.
+- **They run batch jobs without counting them.** A new worker counts such a job within about 15
+  seconds of its end, so batches still finish and dispatch their completion job once. Jobs of a
+  canceled batch that could not be skipped can still run on an old worker, and
+  `workflow.CurrentBatch` is not available there. Avoid dispatching batches until the old workers are
+  gone if a job adds jobs to its batch.
+- Rolling back to the old release leaves unfinished batches unfinished until new workers run again.
+
+A test that builds the queue schema with `AutoMigrate(&workflow.TaskPO{})` must add
+`&workflow.BatchPO{}` and `&workflow.QueuePausePO{}`, or run the migrations. `queue.go` is split into
+several files of the same package; a fork that edited it reapplies the change in the file that now
+holds the declaration.
+
+### Medium — AI stream consumers must handle the completion event
+
+A chunk from `GenerateTextStream` with `Kind == StreamEventCompleted` ends the stream.
+`response.incomplete` no longer sets `Err`; check `Completion.FinishReason != "completed"`. A
+custom `StreamingProvider` must emit a terminal chunk.
+
+`MIDDLEWARE_STREAM_MAX_DURATION` is optional. Raise reverse-proxy read timeouts on streaming
+paths to at least that value.
+
+### Medium — MFA and webhook secrets are stored in a new format
+
+MFA secrets and webhook signing secrets written by this release start with `fbk1.<key id>.`, so
+that their encryption key can be rotated (`api/docs/KEY_ROTATION.md`). No migration and no
+configuration change is required: existing rows keep decrypting with the same
+`AUTH_MFA_ENCRYPTION_KEY` and `WEBHOOK_ENCRYPTION_KEY`.
+
+- An earlier release cannot read the new format. During a rolling deploy, an old process
+  answers `503` for an MFA enrollment, and cannot deliver to a webhook endpoint, that a new process
+  just wrote. Finish the rollout before relying on either, and before running
+  `fastbuild keys:reencrypt`. After a rollback, secrets written since the upgrade stay
+  unreadable until you roll forward again.
+- Existing rows are not rewritten by the upgrade. `fastbuild keys:reencrypt` converts them; you
+  only need it when you rotate a key.
+- `config.WebhookConfig` now holds a slice and is no longer comparable with `==`. Use
+  `reflect.DeepEqual` if a fork compared it.
+- A fork that called `crypto.NewAESEncryptorFromString` for its own stored data is unaffected.
+  Move it to `crypto.NewKeyRing` to get rotation; the key ring reads what the encryptor wrote.
+
+### Low — AI refusals, failed responses, and new fields
+
+- `GenerateText` returns `ai.ErrRefused` when an OpenAI model declines, where it returned
+  `ai.ErrEmptyResponseText`. A response OpenAI marks as failed is now an `*ai.ProviderError`. A
+  stream that ends in a refusal has the finish reason `refusal` instead of `completed`. The
+  `ai:chat` command exits with an error on such a stream.
+- `TextRequest`, `TextResponse`, `ToolRequest`, `ToolResponse`, and `ToolResult` have new fields. Keyed
+  literals are unaffected.
+- `AI_DEFAULT_PROVIDER=anthropic` now names a built-in provider. A fork that registers its own
+  adapter under that name keeps using it, because `RegisterProvider` replaces the built-in one.
+- With `ANTHROPIC_API_KEY` set and AI enabled, `ANTHROPIC_BASE_URL` is validated at startup.
+- A custom `ToolProvider` must report `Usage` to be used with `RunTools`.
+- `aitest` fills `Usage`, `FinishReason`, and the state of a tool turn when a test leaves them empty.
+
+### Medium — Notification centers hold an event stream
+
+Applies when the `notification` starter is enabled. Clients that keep polling are unaffected.
+
+- Each API process that serves streams opens one PostgreSQL connection beyond `DB_MAX_OPEN_CONNS`.
+- **If `DB_HOST` is a transaction-mode pooler such as PgBouncer, set `REALTIME_LISTEN_DSN`** to the
+  same database without the pooler. Otherwise streams answer `503` and the Web app keeps polling.
+- Proxies must not buffer `/api/notification-events` or `/v1/notification-events`. See
+  `api/docs/REALTIME.md` for nginx settings and sizing. `REALTIME_DRIVER=disabled` turns streams off.
+- Two error codes, `NOTIFICATION.STREAM_LIMIT_REACHED` and `NOTIFICATION.STREAM_CAPACITY_REACHED`, were
+  added to the OpenAPI `ErrorCode` enum and the client code maps.
+- `NotificationPublisher.Publish` called inside `database.RunInTransaction` now joins that
+  transaction. Code that relied on the notification surviving a rollback must publish after it.
+- `notification.NewRepository` and `notification.NewHandler` take new arguments, and
+  `app.Application` has a `Realtime` field. Run `make wire`.
+
+### Low — The `feature` starter is opt-in
+
+Enable it with `OPTIONAL_STARTERS=organization,feature` for the API, migration, and seeder
+processes, then run migrations. Four `FEATURE.*` error codes were added to the OpenAPI `ErrorCode`
+enum and to the Web and Admin `ApiErrorCode` maps. A fork that hard-codes the optional starter
+list must add `feature`.
+
+### Medium — Deleting an account needs a recent sign-in
+
+`DELETE /v1/users/account` now answers `403 AUTH.REAUTHENTICATION_REQUIRED` unless the session
+comes from a sign-in within the last 15 minutes. Clients that offer account deletion handle the
+code by sending the user through sign-in and repeating the request. Sessions issued before this
+release have no recorded sign-in time and always get the code once. Run the migrations before
+deploying the new API: it reads `authentication_sessions.authenticated_at`.
+
+### Medium — Single sign-on resets accounts whose email was never proven
+
+When a person arrives through an identity provider that verified their address, and a local account
+with that email exists but is not linked to that identity, the account keeps its credentials only
+if its email was proven: `users.email_verified_at` is set by a completed password reset and by
+provisioning from a provider that verified the address. The migration marks accounts with a
+completed reset. Any other account gets an unusable password and loses its sessions, MFA
+enrollment, other linked identities, reset tokens and API keys; the audit log records
+`sso_link_reset_unverified_credentials`. Such users sign in through the provider, or set a new
+password with a reset.
+
+**Accounts linked before this release are not repaired.** If you ran single sign-on together with
+open registration, an account in `user_identities` may still hold a password, sessions, MFA or API
+keys set by whoever registered the address first. Review accounts that were registered with a
+password before their first identity link (`users.created_at` well before
+`user_identities.created_at`), and reset their credentials.
+
+A starter that issues its own long-lived credentials registers a `user.CredentialRevoker` when it
+activates, as the API key starter does. `apikey.NewHandler` and `user.NewSSOService` take the
+`user.CredentialRevocationPolicy`; run `make wire` if you construct them yourself.
+
+## v0.28.0 — IPv6 rate limits, AI embeddings and tools, patched dependencies
+
+### Medium — Rate limits count an IPv6 `/64` as one client
+
+The global limit, `ByRoute`, `ByAPIKey` without a key, and the per-IP authentication limits key on
+`ratelimit.ClientNetwork(c)`: the address for IPv4, the enclosing `/64` for IPv6. IPv4 clients see
+no change. IPv6 clients on one shared network, such as an office, now share one budget, as clients
+behind one IPv4 address always have.
+
+- A custom limit keyed by `c.ClientIP()` still counts every IPv6 address separately. Switch its
+  key function to `ratelimit.ClientNetwork`.
+- The default per-network login limit rises from 20 to 60 attempts per 5 minutes to allow for
+  shared networks. A fork that sets `AUTH_RATE_LIMIT_LOGIN_IP_MAX` keeps its value. Review other
+  per-network limits you sized for one device per address.
+
+### Low — JSON request bodies may nest at most 64 levels
+
+`BodyLimit` rejects a deeper JSON body with `400 COMMON.INVALID_INPUT`. An endpoint that accepts
+arbitrarily nested documents must take them as a file upload or a non-JSON media type.
 
 ### Low — Projects choose a desktop client
 
@@ -21,6 +221,27 @@ has no `desktop` value as an Electron project, so it does not receive `apps/desk
 
 SQLite is still not allowed for API data. `tools/guards/check-database-boundary.py` now exempts
 `apps/desktop-wails/`, which stores a user's local data.
+
+### Low — `config.go` is split into files of the same package
+
+`api/internal/infra/config/config.go` keeps `Config`, `Load`, and every environment read. Defaults
+moved to `defaults.go`, section structs to `types.go`, and validation to `validate.go`,
+`validate_auth.go`, and `validate_services.go`. No name, default, or behavior changed, and imports
+of the package are unaffected.
+
+A fork that edited `config.go` will see merge conflicts where its change touched a moved
+declaration. Reapply the change in the file that now holds the declaration; settings added inside
+`Load` merge as before. A fork guard that reads `config.go` for a declaration should read the
+package directory instead, as `tools/guards/check-*-boundary.py` now do.
+
+### Medium — Go 1.26.12 is the minimum toolchain
+
+`api/go.mod` and `apps/desktop-wails/go.mod` declare `go 1.26.12`, and `api/Dockerfile` pins the
+matching builder image by digest. Install Go 1.26.12 or newer, or let the Go toolchain download it.
+A fork that pins its own builder image should move it to 1.26.12 and update the digest in
+`tools/guards/check-container-supply-chain.py` and `api/scripts/verify-container.sh`. Admin and Web
+also gain `semver` overrides and patched vite; take the `pnpm-workspace.yaml` lines and reinstall. Web
+also moves axios to `^1.22.0` and overrides `es-toolkit` and `parse5`.
 
 ## v0.27.2 — Patched `golang.org/x/net`
 

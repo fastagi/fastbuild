@@ -56,5 +56,16 @@ func (h *Handler) RegisterRoutes(r *router.Router) {
 			operator.GET("/notification-deliveries", h.notifications.ListDeliveries).
 				Name("operator.notification-deliveries.index")
 		}
+		if h.featureFlags != nil {
+			operator.GET("/feature-flags", h.featureFlags.List).Name("operator.feature-flags.index")
+			operator.PUT("/feature-flags/:name/override", h.featureFlags.SetAppOverride).
+				Name("operator.feature-flag-override.update")
+			operator.DELETE("/feature-flags/:name/override", h.featureFlags.DeleteAppOverride).
+				Name("operator.feature-flag-override.destroy")
+			operator.PUT("/feature-flags/:name/user-overrides/:user_id", h.featureFlags.SetUserOverride).
+				Name("operator.feature-flag-user-overrides.update").WhereNumber("user_id")
+			operator.DELETE("/feature-flags/:name/user-overrides/:user_id", h.featureFlags.DeleteUserOverride).
+				Name("operator.feature-flag-user-overrides.destroy").WhereNumber("user_id")
+		}
 	})
 }

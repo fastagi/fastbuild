@@ -86,7 +86,7 @@ func buildAuthEndpointGuard(
 				MaxBuckets: maxBuckets,
 			}),
 			KeyFunc: func(c *gin.Context) string {
-				return "auth:" + string(endpoint) + ":ip:" + c.ClientIP()
+				return "auth:" + string(endpoint) + ":ip:" + ratelimit.ClientNetwork(c)
 			},
 			ErrorHandler: authRateLimitError,
 		})

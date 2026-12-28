@@ -9,7 +9,7 @@ and Chinese.
 
 ## Run
 
-You need Go 1.26.11, Node.js 22.12 or newer with Corepack, and the system WebView headers: the Xcode
+You need Go 1.26.12, Node.js 22.12 or newer with Corepack, and the system WebView headers: the Xcode
 command line tools on macOS, or `libgtk-4-dev` and `libwebkitgtk-6.0-dev` on Linux.
 
 ```bash

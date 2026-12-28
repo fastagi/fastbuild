@@ -6,6 +6,7 @@ import { apiErrorResponse } from '@/app/api/_shared/error-response';
 import { serverEnv } from '@/config/server-env';
 import { clearApiSessionCookie, getApiSessionToken } from '@/features/auth/server/api-session';
 import { ApiErrorCode } from '@/http/codes';
+import { eventStreamResponse } from '@/server/http/event-stream-response';
 import { privateNoStoreHeaders } from '@/server/http/private-response';
 import { GoApiClient, type GoApiError, type GoApiMethod } from './go-api-client';
 
@@ -28,9 +29,52 @@ export async function forwardAuthenticatedGoApi(
   request: Request,
   options: AuthenticatedGoApiRequest
 ): Promise<NextResponse> {
-  const accessToken = options.accessToken ?? (await getApiSessionToken());
+  const upstream = await resolveUpstream(options.accessToken);
+  if (!upstream.available) return upstream.response;
+  const result = await upstream.client.request({
+    ...options,
+    accessToken: upstream.accessToken,
+    incomingHeaders: request.headers,
+    signal: request.signal,
+  });
+
+  if (!result.ok) return rejectedResponse(result.error);
+
+  const headers = authenticatedResponseHeaders(result.data.responseHeaders, result.data.requestId);
+  if (result.data.envelope === null) {
+    return new NextResponse(null, { status: result.data.status, headers });
+  }
+  return NextResponse.json(result.data.envelope, {
+    status: result.data.status,
+    headers,
+  });
+}
+
+/** Relay one Go API event stream. The browser never sees the token that opened it. */
+export async function forwardAuthenticatedGoApiEventStream(
+  request: Request,
+  options: { path: string; accessToken?: string }
+): Promise<NextResponse> {
+  const upstream = await resolveUpstream(options.accessToken);
+  if (!upstream.available) return upstream.response;
+  const result = await upstream.client.openEventStream({
+    path: options.path,
+    accessToken: upstream.accessToken,
+    incomingHeaders: request.headers,
+    signal: request.signal,
+  });
+  if (!result.ok) return rejectedResponse(result.error);
+  return eventStreamResponse(result.data.body, result.data.requestId);
+}
+
+type UpstreamResolution =
+  | { available: true; client: GoApiClient; accessToken: string }
+  | { available: false; response: NextResponse };
+
+async function resolveUpstream(candidate: string | undefined): Promise<UpstreamResolution> {
+  const accessToken = candidate ?? (await getApiSessionToken());
   if (!accessToken) {
-    return apiErrorResponse({
+    return unavailable({
       status: 401,
       errorCode: ApiErrorCode.AUTH_UNAUTHORIZED,
       message: 'Authentication required',
@@ -38,7 +82,7 @@ export async function forwardAuthenticatedGoApi(
     });
   }
   if (!serverEnv.API_UPSTREAM_URL) {
-    return apiErrorResponse({
+    return unavailable({
       status: 503,
       errorCode: ApiErrorCode.COMMON_SERVICE_UNAVAILABLE,
       message: 'API adapter is unavailable',
@@ -52,28 +96,18 @@ export async function forwardAuthenticatedGoApi(
     maxResponseBytes: serverEnv.API_UPSTREAM_MAX_RESPONSE_BYTES,
     clientIpHeader: serverEnv.API_CLIENT_IP_HEADER,
   });
-  const result = await client.request({
-    ...options,
-    accessToken,
-    incomingHeaders: request.headers,
-    signal: request.signal,
-  });
+  return { available: true, client, accessToken };
+}
 
-  if (!result.ok) {
-    if (result.error.status === 401) {
-      await clearApiSessionCookie();
-    }
-    return goApiErrorResponse(result.error);
-  }
+function unavailable(error: Parameters<typeof apiErrorResponse>[0]): UpstreamResolution {
+  return { available: false, response: apiErrorResponse(error) };
+}
 
-  const headers = authenticatedResponseHeaders(result.data.responseHeaders, result.data.requestId);
-  if (result.data.envelope === null) {
-    return new NextResponse(null, { status: result.data.status, headers });
+async function rejectedResponse(error: GoApiError): Promise<NextResponse> {
+  if (error.status === 401) {
+    await clearApiSessionCookie();
   }
-  return NextResponse.json(result.data.envelope, {
-    status: result.data.status,
-    headers,
-  });
+  return goApiErrorResponse(error);
 }
 
 function goApiErrorResponse(error: GoApiError): NextResponse {

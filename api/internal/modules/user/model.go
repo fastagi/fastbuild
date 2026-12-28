@@ -25,6 +25,9 @@ type UserPO struct {
 	Bio       string         `gorm:"size:500"`
 	Status    int            `gorm:"default:1"` // 1: active, 0: disabled
 	LastLogin *time.Time
+	// EmailVerifiedAt is set once the holder proved the address: a completed password reset or
+	// a sign-in through an identity provider that vouches for it.
+	EmailVerifiedAt *time.Time
 }
 
 // TableName specifies the database table name
@@ -64,6 +67,7 @@ type AuthenticationSessionPO struct {
 	IdleExpiresAt    time.Time  `gorm:"not null;index"`
 	RefreshExpiresAt *time.Time `gorm:"index"`
 	LastSeenAt       time.Time  `gorm:"not null"`
+	AuthenticatedAt  *time.Time
 	RevokedAt        *time.Time `gorm:"index"`
 	RevocationReason string     `gorm:"size:32;not null;default:''"`
 }
