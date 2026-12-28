@@ -79,7 +79,7 @@ func TestAPIKeyMiddlewareUsesAuthUnauthorizedWhenHeaderIsMissing(t *testing.T) {
 func apiKeyMiddlewareTestEngine(service Service) *gin.Engine {
 	engine := gin.New()
 	routes := router.New(engine)
-	handler := NewHandler(service)
+	handler := NewHandler(service, nil, nil)
 	handler.RegisterMiddleware(routes)
 	routes.WithMiddleware("api_key").GET("/protected", func(c *gin.Context) {
 		c.Status(http.StatusNoContent)

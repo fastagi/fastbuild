@@ -1,0 +1,11 @@
+{{.Content}}
+
+--
+{{if eq .Locale "zh-Hans" -}}
+此邮件由 {{.Brand.Name}} 发送。{{if .Brand.SupportAddress}}如需帮助，请联系 {{.Brand.SupportAddress}}。{{end}}
+{{- else -}}
+Sent by {{.Brand.Name}}.{{if .Brand.SupportAddress}} Need help? Contact {{.Brand.SupportAddress}}.{{end}}
+{{- end}}
+{{- if .Brand.BaseURL}}
+{{.Brand.BaseURL}}
+{{- end}}

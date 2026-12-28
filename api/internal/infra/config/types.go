@@ -47,6 +47,7 @@ type AuditConfig struct {
 // MiddlewareConfig holds middleware configuration
 type MiddlewareConfig struct {
 	RequestTimeout          int                           // Request timeout in seconds, default 180 (3 min)
+	StreamMaxDuration       time.Duration                 // Longest life of a route declared streaming, default 10m
 	BodyLimit               int64                         // Max body size in bytes, default 10MB
 	RateLimit               RateLimitConfig               // Production default request rate guardrail
 	AuthenticationRateLimit AuthenticationRateLimitConfig // Public authentication abuse guardrails
@@ -111,6 +112,32 @@ type AuthenticationRateLimitConfig struct {
 	Register             AuthenticationEndpointRateLimitConfig
 	PasswordReset        AuthenticationEndpointRateLimitConfig
 	PasswordResetConfirm AuthenticationEndpointRateLimitConfig
+}
+
+// Realtime event transports.
+const (
+	// RealtimeDriverPostgres delivers between replicas over LISTEN/NOTIFY.
+	RealtimeDriverPostgres = "postgres"
+	// RealtimeDriverMemory delivers inside one process only.
+	RealtimeDriverMemory = "memory"
+	// RealtimeDriverDisabled refuses event streams, so clients poll.
+	RealtimeDriverDisabled = "disabled"
+)
+
+// RealtimeConfig controls server-to-client event streams. A zero limit or interval selects its
+// default.
+type RealtimeConfig struct {
+	Driver string
+	// ListenDSN overrides the connection string of the one LISTEN connection per process. It is
+	// needed when DB_HOST is a transaction-mode pooler, through which LISTEN does not work.
+	ListenDSN string
+	// MaxStreams bounds open streams in one process.
+	MaxStreams int
+	// MaxStreamsPerUser bounds one user's open streams in one process.
+	MaxStreamsPerUser int
+	// SessionCheckInterval is how often an open stream confirms that its session is still valid, and
+	// so the longest a stream outlives a revoked session.
+	SessionCheckInterval time.Duration
 }
 
 // MetricsConfig controls HTTP request instrumentation and the Prometheus endpoint.
@@ -257,12 +284,15 @@ type AuthenticationConfig struct {
 	SessionRetention     time.Duration
 	NativeAccessTTL      time.Duration
 	MFAEncryptionKey     string
-	MFAIssuer            string
-	MFAChallengeTTL      time.Duration
-	SSOOIDCProviders     []SSOOIDCProviderConfig
-	SSOOIDCProvidersRaw  string
-	SSOOIDCStateTTL      time.Duration
-	SSOOIDCTimeout       time.Duration
+	// MFAPreviousEncryptionKeys are retired MFA keys that still decrypt stored secrets during a
+	// key rotation. New secrets are always encrypted with MFAEncryptionKey.
+	MFAPreviousEncryptionKeys []string
+	MFAIssuer                 string
+	MFAChallengeTTL           time.Duration
+	SSOOIDCProviders          []SSOOIDCProviderConfig
+	SSOOIDCProvidersRaw       string
+	SSOOIDCStateTTL           time.Duration
+	SSOOIDCTimeout            time.Duration
 }
 
 type LogConfig struct {
@@ -285,10 +315,60 @@ type CORSConfig struct {
 	AllowCredentials bool
 }
 
+// Mail drivers. An empty MAIL_DRIVER selects resend when RESEND_API_KEY is set and leaves mail
+// disabled otherwise, so a deployment from before MAIL_DRIVER existed keeps working.
+const (
+	MailDriverResend = "resend"
+	MailDriverSMTP   = "smtp"
+	// MailDriverLog writes each message to the log instead of sending it. Development only.
+	MailDriverLog = "log"
+
+	SMTPEncryptionSTARTTLS = "starttls"
+	SMTPEncryptionTLS      = "tls"
+	SMTPEncryptionNone     = "none"
+)
+
+// EmailConfig holds the outbound mail transport and the brand every message shows.
 type EmailConfig struct {
-	From           string
+	Driver string
+	// From is the sender mailbox, such as "Acme <noreply@example.com>".
+	From string
+	// ReplyTo is the default Reply-To address. Empty sends none.
+	ReplyTo string
+	// SupportAddress is the help contact shown in the message footer. Empty hides it.
+	SupportAddress string
+	// BaseURL is the product address messages link to. It defaults to APP_URL.
+	BaseURL string
+	// DefaultLocale is used when a reader's language is unknown.
+	DefaultLocale  string
 	ResendAPIKey   string
 	RequestTimeout time.Duration
+	// QueueEncryptionKey seals queued mail, which carries one-time tokens, at rest.
+	QueueEncryptionKey string
+	SMTP               SMTPConfig
+}
+
+// SMTPConfig holds the SMTP transport settings.
+type SMTPConfig struct {
+	Host       string
+	Port       int
+	Username   string
+	Password   string
+	Encryption string
+}
+
+// ResolvedDriver returns the mail driver in effect, or an empty string when mail is disabled.
+func (c EmailConfig) ResolvedDriver() string {
+	driver := strings.ToLower(strings.TrimSpace(c.Driver))
+	if driver == "" && strings.TrimSpace(c.ResendAPIKey) != "" {
+		return MailDriverResend
+	}
+	return driver
+}
+
+// Enabled reports whether a mail driver is selected.
+func (c EmailConfig) Enabled() bool {
+	return c.ResolvedDriver() != ""
 }
 
 // OrganizationConfig holds optional organization starter policy.
@@ -310,6 +390,7 @@ type AIConfig struct {
 	MaxResponseBytes    int64
 	MaxStreamEventBytes int
 	OpenAI              AIProviderConfig
+	Anthropic           AIProviderConfig
 	// To add a new provider: add a field here, wire it in config.Load,
 	// and register the provider in ai.NewManager.
 }
@@ -340,13 +421,16 @@ type AssetConfig struct {
 
 // WebhookConfig owns outbound delivery safety and retention policy.
 type WebhookConfig struct {
-	EncryptionKey       string
-	RequestTimeout      time.Duration
-	MaxResponseBytes    int64
-	SecretOverlap       time.Duration
-	EventRetention      time.Duration
-	AllowInsecureHTTP   bool
-	AllowPrivateTargets bool
+	EncryptionKey string
+	// PreviousEncryptionKeys are retired keys that still decrypt stored signing secrets during a
+	// key rotation. New secrets are always encrypted with EncryptionKey.
+	PreviousEncryptionKeys []string
+	RequestTimeout         time.Duration
+	MaxResponseBytes       int64
+	SecretOverlap          time.Duration
+	EventRetention         time.Duration
+	AllowInsecureHTTP      bool
+	AllowPrivateTargets    bool
 }
 
 // OperatorConfig configures the optional platform-operator starter and its Admin Console session.

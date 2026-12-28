@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/fastagi/fastbuild/api/internal/capabilities/crypto"
 	"github.com/fastagi/fastbuild/api/internal/domain"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
+	auditstarter "github.com/fastagi/fastbuild/api/internal/modules/audit"
 )
 
 // SSOProviderSummary is the public metadata for one enabled OIDC provider.
@@ -58,6 +60,7 @@ type ssoService struct {
 	sessions    authenticationSessionIssuer
 	mfa         MFAService
 	oidcClient  OIDCClient
+	credentials *CredentialRevocationPolicy
 	providers   map[string]config.SSOOIDCProviderConfig
 	ordered     []SSOProviderSummary
 	stateTTL    time.Duration
@@ -74,6 +77,7 @@ func NewSSOService(
 	sessions authenticationSessionIssuer,
 	mfa MFAService,
 	oidcClient OIDCClient,
+	credentials *CredentialRevocationPolicy,
 	cfg *config.Config,
 ) *ssoService {
 	stateTTL := config.DefaultAuthenticationSSOOIDCStateTTL
@@ -106,6 +110,7 @@ func NewSSOService(
 		users:       users,
 		sessions:    sessions,
 		mfa:         mfa,
+		credentials: credentials,
 		oidcClient:  oidcClient,
 		providers:   providers,
 		ordered:     ordered,
@@ -288,6 +293,10 @@ func (s *ssoService) resolveOrProvisionUser(
 			return nil, findErr
 		}
 		if existingUser != nil {
+			replacementHash, hashErr := s.unusablePasswordHash()
+			if hashErr != nil {
+				return nil, hashErr
+			}
 			link := &UserIdentityPO{
 				UserID:       existingUser.ID,
 				ProviderSlug: providerSlug,
@@ -296,8 +305,21 @@ func (s *ssoService) resolveOrProvisionUser(
 				CreatedAt:    now,
 				UpdatedAt:    now,
 			}
-			if linkErr := s.repo.CreateUserIdentity(ctx, link); linkErr != nil {
+			// The provider proves who holds the address; the local account may predate that proof.
+			discarded, linkErr := s.repo.LinkExistingUser(ctx, link, replacementHash, now, s.credentials.Revoke)
+			if linkErr != nil {
 				return nil, linkErr
+			}
+			if discarded {
+				auditstarter.RecordChange(ctx, auditstarter.Change{
+					TargetType: "user",
+					TargetID:   strconv.FormatUint(uint64(existingUser.ID), 10),
+					Result:     domain.AuditResultSuccess,
+					Metadata: map[string]any{
+						"operation": "sso_link_reset_unverified_credentials",
+						"provider":  providerSlug,
+					},
+				})
 			}
 			return existingUser, nil
 		}
@@ -311,13 +333,9 @@ func (s *ssoService) resolveOrProvisionUser(
 	if err != nil {
 		return nil, fmt.Errorf("generate SSO username suffix: %w", err)
 	}
-	randomPasswordBytes, err := s.randomBytes(32)
+	hashedPassword, err := s.unusablePasswordHash()
 	if err != nil {
-		return nil, fmt.Errorf("generate SSO random password: %w", err)
-	}
-	hashedPassword, err := bcrypt.GenerateFromPassword(randomPasswordBytes, bcrypt.DefaultCost)
-	if err != nil {
-		return nil, fmt.Errorf("hash SSO random password: %w", err)
+		return nil, err
 	}
 
 	nickname := strings.TrimSpace(identity.Name)
@@ -327,7 +345,7 @@ func (s *ssoService) resolveOrProvisionUser(
 	newUser := &domain.User{
 		Username: "sso_" + hex.EncodeToString(suffixBytes),
 		Email:    email,
-		Password: string(hashedPassword),
+		Password: hashedPassword,
 		Nickname: nickname,
 		Status:   1,
 	}
@@ -343,10 +361,24 @@ func (s *ssoService) resolveOrProvisionUser(
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}
-	if err := s.repo.CreateUserIdentity(ctx, link); err != nil {
+	if err := s.repo.LinkNewUser(ctx, link, identity.EmailVerified); err != nil {
 		return nil, err
 	}
 	return newUser, nil
+}
+
+// unusablePasswordHash returns the hash of a random secret nobody holds, so the account cannot be
+// entered with a password until its holder sets one through a reset.
+func (s *ssoService) unusablePasswordHash() (string, error) {
+	secret, err := s.randomBytes(32)
+	if err != nil {
+		return "", fmt.Errorf("generate SSO random password: %w", err)
+	}
+	hashed, err := bcrypt.GenerateFromPassword(secret, bcrypt.DefaultCost)
+	if err != nil {
+		return "", fmt.Errorf("hash SSO random password: %w", err)
+	}
+	return string(hashed), nil
 }
 
 func (s *ssoService) lookupProvider(slug string) (config.SSOOIDCProviderConfig, bool) {

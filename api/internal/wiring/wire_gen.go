@@ -14,10 +14,12 @@ import (
 	"github.com/fastagi/fastbuild/api/internal/infra/email"
 	"github.com/fastagi/fastbuild/api/internal/infra/migration"
 	"github.com/fastagi/fastbuild/api/internal/infra/ratelimit"
+	"github.com/fastagi/fastbuild/api/internal/infra/realtime"
 	"github.com/fastagi/fastbuild/api/internal/infra/storage"
 	"github.com/fastagi/fastbuild/api/internal/modules/apikey"
 	"github.com/fastagi/fastbuild/api/internal/modules/asset"
 	"github.com/fastagi/fastbuild/api/internal/modules/audit"
+	"github.com/fastagi/fastbuild/api/internal/modules/feature"
 	"github.com/fastagi/fastbuild/api/internal/modules/notification"
 	"github.com/fastagi/fastbuild/api/internal/modules/operator"
 	"github.com/fastagi/fastbuild/api/internal/modules/organization"
@@ -54,12 +56,17 @@ func InitApplication() (*app.Application, error) {
 	if err != nil {
 		return nil, err
 	}
+	broker, err := realtime.ProvideBroker(configConfig, db)
+	if err != nil {
+		return nil, err
+	}
 	auditRepository := audit.NewRepository(db)
 	auditService := audit.ProvideService(auditRepository, configConfig)
 	handler := audit.NewHandler(auditService)
 	apikeyRepository := apikey.NewRepository(db)
 	apikeyService := apikey.NewService(apikeyRepository)
-	apikeyHandler := apikey.NewHandler(apikeyService)
+	credentialRevocationPolicy := user.NewCredentialRevocationPolicy()
+	apikeyHandler := apikey.NewHandler(apikeyService, apikeyRepository, credentialRevocationPolicy)
 	userRepository := user.NewRepository(db)
 	sessionService := user.NewSessionService(userRepository, configConfig)
 	userMailer := user.NewUserMailer(service)
@@ -70,7 +77,7 @@ func InitApplication() (*app.Application, error) {
 	userService := user.ProvideService(userRepository, userRepository, sessionService, eventBus, userMailer, accountDeletionPolicy, authAbuseGuard, mfaService)
 	ssoRepo := user.NewSSORepository(db)
 	oidcClient := user.NewOIDCClient(configConfig)
-	ssoService := user.NewSSOService(ssoRepo, userRepository, sessionService, mfaService, oidcClient, configConfig)
+	ssoService := user.NewSSOService(ssoRepo, userRepository, sessionService, mfaService, oidcClient, credentialRevocationPolicy, configConfig)
 	userHandler := user.NewHandler(userService, userService, userService, sessionService, userMailer, authAbuseGuard, mfaService, ssoService)
 	organizationRepository := organization.NewRepository(db)
 	invitationMailer := organization.NewInvitationMailer(service)
@@ -86,11 +93,11 @@ func InitApplication() (*app.Application, error) {
 	permissionService := permission.NewService(permissionRepository, catalog)
 	guard := permission.NewGuard(permissionService, catalog)
 	permissionHandler := permission.NewHandler(permissionService, guard)
-	notificationRepository := notification.NewRepository(db)
+	notificationRepository := notification.NewRepository(db, broker)
 	emailSender := notification.ProvideEmailSender(service)
 	eventPublisher := notification.ProvideEventPublisher(eventBus)
 	notificationService := notification.NewService(configConfig, notificationRepository, emailSender, eventPublisher)
-	notificationHandler := notification.NewHandler(notificationService)
+	notificationHandler := notification.NewHandler(configConfig, notificationService, broker, sessionService)
 	assetRepository := asset.NewRepository(db)
 	objectStore, err := storage.NewObjectStore(configConfig)
 	if err != nil {
@@ -135,13 +142,22 @@ func InitApplication() (*app.Application, error) {
 	operatorHandler := organization.NewOperatorHandler(organizationRepository)
 	webhookOperatorHandler := webhook.NewOperatorHandler(webhookService)
 	notificationOperatorHandler := notification.NewOperatorHandler(notificationRepository)
+	featureCatalog, err := feature.NewDefaultCatalog()
+	if err != nil {
+		return nil, err
+	}
+	featureRepository := feature.NewRepository(db)
+	featureService := feature.NewService(featureCatalog, featureRepository, configConfig)
+	featureOperatorHandler := feature.NewOperatorHandler(featureService)
 	surfaces := operator.Surfaces{
 		Settings:      settingHandler,
 		Organizations: operatorHandler,
 		Webhooks:      webhookOperatorHandler,
 		Notifications: notificationOperatorHandler,
+		FeatureFlags:  featureOperatorHandler,
 	}
 	handler2 := operator.NewHandler(operatorService, authAbuseGuard, configConfig, surfaces)
+	featureHandler := feature.NewHandler(featureService, accountDeletionPolicy)
 	handlers := &starter.Handlers{
 		Audit:        handler,
 		APIKey:       apikeyHandler,
@@ -154,39 +170,43 @@ func InitApplication() (*app.Application, error) {
 		Usage:        usageHandler,
 		Webhook:      webhookHandler,
 		Operator:     handler2,
+		Feature:      featureHandler,
 	}
 	registry, err := starter.NewConfiguredRegistry(configConfig, migrator, handlers)
 	if err != nil {
 		return nil, err
 	}
 	application := &app.Application{
-		Config:                 configConfig,
-		DB:                     db,
-		EmailService:           service,
-		EventBus:               eventBus,
-		Migrator:               migrator,
-		RateLimitStores:        stores,
-		Workflows:              engine,
-		Starters:               registry,
-		AuditRecorder:          auditService,
-		AuditMaintainer:        auditService,
-		AuthenticationSessions: sessionService,
-		NotificationPublisher:  notificationService,
-		NotificationDispatcher: notificationService,
-		AssetReader:            assetService,
-		AssetMaintainer:        assetService,
-		SettingReader:          settingService,
-		AppSettingWriter:       settingService,
-		UsageReader:            usageService,
-		UsageRecorder:          usageService,
-		UsageConsumer:          usageService,
-		UsageQuotaWriter:       usageService,
-		UsageMaintainer:        usageService,
-		WebhookPublisher:       webhookService,
-		WebhookDispatcher:      webhookService,
-		WebhookTester:          webhookService,
-		WebhookMaintainer:      webhookService,
-		OperatorGrants:         operatorService,
+		Config:                   configConfig,
+		DB:                       db,
+		EmailService:             service,
+		EventBus:                 eventBus,
+		Migrator:                 migrator,
+		RateLimitStores:          stores,
+		Workflows:                engine,
+		Realtime:                 broker,
+		Starters:                 registry,
+		AuditRecorder:            auditService,
+		AuditMaintainer:          auditService,
+		AuthenticationSessions:   sessionService,
+		NotificationPublisher:    notificationService,
+		NotificationDispatcher:   notificationService,
+		AssetReader:              assetService,
+		AssetMaintainer:          assetService,
+		SettingReader:            settingService,
+		AppSettingWriter:         settingService,
+		UsageReader:              usageService,
+		UsageRecorder:            usageService,
+		UsageConsumer:            usageService,
+		UsageQuotaWriter:         usageService,
+		UsageMaintainer:          usageService,
+		WebhookPublisher:         webhookService,
+		WebhookDispatcher:        webhookService,
+		WebhookTester:            webhookService,
+		WebhookMaintainer:        webhookService,
+		OperatorGrants:           operatorService,
+		MFASecretReencrypter:     mfaService,
+		WebhookSecretReencrypter: webhookService,
 	}
 	return application, nil
 }
@@ -211,12 +231,17 @@ func InitApplicationWithConfig(cfg *config.Config) (*app.Application, error) {
 	if err != nil {
 		return nil, err
 	}
+	broker, err := realtime.ProvideBroker(cfg, db)
+	if err != nil {
+		return nil, err
+	}
 	auditRepository := audit.NewRepository(db)
 	auditService := audit.ProvideService(auditRepository, cfg)
 	handler := audit.NewHandler(auditService)
 	apikeyRepository := apikey.NewRepository(db)
 	apikeyService := apikey.NewService(apikeyRepository)
-	apikeyHandler := apikey.NewHandler(apikeyService)
+	credentialRevocationPolicy := user.NewCredentialRevocationPolicy()
+	apikeyHandler := apikey.NewHandler(apikeyService, apikeyRepository, credentialRevocationPolicy)
 	userRepository := user.NewRepository(db)
 	sessionService := user.NewSessionService(userRepository, cfg)
 	userMailer := user.NewUserMailer(service)
@@ -227,7 +252,7 @@ func InitApplicationWithConfig(cfg *config.Config) (*app.Application, error) {
 	userService := user.ProvideService(userRepository, userRepository, sessionService, eventBus, userMailer, accountDeletionPolicy, authAbuseGuard, mfaService)
 	ssoRepo := user.NewSSORepository(db)
 	oidcClient := user.NewOIDCClient(cfg)
-	ssoService := user.NewSSOService(ssoRepo, userRepository, sessionService, mfaService, oidcClient, cfg)
+	ssoService := user.NewSSOService(ssoRepo, userRepository, sessionService, mfaService, oidcClient, credentialRevocationPolicy, cfg)
 	userHandler := user.NewHandler(userService, userService, userService, sessionService, userMailer, authAbuseGuard, mfaService, ssoService)
 	organizationRepository := organization.NewRepository(db)
 	invitationMailer := organization.NewInvitationMailer(service)
@@ -243,11 +268,11 @@ func InitApplicationWithConfig(cfg *config.Config) (*app.Application, error) {
 	permissionService := permission.NewService(permissionRepository, catalog)
 	guard := permission.NewGuard(permissionService, catalog)
 	permissionHandler := permission.NewHandler(permissionService, guard)
-	notificationRepository := notification.NewRepository(db)
+	notificationRepository := notification.NewRepository(db, broker)
 	emailSender := notification.ProvideEmailSender(service)
 	eventPublisher := notification.ProvideEventPublisher(eventBus)
 	notificationService := notification.NewService(cfg, notificationRepository, emailSender, eventPublisher)
-	notificationHandler := notification.NewHandler(notificationService)
+	notificationHandler := notification.NewHandler(cfg, notificationService, broker, sessionService)
 	assetRepository := asset.NewRepository(db)
 	objectStore, err := storage.NewObjectStore(cfg)
 	if err != nil {
@@ -292,13 +317,22 @@ func InitApplicationWithConfig(cfg *config.Config) (*app.Application, error) {
 	operatorHandler := organization.NewOperatorHandler(organizationRepository)
 	webhookOperatorHandler := webhook.NewOperatorHandler(webhookService)
 	notificationOperatorHandler := notification.NewOperatorHandler(notificationRepository)
+	featureCatalog, err := feature.NewDefaultCatalog()
+	if err != nil {
+		return nil, err
+	}
+	featureRepository := feature.NewRepository(db)
+	featureService := feature.NewService(featureCatalog, featureRepository, cfg)
+	featureOperatorHandler := feature.NewOperatorHandler(featureService)
 	surfaces := operator.Surfaces{
 		Settings:      settingHandler,
 		Organizations: operatorHandler,
 		Webhooks:      webhookOperatorHandler,
 		Notifications: notificationOperatorHandler,
+		FeatureFlags:  featureOperatorHandler,
 	}
 	handler2 := operator.NewHandler(operatorService, authAbuseGuard, cfg, surfaces)
+	featureHandler := feature.NewHandler(featureService, accountDeletionPolicy)
 	handlers := &starter.Handlers{
 		Audit:        handler,
 		APIKey:       apikeyHandler,
@@ -311,39 +345,43 @@ func InitApplicationWithConfig(cfg *config.Config) (*app.Application, error) {
 		Usage:        usageHandler,
 		Webhook:      webhookHandler,
 		Operator:     handler2,
+		Feature:      featureHandler,
 	}
 	registry, err := starter.NewConfiguredRegistry(cfg, migrator, handlers)
 	if err != nil {
 		return nil, err
 	}
 	application := &app.Application{
-		Config:                 cfg,
-		DB:                     db,
-		EmailService:           service,
-		EventBus:               eventBus,
-		Migrator:               migrator,
-		RateLimitStores:        stores,
-		Workflows:              engine,
-		Starters:               registry,
-		AuditRecorder:          auditService,
-		AuditMaintainer:        auditService,
-		AuthenticationSessions: sessionService,
-		NotificationPublisher:  notificationService,
-		NotificationDispatcher: notificationService,
-		AssetReader:            assetService,
-		AssetMaintainer:        assetService,
-		SettingReader:          settingService,
-		AppSettingWriter:       settingService,
-		UsageReader:            usageService,
-		UsageRecorder:          usageService,
-		UsageConsumer:          usageService,
-		UsageQuotaWriter:       usageService,
-		UsageMaintainer:        usageService,
-		WebhookPublisher:       webhookService,
-		WebhookDispatcher:      webhookService,
-		WebhookTester:          webhookService,
-		WebhookMaintainer:      webhookService,
-		OperatorGrants:         operatorService,
+		Config:                   cfg,
+		DB:                       db,
+		EmailService:             service,
+		EventBus:                 eventBus,
+		Migrator:                 migrator,
+		RateLimitStores:          stores,
+		Workflows:                engine,
+		Realtime:                 broker,
+		Starters:                 registry,
+		AuditRecorder:            auditService,
+		AuditMaintainer:          auditService,
+		AuthenticationSessions:   sessionService,
+		NotificationPublisher:    notificationService,
+		NotificationDispatcher:   notificationService,
+		AssetReader:              assetService,
+		AssetMaintainer:          assetService,
+		SettingReader:            settingService,
+		AppSettingWriter:         settingService,
+		UsageReader:              usageService,
+		UsageRecorder:            usageService,
+		UsageConsumer:            usageService,
+		UsageQuotaWriter:         usageService,
+		UsageMaintainer:          usageService,
+		WebhookPublisher:         webhookService,
+		WebhookDispatcher:        webhookService,
+		WebhookTester:            webhookService,
+		WebhookMaintainer:        webhookService,
+		OperatorGrants:           operatorService,
+		MFASecretReencrypter:     mfaService,
+		WebhookSecretReencrypter: webhookService,
 	}
 	return application, nil
 }

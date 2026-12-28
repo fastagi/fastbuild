@@ -3,6 +3,8 @@ package notification
 import (
 	"github.com/gin-gonic/gin"
 
+	"github.com/fastagi/fastbuild/api/internal/capabilities/realtime"
+	"github.com/fastagi/fastbuild/api/internal/domain"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
 	"github.com/fastagi/fastbuild/api/internal/starter/assembly"
 	httphandler "github.com/fastagi/fastbuild/api/pkg/handler"
@@ -13,6 +15,7 @@ import (
 // Handler owns the authenticated notification-center HTTP boundary.
 type Handler struct {
 	service Service
+	streams *streamServer
 }
 
 var (
@@ -21,8 +24,13 @@ var (
 )
 
 // NewHandler creates the notification handler.
-func NewHandler(service Service) *Handler {
-	return &Handler{service: service}
+func NewHandler(
+	cfg *config.Config,
+	service Service,
+	changes realtime.Subscriber,
+	sessions domain.SessionVerifier,
+) *Handler {
+	return &Handler{service: service, streams: newStreamServer(cfg, service, changes, sessions)}
 }
 
 func (h *Handler) Name() string { return config.StarterNotification }

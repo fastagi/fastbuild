@@ -21,8 +21,10 @@ var ProviderSet = wire.NewSet(
 	wire.Bind(new(domain.AuthenticationSessionMaintainer), new(*SessionService)),
 	wire.Bind(new(domain.SessionAuthenticator), new(*SessionService)),
 	wire.Bind(new(domain.SessionRevoker), new(*SessionService)),
+	wire.Bind(new(domain.SessionVerifier), new(*SessionService)),
 	NewUserMailer,
 	NewAccountDeletionPolicy,
+	NewCredentialRevocationPolicy,
 	ProvideService,
 	wire.Bind(new(AuthService), new(*service)),
 	wire.Bind(new(ProfileService), new(*service)),
@@ -35,6 +37,7 @@ var ProviderSet = wire.NewSet(
 	wire.Bind(new(mfaRepository), new(*mfaRepo)),
 	NewMFAService,
 	wire.Bind(new(MFAService), new(*mfaService)),
+	wire.Bind(new(domain.MFASecretReencrypter), new(*mfaService)),
 	NewSSORepository,
 	wire.Bind(new(ssoRepository), new(*ssoRepo)),
 	NewOIDCClient,
@@ -43,9 +46,9 @@ var ProviderSet = wire.NewSet(
 	NewHandler,
 )
 
-// NewUserMailer adapts the shared email service to the user module email seam.
+// NewUserMailer adapts the shared mailer to the user module email seam with user-owned templates.
 func NewUserMailer(service *email.Service) UserMailer {
-	return service
+	return newUserMailer(service)
 }
 
 // NewStarterManifest describes how the user starter participates in the default scaffold.
@@ -62,6 +65,8 @@ func NewStarterManifest(handler *Handler) assembly.StarterManifest {
 			"2026_10_04_000000_add_audience_to_authentication_sessions",
 			"2026_11_24_000000_add_native_refresh_to_authentication_sessions",
 			"2026_11_24_010000_add_mfa_and_sso_tables",
+			"2026_12_27_000000_add_user_email_verified_at",
+			"2026_12_27_000100_add_authenticated_at_to_authentication_sessions",
 			"2025_06_18_000001_seed_default_users",
 		),
 		assembly.WithStarterSeederNames("users"),

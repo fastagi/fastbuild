@@ -35,6 +35,7 @@ type Config struct {
 	Operator       OperatorConfig
 	R2             R2Config
 	Middleware     MiddlewareConfig
+	Realtime       RealtimeConfig
 	Metrics        MetricsConfig
 	Tracing        TracingConfig
 }
@@ -123,17 +124,18 @@ func Load() (*Config, error) {
 			Enabled: env.GetBool("SCHEDULER_ENABLED", false),
 		},
 		Authentication: AuthenticationConfig{
-			SessionTTL:           env.GetDuration("AUTH_SESSION_TTL", DefaultAuthenticationSessionTTL),
-			SessionIdleTimeout:   env.GetDuration("AUTH_SESSION_IDLE_TIMEOUT", DefaultAuthenticationSessionIdleTimeout),
-			SessionTouchInterval: env.GetDuration("AUTH_SESSION_TOUCH_INTERVAL", DefaultAuthenticationSessionTouchInterval),
-			SessionRetention:     env.GetDuration("AUTH_SESSION_RETENTION", DefaultAuthenticationSessionRetention),
-			NativeAccessTTL:      env.GetDuration("AUTH_NATIVE_ACCESS_TTL", DefaultAuthenticationNativeAccessTTL),
-			MFAEncryptionKey:     strings.TrimSpace(env.Get("AUTH_MFA_ENCRYPTION_KEY", "")),
-			MFAIssuer:            strings.TrimSpace(env.Get("AUTH_MFA_ISSUER", env.Get("APP_NAME", "FastBuild"))),
-			MFAChallengeTTL:      env.GetDuration("AUTH_MFA_CHALLENGE_TTL", DefaultAuthenticationMFAChallengeTTL),
-			SSOOIDCProvidersRaw:  strings.TrimSpace(env.Get("AUTH_SSO_OIDC_PROVIDERS", "")),
-			SSOOIDCStateTTL:      env.GetDuration("AUTH_SSO_OIDC_STATE_TTL", DefaultAuthenticationSSOOIDCStateTTL),
-			SSOOIDCTimeout:       env.GetDuration("AUTH_SSO_OIDC_TIMEOUT", DefaultAuthenticationSSOOIDCTimeout),
+			SessionTTL:                env.GetDuration("AUTH_SESSION_TTL", DefaultAuthenticationSessionTTL),
+			SessionIdleTimeout:        env.GetDuration("AUTH_SESSION_IDLE_TIMEOUT", DefaultAuthenticationSessionIdleTimeout),
+			SessionTouchInterval:      env.GetDuration("AUTH_SESSION_TOUCH_INTERVAL", DefaultAuthenticationSessionTouchInterval),
+			SessionRetention:          env.GetDuration("AUTH_SESSION_RETENTION", DefaultAuthenticationSessionRetention),
+			NativeAccessTTL:           env.GetDuration("AUTH_NATIVE_ACCESS_TTL", DefaultAuthenticationNativeAccessTTL),
+			MFAEncryptionKey:          strings.TrimSpace(env.Get("AUTH_MFA_ENCRYPTION_KEY", "")),
+			MFAPreviousEncryptionKeys: splitKeyList(env.Get("AUTH_MFA_PREVIOUS_ENCRYPTION_KEYS", "")),
+			MFAIssuer:                 strings.TrimSpace(env.Get("AUTH_MFA_ISSUER", env.Get("APP_NAME", "FastBuild"))),
+			MFAChallengeTTL:           env.GetDuration("AUTH_MFA_CHALLENGE_TTL", DefaultAuthenticationMFAChallengeTTL),
+			SSOOIDCProvidersRaw:       strings.TrimSpace(env.Get("AUTH_SSO_OIDC_PROVIDERS", "")),
+			SSOOIDCStateTTL:           env.GetDuration("AUTH_SSO_OIDC_STATE_TTL", DefaultAuthenticationSSOOIDCStateTTL),
+			SSOOIDCTimeout:            env.GetDuration("AUTH_SSO_OIDC_TIMEOUT", DefaultAuthenticationSSOOIDCTimeout),
 		},
 		Log: LogConfig{
 			Level:       env.Get("LOG_LEVEL", defaultLogLevel(isProd)),
@@ -156,9 +158,22 @@ func Load() (*Config, error) {
 			AllowCredentials: env.GetBool("CORS_ALLOW_CREDENTIALS", true),
 		},
 		Email: EmailConfig{
-			From:           env.Get("MAIL_FROM", ""),
-			ResendAPIKey:   env.Get("RESEND_API_KEY", ""),
-			RequestTimeout: env.GetDuration("MAIL_REQUEST_TIMEOUT", DefaultEmailRequestTimeout),
+			Driver:             strings.ToLower(strings.TrimSpace(env.Get("MAIL_DRIVER", ""))),
+			From:               env.Get("MAIL_FROM", ""),
+			ReplyTo:            strings.TrimSpace(env.Get("MAIL_REPLY_TO", "")),
+			SupportAddress:     strings.TrimSpace(env.Get("MAIL_SUPPORT_ADDRESS", "")),
+			BaseURL:            firstNonBlank(env.Get("MAIL_BASE_URL", ""), env.Get("APP_URL", "http://localhost:8025")),
+			DefaultLocale:      firstNonBlank(env.Get("MAIL_DEFAULT_LOCALE", ""), DefaultMailLocale),
+			ResendAPIKey:       env.Get("RESEND_API_KEY", ""),
+			RequestTimeout:     env.GetDuration("MAIL_REQUEST_TIMEOUT", DefaultEmailRequestTimeout),
+			QueueEncryptionKey: strings.TrimSpace(env.Get("MAIL_QUEUE_ENCRYPTION_KEY", "")),
+			SMTP: SMTPConfig{
+				Host:       strings.TrimSpace(env.Get("SMTP_HOST", "")),
+				Port:       env.GetInt("SMTP_PORT", DefaultSMTPPort),
+				Username:   strings.TrimSpace(env.Get("SMTP_USERNAME", "")),
+				Password:   env.Get("SMTP_PASSWORD", ""),
+				Encryption: strings.ToLower(strings.TrimSpace(env.Get("SMTP_ENCRYPTION", SMTPEncryptionSTARTTLS))),
+			},
 		},
 		Organization: OrganizationConfig{
 			InvitationTTL: env.GetDuration("ORGANIZATION_INVITATION_TTL", DefaultOrganizationInvitationTTL),
@@ -177,13 +192,14 @@ func Load() (*Config, error) {
 			PendingTTL:         env.GetDuration("ASSET_PENDING_TTL", DefaultAssetPendingTTL),
 		},
 		Webhook: WebhookConfig{
-			EncryptionKey:       env.Get("WEBHOOK_ENCRYPTION_KEY", ""),
-			RequestTimeout:      env.GetDuration("WEBHOOK_REQUEST_TIMEOUT", DefaultWebhookRequestTimeout),
-			MaxResponseBytes:    int64(env.GetInt("WEBHOOK_MAX_RESPONSE_BYTES", int(DefaultWebhookMaxResponseBytes))),
-			SecretOverlap:       env.GetDuration("WEBHOOK_SECRET_OVERLAP", DefaultWebhookSecretOverlap),
-			EventRetention:      env.GetDuration("WEBHOOK_EVENT_RETENTION", DefaultWebhookEventRetention),
-			AllowInsecureHTTP:   env.GetBool("WEBHOOK_ALLOW_INSECURE_HTTP", false),
-			AllowPrivateTargets: env.GetBool("WEBHOOK_ALLOW_PRIVATE_TARGETS", false),
+			EncryptionKey:          env.Get("WEBHOOK_ENCRYPTION_KEY", ""),
+			PreviousEncryptionKeys: splitKeyList(env.Get("WEBHOOK_PREVIOUS_ENCRYPTION_KEYS", "")),
+			RequestTimeout:         env.GetDuration("WEBHOOK_REQUEST_TIMEOUT", DefaultWebhookRequestTimeout),
+			MaxResponseBytes:       int64(env.GetInt("WEBHOOK_MAX_RESPONSE_BYTES", int(DefaultWebhookMaxResponseBytes))),
+			SecretOverlap:          env.GetDuration("WEBHOOK_SECRET_OVERLAP", DefaultWebhookSecretOverlap),
+			EventRetention:         env.GetDuration("WEBHOOK_EVENT_RETENTION", DefaultWebhookEventRetention),
+			AllowInsecureHTTP:      env.GetBool("WEBHOOK_ALLOW_INSECURE_HTTP", false),
+			AllowPrivateTargets:    env.GetBool("WEBHOOK_ALLOW_PRIVATE_TARGETS", false),
 		},
 		Audit: AuditConfig{
 			WriteMode: strings.TrimSpace(env.Get("AUDIT_WRITE_MODE", AuditWriteModeAsync)),
@@ -200,8 +216,9 @@ func Load() (*Config, error) {
 			Endpoint:        env.Get("R2_ENDPOINT", ""),
 		},
 		Middleware: MiddlewareConfig{
-			RequestTimeout: env.GetInt("MIDDLEWARE_REQUEST_TIMEOUT", DefaultMiddlewareRequestTimeoutSeconds),
-			BodyLimit:      int64(env.GetInt("MIDDLEWARE_BODY_LIMIT_MB", 10)) * 1024 * 1024,
+			RequestTimeout:    env.GetInt("MIDDLEWARE_REQUEST_TIMEOUT", DefaultMiddlewareRequestTimeoutSeconds),
+			StreamMaxDuration: env.GetDuration("MIDDLEWARE_STREAM_MAX_DURATION", DefaultStreamMaxDuration),
+			BodyLimit:         int64(env.GetInt("MIDDLEWARE_BODY_LIMIT_MB", 10)) * 1024 * 1024,
 			RateLimit: RateLimitConfig{
 				Enabled:    env.GetBool("MIDDLEWARE_RATE_LIMIT_ENABLED", isProd),
 				Max:        env.GetInt("MIDDLEWARE_RATE_LIMIT_MAX", 600),
@@ -264,6 +281,13 @@ func Load() (*Config, error) {
 					},
 				},
 			},
+		},
+		Realtime: RealtimeConfig{
+			Driver:               strings.ToLower(strings.TrimSpace(env.Get("REALTIME_DRIVER", RealtimeDriverPostgres))),
+			ListenDSN:            strings.TrimSpace(env.Get("REALTIME_LISTEN_DSN", "")),
+			MaxStreams:           env.GetInt("REALTIME_MAX_STREAMS", DefaultRealtimeMaxStreams),
+			MaxStreamsPerUser:    env.GetInt("REALTIME_MAX_STREAMS_PER_USER", DefaultRealtimeMaxStreamsPerUser),
+			SessionCheckInterval: env.GetDuration("REALTIME_SESSION_CHECK_INTERVAL", DefaultRealtimeSessionCheckInterval),
 		},
 		Metrics: MetricsConfig{
 			Enabled: env.GetBool("METRICS_ENABLED", !isProd),
@@ -423,6 +447,10 @@ func loadAIConfig() AIConfig {
 			APIKey:  env.Get("OPENAI_API_KEY", ""),
 			BaseURL: env.Get("OPENAI_BASE_URL", "https://api.openai.com/v1"),
 		},
+		Anthropic: AIProviderConfig{
+			APIKey:  env.Get("ANTHROPIC_API_KEY", ""),
+			BaseURL: env.Get("ANTHROPIC_BASE_URL", "https://api.anthropic.com"),
+		},
 	}
 }
 
@@ -504,4 +532,15 @@ func Use(cfg *Config) (*Config, error) {
 	}
 	GlobalConfig = cfg
 	return cfg, nil
+}
+
+// firstNonBlank returns the first value that is not blank, trimmed. A key that is set but empty,
+// as in a copied .env.example, falls through to the next value.
+func firstNonBlank(values ...string) string {
+	for _, value := range values {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
 }

@@ -157,16 +157,16 @@ func hashRecoveryCode(code string) string {
 	return crypto.SHA256Hex(normalized)
 }
 
-func encryptMFASecret(key, secret string) (string, error) {
-	if strings.TrimSpace(key) == "" {
-		return "", fmt.Errorf("MFA encryption key is not configured")
+func encryptMFASecret(keys *crypto.KeyRing, secret string) (string, error) {
+	if keys == nil {
+		return "", errMFAKeyUnavailable
 	}
-	return crypto.NewAESEncryptorFromString(key).EncryptString(secret)
+	return keys.EncryptString(secret)
 }
 
-func decryptMFASecret(key, ciphertext string) (string, error) {
-	if strings.TrimSpace(key) == "" {
-		return "", fmt.Errorf("MFA encryption key is not configured")
+func decryptMFASecret(keys *crypto.KeyRing, ciphertext string) (string, error) {
+	if keys == nil {
+		return "", errMFAKeyUnavailable
 	}
-	return crypto.NewAESEncryptorFromString(key).DecryptString(ciphertext)
+	return keys.DecryptString(ciphertext)
 }

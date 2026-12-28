@@ -30,6 +30,7 @@ const (
 	CodePasswordResetTokenInvalid = "AUTH.PASSWORD_RESET_TOKEN_INVALID"
 	CodePasswordResetTokenExpired = "AUTH.PASSWORD_RESET_TOKEN_EXPIRED"
 	CodeMFARequired               = "AUTH.MFA_REQUIRED"
+	CodeReauthenticationRequired  = "AUTH.REAUTHENTICATION_REQUIRED"
 	CodeMFAInvalidCode            = "AUTH.MFA_INVALID_CODE"
 	CodeMFAChallengeInvalid       = "AUTH.MFA_CHALLENGE_INVALID"
 	CodeMFAAlreadyEnabled         = "AUTH.MFA_ALREADY_ENABLED"
@@ -66,6 +67,8 @@ const (
 	CodeNotificationNotFound            = "NOTIFICATION.NOT_FOUND"
 	CodeNotificationIdempotencyConflict = "NOTIFICATION.IDEMPOTENCY_CONFLICT"
 	CodeNotificationInvalidChannel      = "NOTIFICATION.INVALID_CHANNEL"
+	CodeNotificationStreamLimit         = "NOTIFICATION.STREAM_LIMIT_REACHED"
+	CodeNotificationStreamCapacity      = "NOTIFICATION.STREAM_CAPACITY_REACHED"
 
 	CodeAssetNotFound            = "ASSET.NOT_FOUND"
 	CodeAssetNotReady            = "ASSET.NOT_READY"
@@ -79,6 +82,11 @@ const (
 	CodeSettingInvalidValue         = "SETTING.INVALID_VALUE"
 	CodeSettingVersionConflict      = "SETTING.VERSION_CONFLICT"
 	CodeSettingPreconditionRequired = "SETTING.PRECONDITION_REQUIRED"
+
+	CodeFeatureFlagNotFound                 = "FEATURE.FLAG_NOT_FOUND"
+	CodeFeatureOverrideNotFound             = "FEATURE.OVERRIDE_NOT_FOUND"
+	CodeFeatureOverrideVersionConflict      = "FEATURE.OVERRIDE_VERSION_CONFLICT"
+	CodeFeatureOverridePreconditionRequired = "FEATURE.PRECONDITION_REQUIRED"
 
 	CodeUsageMetricNotFound       = "USAGE.METRIC_NOT_FOUND"
 	CodeUsageInvalidEvent         = "USAGE.INVALID_EVENT"
@@ -125,6 +133,7 @@ func ErrorCodes() []string {
 		CodePasswordResetTokenInvalid,
 		CodePasswordResetTokenExpired,
 		CodeMFARequired,
+		CodeReauthenticationRequired,
 		CodeMFAInvalidCode,
 		CodeMFAChallengeInvalid,
 		CodeMFAAlreadyEnabled,
@@ -157,6 +166,8 @@ func ErrorCodes() []string {
 		CodeNotificationNotFound,
 		CodeNotificationIdempotencyConflict,
 		CodeNotificationInvalidChannel,
+		CodeNotificationStreamLimit,
+		CodeNotificationStreamCapacity,
 		CodeAssetNotFound,
 		CodeAssetNotReady,
 		CodeAssetIdempotencyConflict,
@@ -168,6 +179,10 @@ func ErrorCodes() []string {
 		CodeSettingInvalidValue,
 		CodeSettingVersionConflict,
 		CodeSettingPreconditionRequired,
+		CodeFeatureFlagNotFound,
+		CodeFeatureOverrideNotFound,
+		CodeFeatureOverrideVersionConflict,
+		CodeFeatureOverridePreconditionRequired,
 		CodeUsageMetricNotFound,
 		CodeUsageInvalidEvent,
 		CodeUsageEventOutsideWindow,

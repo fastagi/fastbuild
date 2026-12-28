@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -43,9 +44,15 @@ type TaskPO struct {
 	CancelRequestedAt *time.Time
 	CompletedAt       *time.Time
 	FailedAt          *time.Time
-	LastFailureCode   string    `gorm:"size:64;not null;default:''"`
-	CreatedAt         time.Time `gorm:"not null"`
-	UpdatedAt         time.Time `gorm:"not null"`
+	LastFailureCode   string `gorm:"size:64;not null;default:''"`
+	// DebounceKey is set only while a debounced task waits; a claim clears it.
+	DebounceKey       *string `gorm:"size:128"`
+	DebounceStartedAt *time.Time
+	// BatchID names the batch the task counts toward. BatchSettledAt is set when it was counted.
+	BatchID        *string `gorm:"type:uuid"`
+	BatchSettledAt *time.Time
+	CreatedAt      time.Time `gorm:"not null"`
+	UpdatedAt      time.Time `gorm:"not null"`
 }
 
 func (TaskPO) TableName() string { return "workflow_tasks" }
@@ -82,6 +89,8 @@ type DurableClaim struct {
 	LeaseToken   string
 	FencingToken uint64
 	Attempts     int
+	// BatchID is the batch the task counts toward, or empty.
+	BatchID string
 }
 
 // QueueStats is a bounded-cardinality snapshot for worker observability.
@@ -111,6 +120,8 @@ type PostgresDriver struct {
 	clock       func() time.Time
 	mu          sync.RWMutex
 	closed      bool
+	// sweptAt is the driver time, in Unix nanoseconds, of the last batch sweep.
+	sweptAt atomic.Int64
 }
 
 // TransactionResolver returns the business transaction bound to ctx, if any.
@@ -183,44 +194,109 @@ func (d *PostgresDriver) PushTaskDelayed(ctx context.Context, queue string, payl
 	return d.insert(ctx, queue, payload, d.now().Add(delay))
 }
 
-func (d *PostgresDriver) insert(ctx context.Context, queue string, payload []byte, availableAt time.Time) (string, error) {
+// prepareTask validates one enqueue request and returns the row every enqueue path starts from.
+func (d *PostgresDriver) prepareTask(queue string, payload []byte, availableAt time.Time) (TaskPO, JobPayload, error) {
 	if err := d.ensureOpen(); err != nil {
-		return "", err
+		return TaskPO{}, JobPayload{}, err
 	}
+	return newTaskRow(queue, payload, availableAt, d.now())
+}
+
+func newTaskRow(queue string, payload []byte, availableAt, now time.Time) (TaskPO, JobPayload, error) {
 	queue = strings.TrimSpace(queue)
-	if queue == "" || len(queue) > 128 {
-		return "", fmt.Errorf("workflow queue name is invalid")
+	if queue == "" || len(queue) > maxQueueNameLength {
+		return TaskPO{}, JobPayload{}, fmt.Errorf("workflow queue name is invalid")
 	}
 	var envelope JobPayload
 	if err := json.Unmarshal(payload, &envelope); err != nil {
-		return "", fmt.Errorf("decode workflow payload: %w", err)
+		return TaskPO{}, JobPayload{}, fmt.Errorf("decode workflow payload: %w", err)
 	}
 	if envelope.ID == "" {
 		envelope.ID = uuid.NewString()
 		encoded, marshalErr := json.Marshal(envelope)
 		if marshalErr != nil {
-			return "", fmt.Errorf("encode workflow payload: %w", marshalErr)
+			return TaskPO{}, JobPayload{}, fmt.Errorf("encode workflow payload: %w", marshalErr)
 		}
 		payload = encoded
 	}
 	if envelope.MaxRetries < 0 {
-		return "", fmt.Errorf("workflow max retries cannot be negative")
+		return TaskPO{}, JobPayload{}, fmt.Errorf("workflow max retries cannot be negative")
 	}
 	hash, err := taskFingerprint(envelope)
 	if err != nil {
-		return "", err
+		return TaskPO{}, JobPayload{}, err
 	}
-	row := TaskPO{
+	return TaskPO{
 		ID: envelope.ID, Queue: queue, Payload: append([]byte(nil), payload...),
 		PayloadHash: hex.EncodeToString(hash[:]), Status: taskStatusPending,
 		MaxAttempts: max(1, envelope.MaxRetries), AvailableAt: availableAt,
-		CreatedAt: d.now(), UpdatedAt: d.now(),
+		CreatedAt: now, UpdatedAt: now,
+	}, envelope, nil
+}
+
+// debounceUpsert inserts the pending task of a burst or, when one is still waiting, replaces its
+// payload and postpones it. The stored payload keeps the ID of the row it lives in. The conflict
+// target is the partial unique index idx_workflow_tasks_queue_debounce, which covers only pending
+// rows that still hold their debounce key, so a claimed, retried, or finished task never matches.
+const debounceUpsert = `
+INSERT INTO workflow_tasks
+    (id, queue, payload, payload_hash, status, attempts, max_attempts, available_at,
+     debounce_key, debounce_started_at, created_at, updated_at)
+VALUES (?, ?, ?::jsonb, ?, 'pending', 0, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (queue, debounce_key) WHERE debounce_key IS NOT NULL AND status = 'pending'
+DO UPDATE SET
+    payload = jsonb_set(EXCLUDED.payload, '{id}', to_jsonb(workflow_tasks.id::text)),
+    payload_hash = EXCLUDED.payload_hash,
+    max_attempts = EXCLUDED.max_attempts,
+    available_at = CASE
+        WHEN ?::double precision > 0 THEN LEAST(
+            EXCLUDED.updated_at + make_interval(secs => ?::double precision),
+            workflow_tasks.debounce_started_at + make_interval(secs => ?::double precision))
+        ELSE EXCLUDED.updated_at + make_interval(secs => ?::double precision)
+    END,
+    updated_at = EXCLUDED.updated_at
+RETURNING id`
+
+// PushTaskDebounced enqueues a debounced task with one atomic upsert and returns the ID of the
+// pending task, which is the existing one when the dispatch was merged into a waiting burst. The
+// upsert joins the caller's transaction like any other enqueue; until that transaction ends, other
+// dispatches of the same queue and key wait for it.
+func (d *PostgresDriver) PushTaskDebounced(ctx context.Context, queue string, payload []byte, debounce DebounceOptions) (string, error) {
+	debounce.Key = strings.TrimSpace(debounce.Key)
+	if err := debounce.validate(); err != nil {
+		return "", err
 	}
-	if key := strings.TrimSpace(envelope.IdempotencyKey); key != "" {
-		if len(key) > 128 {
-			return "", fmt.Errorf("workflow idempotency key is too long")
-		}
-		row.IdempotencyKey = &key
+	now := d.now()
+	row, envelope, err := d.prepareTask(queue, payload, debounce.availableAt(now, now))
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(envelope.IdempotencyKey) != "" {
+		return "", fmt.Errorf("%w: a task cannot carry both a debounce key and an idempotency key", ErrInvalidDebounce)
+	}
+	db, _ := d.enqueueDB(ctx)
+	wait, maxWait := debounce.For.Seconds(), debounce.MaxWait.Seconds()
+	var id string
+	if err := db.Raw(debounceUpsert,
+		row.ID, row.Queue, row.Payload, row.PayloadHash, row.MaxAttempts, row.AvailableAt,
+		debounce.Key, now, now, now,
+		maxWait, wait, maxWait, wait,
+	).Scan(&id).Error; err != nil {
+		return "", fmt.Errorf("upsert debounced workflow task: %w", err)
+	}
+	if id == "" {
+		return "", fmt.Errorf("upsert debounced workflow task: no task returned")
+	}
+	return id, nil
+}
+
+func (d *PostgresDriver) insert(ctx context.Context, queue string, payload []byte, availableAt time.Time) (string, error) {
+	row, envelope, err := d.prepareTask(queue, payload, availableAt)
+	if err != nil {
+		return "", err
+	}
+	if row.IdempotencyKey, err = taskIdempotencyKey(envelope); err != nil {
+		return "", err
 	}
 	db, joined := d.enqueueDB(ctx)
 	var insertErr error
@@ -239,7 +315,7 @@ func (d *PostgresDriver) insert(ctx context.Context, queue string, payload []byt
 	}
 	var existing TaskPO
 	findErr := db.
-		Where("queue = ? AND idempotency_key = ?", queue, *row.IdempotencyKey).
+		Where("queue = ? AND idempotency_key = ?", row.Queue, *row.IdempotencyKey).
 		Take(&existing).Error
 	if findErr == nil && existing.PayloadHash == row.PayloadHash {
 		return existing.ID, nil
@@ -255,6 +331,11 @@ func (d *PostgresDriver) Pop(context.Context, string) ([]byte, error) {
 	return nil, fmt.Errorf("postgres workflow driver requires lease-aware worker claims")
 }
 
+// maxClaimRounds bounds how often one Claim starts over after it met a canceled batch.
+const maxClaimRounds = 10
+
+// Claim takes the next due task of a queue. It returns ErrQueueEmpty when none is due or the queue
+// is paused.
 func (d *PostgresDriver) Claim(ctx context.Context, queue string, leaseDuration time.Duration) (*DurableClaim, error) {
 	if err := d.ensureOpen(); err != nil {
 		return nil, err
@@ -263,29 +344,89 @@ func (d *PostgresDriver) Claim(ctx context.Context, queue string, leaseDuration 
 		return nil, fmt.Errorf("workflow lease duration must be positive")
 	}
 	now := d.now()
-	var claimed *DurableClaim
-	err := d.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&TaskPO{}).
-			Where("queue = ? AND status = ? AND lease_expires_at <= ? AND cancel_requested_at IS NOT NULL", queue, taskStatusProcessing, now).
-			Updates(map[string]any{"status": taskStatusCanceled, "lease_token": "", "lease_expires_at": nil, "updated_at": now}).Error; err != nil {
-			return fmt.Errorf("recover canceled workflow tasks: %w", err)
+	recovered, err := d.recoverExpired(ctx, queue, now)
+	if err != nil {
+		return nil, err
+	}
+	// A dead-lettered task can cancel its batch, so it is counted before the next task is chosen.
+	d.sweepBatches(ctx, now, recovered)
+	for range maxClaimRounds {
+		claim, canceledBatch, err := d.claimNext(ctx, queue, leaseDuration, now)
+		if err != nil {
+			return nil, err
 		}
-		if err := tx.Model(&TaskPO{}).
-			Where("queue = ? AND status = ? AND lease_expires_at <= ? AND attempts >= max_attempts", queue, taskStatusProcessing, now).
-			Updates(map[string]any{"status": taskStatusFailed, "lease_token": "", "lease_expires_at": nil, "failed_at": now, "last_failure_code": "lease_expired", "updated_at": now}).Error; err != nil {
-			return fmt.Errorf("recover exhausted workflow tasks: %w", err)
+		if canceledBatch == "" {
+			if claim == nil {
+				return nil, ErrQueueEmpty
+			}
+			return claim, nil
+		}
+		if err := d.skipCanceledBatch(ctx, canceledBatch); err != nil {
+			return nil, err
+		}
+	}
+	return nil, ErrQueueEmpty
+}
+
+// recoverExpired ends tasks whose lease expired and that must not run again: those with a recorded
+// cancellation and those without attempts left. It reports whether it ended any.
+func (d *PostgresDriver) recoverExpired(ctx context.Context, queue string, now time.Time) (bool, error) {
+	result := d.db.WithContext(ctx).Exec(`
+		UPDATE workflow_tasks
+		SET status = CASE WHEN cancel_requested_at IS NOT NULL THEN 'canceled' ELSE 'failed' END,
+		    failed_at = CASE WHEN cancel_requested_at IS NOT NULL THEN failed_at ELSE ?::timestamptz END,
+		    last_failure_code = CASE WHEN cancel_requested_at IS NOT NULL THEN last_failure_code ELSE 'lease_expired' END,
+		    lease_token = '', lease_expires_at = NULL, updated_at = ?
+		WHERE queue = ? AND status = 'processing' AND lease_expires_at <= ?
+		  AND (cancel_requested_at IS NOT NULL OR attempts >= max_attempts)`, now, now, queue, now)
+	if result.Error != nil {
+		return false, fmt.Errorf("recover expired workflow tasks: %w", result.Error)
+	}
+	return result.RowsAffected > 0, nil
+}
+
+// claimableTasks selects the next due task of a queue. The pause condition does not refer to the
+// task, so PostgreSQL evaluates it once per query and idx_workflow_tasks_claim serves the rest.
+func claimableTasks(tx *gorm.DB, queue string, now time.Time) *gorm.DB {
+	return tx.Where("queue = ? AND cancel_requested_at IS NULL AND attempts < max_attempts", queue).
+		Where("(status = ? AND available_at <= ?) OR (status = ? AND lease_expires_at <= ?)", taskStatusPending, now, taskStatusProcessing, now).
+		Where("NOT EXISTS (SELECT 1 FROM workflow_queue_pauses AS pause WHERE pause.queue = ? AND (pause.paused_until IS NULL OR pause.paused_until > ?))", queue, now).
+		Order("available_at ASC, created_at ASC, id ASC").
+		Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
+}
+
+// errClaimedCanceledBatch rolls back a claim whose batch was canceled.
+var errClaimedCanceledBatch = errors.New("workflow batch of the claimed task is canceled")
+
+// claimNext claims one task. When the task it found belongs to a canceled batch it claims nothing
+// and returns that batch.
+func (d *PostgresDriver) claimNext(ctx context.Context, queue string, leaseDuration time.Duration, now time.Time) (claimed *DurableClaim, canceledBatch string, err error) {
+	err = d.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// The lock is its own statement: the next one must take its snapshot after the lock is held.
+		if lockErr := tx.Exec(claimLockShared, queue).Error; lockErr != nil {
+			return fmt.Errorf("lock workflow queue: %w", lockErr)
 		}
 		var row TaskPO
-		err := tx.Where("queue = ? AND cancel_requested_at IS NULL AND attempts < max_attempts", queue).
-			Where("(status = ? AND available_at <= ?) OR (status = ? AND lease_expires_at <= ?)", taskStatusPending, now, taskStatusProcessing, now).
-			Order("available_at ASC, created_at ASC, id ASC").
-			Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
-			Take(&row).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		findErr := claimableTasks(tx, queue, now).Take(&row).Error
+		if errors.Is(findErr, gorm.ErrRecordNotFound) {
 			return nil
 		}
-		if err != nil {
-			return fmt.Errorf("find claimable workflow task: %w", err)
+		if findErr != nil {
+			return fmt.Errorf("find claimable workflow task: %w", findErr)
+		}
+		batchID := ""
+		if row.BatchID != nil {
+			batchID = *row.BatchID
+			canceled, batchErr := batchCanceled(tx, batchID, true)
+			if batchErr != nil {
+				return batchErr
+			}
+			if canceled {
+				// Counting needs a stronger lock on the batch than this transaction holds, and
+				// upgrading it could deadlock, so the caller skips the task in another transaction.
+				canceledBatch = batchID
+				return errClaimedCanceledBatch
+			}
 		}
 		leaseToken := uuid.NewString()
 		expiresAt := now.Add(leaseDuration)
@@ -295,6 +436,8 @@ func (d *PostgresDriver) Claim(ctx context.Context, queue string, leaseDuration 
 				"status": taskStatusProcessing, "attempts": gorm.Expr("attempts + 1"),
 				"lease_token": leaseToken, "lease_expires_at": expiresAt,
 				"fencing_token": gorm.Expr("fencing_token + 1"), "updated_at": now,
+				// The claimed task has left its burst: the next dispatch starts a new one.
+				"debounce_key": nil,
 			})
 		if result.Error != nil {
 			return fmt.Errorf("claim workflow task: %w", result.Error)
@@ -302,24 +445,29 @@ func (d *PostgresDriver) Claim(ctx context.Context, queue string, leaseDuration 
 		if result.RowsAffected != 1 {
 			return ErrLeaseLost
 		}
-		claimed = &DurableClaim{ID: row.ID, Payload: append([]byte(nil), row.Payload...), LeaseToken: leaseToken, FencingToken: row.FencingToken + 1, Attempts: row.Attempts + 1}
+		claimed = &DurableClaim{ID: row.ID, Payload: append([]byte(nil), row.Payload...), LeaseToken: leaseToken, FencingToken: row.FencingToken + 1, Attempts: row.Attempts + 1, BatchID: batchID}
 		return nil
 	})
-	if err == nil && claimed == nil {
-		return nil, ErrQueueEmpty
+	if errors.Is(err, errClaimedCanceledBatch) {
+		return nil, canceledBatch, nil
 	}
-	return claimed, err
+	if err != nil {
+		return nil, "", err
+	}
+	return claimed, "", nil
 }
 
 func (d *PostgresDriver) Complete(ctx context.Context, claim *DurableClaim) error {
-	return d.finish(ctx, claim, taskStatusCompleted, "", nil)
+	return d.finish(ctx, claim, taskStatusCompleted, "")
 }
 
 func (d *PostgresDriver) Fail(ctx context.Context, claim *DurableClaim, cause error) error {
-	return d.finish(ctx, claim, taskStatusFailed, failureCode(cause), nil)
+	return d.finish(ctx, claim, taskStatusFailed, failureCode(cause))
 }
 
-func (d *PostgresDriver) finish(ctx context.Context, claim *DurableClaim, status, failure string, availableAt *time.Time) error {
+// finish ends a claimed task. A batch task is counted in the same transaction, so its end and the
+// batch's progress become visible together or not at all.
+func (d *PostgresDriver) finish(ctx context.Context, claim *DurableClaim, status, failure string) error {
 	if claim == nil {
 		return ErrLeaseLost
 	}
@@ -331,35 +479,68 @@ func (d *PostgresDriver) finish(ctx context.Context, claim *DurableClaim, status
 	if status == taskStatusFailed {
 		updates["failed_at"] = now
 	}
-	if availableAt != nil {
-		updates["available_at"] = *availableAt
+	db := d.db.WithContext(ctx)
+	if claim.BatchID == "" {
+		_, err := endClaimed(db, claim, status, updates, now)
+		return err
 	}
-	result := d.db.WithContext(ctx).Model(&TaskPO{}).
+	updates["batch_settled_at"] = now
+	return db.Transaction(func(tx *gorm.DB) error {
+		ended, err := endClaimed(tx, claim, status, updates, now)
+		if err != nil {
+			return err
+		}
+		return finishBatchTask(tx, claim.BatchID, ended, now)
+	})
+}
+
+// endClaimed writes the end of a claimed task and returns its final status, which is canceled when a
+// cancellation was recorded while the task ran.
+func endClaimed(db *gorm.DB, claim *DurableClaim, status string, updates map[string]any, now time.Time) (string, error) {
+	result := db.Model(&TaskPO{}).
 		Where("id = ? AND status = ? AND lease_token = ? AND fencing_token = ? AND cancel_requested_at IS NULL", claim.ID, taskStatusProcessing, claim.LeaseToken, claim.FencingToken).
 		Updates(updates)
 	if result.Error != nil {
-		return result.Error
+		return "", result.Error
 	}
-	if result.RowsAffected != 1 {
-		return d.finishCancellation(ctx, claim, now)
+	if result.RowsAffected == 1 {
+		return status, nil
 	}
-	return nil
+	return taskStatusCanceled, finishCancellation(db, claim, now)
 }
 
 func (d *PostgresDriver) Retry(ctx context.Context, claim *DurableClaim, payload []byte, availableAt time.Time, cause error) error {
 	if claim == nil {
 		return ErrLeaseLost
 	}
-	result := d.db.WithContext(ctx).Model(&TaskPO{}).
+	db := d.db.WithContext(ctx)
+	result := db.Model(&TaskPO{}).
 		Where("id = ? AND status = ? AND lease_token = ? AND fencing_token = ? AND cancel_requested_at IS NULL", claim.ID, taskStatusProcessing, claim.LeaseToken, claim.FencingToken).
 		Updates(map[string]any{"status": taskStatusPending, "payload": taskPayload(payload), "available_at": availableAt, "lease_token": "", "lease_expires_at": nil, "last_failure_code": failureCode(cause), "updated_at": d.now()})
 	if result.Error != nil {
 		return result.Error
 	}
-	if result.RowsAffected != 1 {
-		return d.finishCancellation(ctx, claim, d.now())
+	if result.RowsAffected == 1 {
+		if claim.BatchID == "" {
+			return nil
+		}
+		// A canceled batch should not stay open for the retry delay. A claim makes the same check.
+		canceled, err := batchCanceled(db, claim.BatchID, false)
+		if err != nil || !canceled {
+			return err
+		}
+		return d.skipCanceledBatch(ctx, claim.BatchID)
 	}
-	return nil
+	if claim.BatchID == "" {
+		return finishCancellation(db, claim, d.now())
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		now := d.now()
+		if err := finishCancellation(tx, claim, now); err != nil {
+			return err
+		}
+		return finishBatchTask(tx, claim.BatchID, taskStatusCanceled, now)
+	})
 }
 
 func (d *PostgresDriver) Heartbeat(ctx context.Context, claim *DurableClaim, leaseDuration time.Duration) (bool, error) {
@@ -392,28 +573,40 @@ func (d *PostgresDriver) Heartbeat(ctx context.Context, claim *DurableClaim, lea
 	return false, nil
 }
 
+// Cancel ends a pending task or records a cancellation request for a running one. A pending batch
+// task counts as skipped in the same transaction.
 func (d *PostgresDriver) Cancel(ctx context.Context, taskID string) error {
 	now := d.now()
-	result := d.db.WithContext(ctx).Model(&TaskPO{}).
-		Where("id = ? AND status IN ?", taskID, []string{taskStatusPending, taskStatusProcessing}).
-		Updates(map[string]any{
-			"cancel_requested_at": now,
-			"status":              gorm.Expr("CASE WHEN status = 'pending' THEN 'canceled' ELSE status END"),
-			"updated_at":          now,
-		})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return ErrTaskNotFound
-	}
-	return nil
+	return d.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var rows []TaskPO
+		if err := tx.Raw(`
+			UPDATE workflow_tasks
+			SET cancel_requested_at = ?,
+			    batch_settled_at = CASE WHEN status = 'pending' AND batch_id IS NOT NULL THEN ?::timestamptz ELSE batch_settled_at END,
+			    status = CASE WHEN status = 'pending' THEN 'canceled' ELSE status END,
+			    updated_at = ?
+			WHERE id = ? AND status IN ('pending', 'processing')
+			RETURNING id, status, batch_id`, now, now, now, taskID).Scan(&rows).Error; err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			return ErrTaskNotFound
+		}
+		if rows[0].BatchID == nil || rows[0].Status != taskStatusCanceled {
+			return nil
+		}
+		return finishBatchTask(tx, *rows[0].BatchID, taskStatusCanceled, now)
+	})
 }
 
-func (d *PostgresDriver) finishCancellation(ctx context.Context, claim *DurableClaim, now time.Time) error {
-	result := d.db.WithContext(ctx).Model(&TaskPO{}).
+func finishCancellation(db *gorm.DB, claim *DurableClaim, now time.Time) error {
+	updates := map[string]any{"status": taskStatusCanceled, "lease_token": "", "lease_expires_at": nil, "updated_at": now}
+	if claim.BatchID != "" {
+		updates["batch_settled_at"] = now
+	}
+	result := db.Model(&TaskPO{}).
 		Where("id = ? AND status = ? AND lease_token = ? AND fencing_token = ? AND cancel_requested_at IS NOT NULL", claim.ID, taskStatusProcessing, claim.LeaseToken, claim.FencingToken).
-		Updates(map[string]any{"status": taskStatusCanceled, "lease_token": "", "lease_expires_at": nil, "updated_at": now})
+		Updates(updates)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -459,8 +652,34 @@ func (d *PostgresDriver) Stats(ctx context.Context, queue string, now time.Time)
 	return stats, nil
 }
 
+// Clear deletes every task of a queue. Batch tasks that had not ended count as skipped.
 func (d *PostgresDriver) Clear(ctx context.Context, queue string) error {
-	return d.db.WithContext(ctx).Where("queue = ?", queue).Delete(&TaskPO{}).Error
+	now := d.now()
+	return d.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var groups []struct {
+			BatchID                    string
+			Succeeded, Failed, Skipped int
+		}
+		if err := tx.Raw(`
+			WITH cleared AS (DELETE FROM workflow_tasks WHERE queue = ? RETURNING batch_id, batch_settled_at, status)
+			SELECT batch_id,
+			       count(*) FILTER (WHERE status = 'completed') AS succeeded,
+			       count(*) FILTER (WHERE status = 'failed') AS failed,
+			       count(*) FILTER (WHERE status NOT IN ('completed', 'failed')) AS skipped
+			FROM cleared
+			WHERE batch_id IS NOT NULL AND batch_settled_at IS NULL
+			GROUP BY batch_id
+			ORDER BY batch_id`, queue).Scan(&groups).Error; err != nil {
+			return err
+		}
+		for _, group := range groups {
+			outcome := batchOutcome{succeeded: group.Succeeded, failed: group.Failed, skipped: group.Skipped}
+			if err := countBatchOutcome(tx, group.BatchID, outcome, now); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (d *PostgresDriver) Close() error { d.mu.Lock(); d.closed = true; d.mu.Unlock(); return nil }

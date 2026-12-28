@@ -10,7 +10,7 @@ import {
 import { PLUGIN_WEB_FEATURES, errorNamespace } from './plugin-web-features';
 
 const coreNamespaces =
-  'COMMON|AUTH|USER|API_KEY|ORGANIZATION|PERMISSION|ROLE|NOTIFICATION|ASSET|SETTING|USAGE|WEBHOOK|OPERATOR';
+  'COMMON|AUTH|USER|API_KEY|ORGANIZATION|PERMISSION|ROLE|NOTIFICATION|ASSET|SETTING|FEATURE|USAGE|WEBHOOK|OPERATOR';
 // A plugin feature adds codes under its own namespace only, for example `KNOWLEDGE.` for `knowledge`.
 const apiErrorCodePattern = new RegExp(
   `^(?:${[coreNamespaces, ...PLUGIN_WEB_FEATURES.map(errorNamespace)].join('|')})(?:\\.[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*)+$`

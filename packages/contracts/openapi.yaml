@@ -42,6 +42,9 @@ tags:
   - name: Operator
     description: 'Platform-operator browser session and operator-only reads and commands for the Admin
       Console (optional `operator` starter). Every response sends `Cache-Control: private, no-store`.'
+  - name: Feature Flags
+    description: Code-defined boolean feature flags and the active organization's override; members
+      read, and owners and admins write. See FEATURE_FLAGS.md.
 paths:
   /health:
     get:
@@ -611,7 +614,9 @@ paths:
     delete:
       operationId: deleteUserAccount
       summary: Delete the authenticated user's account
-      description: Deletion revokes every session of the account in the same transaction.
+      description: Deletion revokes every session of the account in the same transaction. The session
+        must come from a sign-in within the last 15 minutes; an older one gets
+        `403 AUTH.REAUTHENTICATION_REQUIRED`, and the client signs in again and repeats the request.
       tags:
         - Users
       security:
@@ -622,7 +627,12 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/AuthenticationAccountDisabled'
+          description: '`AUTH.ACCOUNT_DISABLED`, or `AUTH.REAUTHENTICATION_REQUIRED` when the session
+            is older than the recent sign-in window.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -1747,6 +1757,68 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /v1/notification-events:
+    get:
+      operationId: streamNotificationEvents
+      summary: Stream change hints for the caller's notifications
+      description: |-
+        A `text/event-stream` that tells the client when to read its notifications again. It carries
+        no notification content and has no replay log. Events:
+
+        - `snapshot` (`NotificationStatus`): sent first and again whenever events may have been
+          missed; the client refetches everything it shows;
+        - `changed` (`NotificationChangedEvent`): the caller's own notifications changed; the client
+          treats an unknown `type` like a known one;
+        - `error` (`NotificationStreamErrorEvent`): the stream failed or its session ended; nothing
+          follows.
+
+        Comment lines keep an idle connection open. The stream ends without an `error` event when it
+        reaches its maximum duration, and the client reconnects.
+      tags:
+        - Notifications
+      security:
+        - bearerSession: []
+      parameters: []
+      responses:
+        '200':
+          description: The open event stream.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              example: |+
+                event: snapshot
+                data: {"unread_count":2}
+
+                event: changed
+                data: {"type":"created","notification_id":81}
+
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          description: '`NOTIFICATION.STREAM_LIMIT_REACHED`: the caller already has the maximum number
+            of open streams.'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 0
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`NOTIFICATION.STREAM_CAPACITY_REACHED`: this API process serves no more streams.
+            `COMMON.SERVICE_UNAVAILABLE`: change delivery is disabled or disconnected.'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 0
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /v1/notification-status:
     get:
       operationId: getNotificationStatus
@@ -3730,6 +3802,418 @@ paths:
           $ref: '#/components/responses/OperatorTargetProtected'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /v1/feature-flags:
+    get:
+      operationId: listFeatureFlags
+      summary: List feature flags as the caller sees them in the active organization
+      description: Not paginated; the catalog is capped at 128 definitions. `overrides` holds the caller's
+        own override, the active organization's, and the app's, most specific first; never another
+        organization's or user's.
+      tags:
+        - Feature Flags
+      security:
+        - bearerSession: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationContext'
+      responses:
+        '200':
+          description: Every code-defined flag, in catalog order.
+          headers:
+            Cache-Control:
+              description: Always `private, no-store`.
+              schema:
+                type: string
+                const: private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeatureFlagListResponse'
+        '400':
+          $ref: '#/components/responses/OrganizationContextInvalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/feature-flags/{flag_name}/override:
+    put:
+      operationId: setOrganizationFeatureOverride
+      summary: Set the active organization's override of one flag (owner/admin)
+      description: 'Requires exactly one strong `If-Match: "feature-override-v<version>"`; version 0
+        creates the override. Every write increments the version.'
+      tags:
+        - Feature Flags
+      security:
+        - bearerSession: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationContext'
+        - $ref: '#/components/parameters/FeatureFlagName'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeatureOverrideRequest'
+      responses:
+        '200':
+          description: The stored override.
+          headers:
+            Cache-Control:
+              description: Always `private, no-store`.
+              schema:
+                type: string
+                const: private, no-store
+            ETag:
+              description: Item validator `"feature-override-v<version>"` for the next `If-Match`.
+              schema:
+                type: string
+                pattern: ^"feature-override-v(0|[1-9][0-9]{0,19})"$
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeatureOverrideResponse'
+        '400':
+          $ref: '#/components/responses/OrganizationContextInvalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: '`FEATURE.FLAG_NOT_FOUND`: the flag is not in the code-defined catalog.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '412':
+          description: '`FEATURE.OVERRIDE_VERSION_CONFLICT`: the override is not at the `If-Match` version;
+            version 0 means none is stored.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '428':
+          description: '`FEATURE.PRECONDITION_REQUIRED`: `If-Match` is absent.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      operationId: deleteOrganizationFeatureOverride
+      summary: Delete the active organization's override of one flag (owner/admin)
+      description: 'Requires exactly one strong `If-Match: "feature-override-v<version>"` naming the
+        stored version.'
+      tags:
+        - Feature Flags
+      security:
+        - bearerSession: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationContext'
+        - $ref: '#/components/parameters/FeatureFlagName'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '204':
+          description: The override is deleted; the flag falls back to the next override or its default rule.
+        '400':
+          $ref: '#/components/responses/OrganizationContextInvalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: '`FEATURE.FLAG_NOT_FOUND` for an unknown flag, or `FEATURE.OVERRIDE_NOT_FOUND` when no
+            override is stored for this owner.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '412':
+          description: '`FEATURE.OVERRIDE_VERSION_CONFLICT`: the override is not at the `If-Match` version.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '428':
+          description: '`FEATURE.PRECONDITION_REQUIRED`: `If-Match` is absent.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/operator/feature-flags:
+    get:
+      operationId: listOperatorFeatureFlags
+      summary: List feature flags with their app-wide override
+      description: Mounted only when the `feature` starter is selected. Not paginated; the catalog is
+        capped at 128 definitions. With `user_id`, flags are resolved for that user outside any
+        organization and the user's own overrides are included.
+      tags:
+        - Operator
+      security:
+        - operatorSession: []
+      parameters:
+        - $ref: '#/components/parameters/FeatureFlagUserFilter'
+      responses:
+        '200':
+          description: Every code-defined flag, in catalog order.
+          headers:
+            Cache-Control:
+              description: Always `private, no-store`.
+              schema:
+                type: string
+                const: private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeatureFlagListResponse'
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/OperatorForbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/operator/feature-flags/{flag_name}/override:
+    put:
+      operationId: setOperatorAppFeatureOverride
+      summary: Set the app-wide override of one flag
+      description: 'Mounted only when the `feature` starter is selected. Requires exactly one strong
+        `If-Match: "feature-override-v<version>"`; version 0 creates the override.'
+      tags:
+        - Operator
+      security:
+        - operatorSession: []
+      parameters:
+        - $ref: '#/components/parameters/FeatureFlagName'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/OperatorOrigin'
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeatureOverrideRequest'
+      responses:
+        '200':
+          description: The stored override.
+          headers:
+            Cache-Control:
+              description: Always `private, no-store`.
+              schema:
+                type: string
+                const: private, no-store
+            ETag:
+              description: Item validator `"feature-override-v<version>"` for the next `If-Match`.
+              schema:
+                type: string
+                pattern: ^"feature-override-v(0|[1-9][0-9]{0,19})"$
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeatureOverrideResponse'
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/OperatorForbidden'
+        '404':
+          description: '`FEATURE.FLAG_NOT_FOUND`: the flag is not in the code-defined catalog.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '412':
+          description: '`FEATURE.OVERRIDE_VERSION_CONFLICT`: the override is not at the `If-Match` version;
+            version 0 means none is stored.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '428':
+          description: '`FEATURE.PRECONDITION_REQUIRED`: `If-Match` is absent.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      operationId: deleteOperatorAppFeatureOverride
+      summary: Delete the app-wide override of one flag
+      description: 'Mounted only when the `feature` starter is selected. Requires exactly one strong
+        `If-Match: "feature-override-v<version>"` naming the stored version.'
+      tags:
+        - Operator
+      security:
+        - operatorSession: []
+      parameters:
+        - $ref: '#/components/parameters/FeatureFlagName'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/OperatorOrigin'
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '204':
+          description: The override is deleted; the flag falls back to the next override or its default rule.
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/OperatorForbidden'
+        '404':
+          description: '`FEATURE.FLAG_NOT_FOUND` for an unknown flag, or `FEATURE.OVERRIDE_NOT_FOUND` when no
+            override is stored for this owner.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '412':
+          description: '`FEATURE.OVERRIDE_VERSION_CONFLICT`: the override is not at the `If-Match` version.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '428':
+          description: '`FEATURE.PRECONDITION_REQUIRED`: `If-Match` is absent.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/operator/feature-flags/{flag_name}/user-overrides/{user_id}:
+    put:
+      operationId: setOperatorUserFeatureOverride
+      summary: Set one user's override of one flag
+      description: 'Mounted only when the `feature` starter is selected. A user override wins over every
+        organization and app override for that user. Requires exactly one strong `If-Match:
+        "feature-override-v<version>"`; version 0 creates the override.'
+      tags:
+        - Operator
+      security:
+        - operatorSession: []
+      parameters:
+        - $ref: '#/components/parameters/FeatureFlagName'
+        - $ref: '#/components/parameters/OperatorUserID'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/OperatorOrigin'
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeatureOverrideRequest'
+      responses:
+        '200':
+          description: The stored override.
+          headers:
+            Cache-Control:
+              description: Always `private, no-store`.
+              schema:
+                type: string
+                const: private, no-store
+            ETag:
+              description: Item validator `"feature-override-v<version>"` for the next `If-Match`.
+              schema:
+                type: string
+                pattern: ^"feature-override-v(0|[1-9][0-9]{0,19})"$
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeatureOverrideResponse'
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/OperatorForbidden'
+        '404':
+          description: '`FEATURE.FLAG_NOT_FOUND` for an unknown flag, or `USER.NOT_FOUND` when the user does
+            not exist.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '412':
+          description: '`FEATURE.OVERRIDE_VERSION_CONFLICT`: the override is not at the `If-Match` version;
+            version 0 means none is stored.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '428':
+          description: '`FEATURE.PRECONDITION_REQUIRED`: `If-Match` is absent.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      operationId: deleteOperatorUserFeatureOverride
+      summary: Delete one user's override of one flag
+      description: 'Mounted only when the `feature` starter is selected. Requires exactly one strong
+        `If-Match: "feature-override-v<version>"` naming the stored version.'
+      tags:
+        - Operator
+      security:
+        - operatorSession: []
+      parameters:
+        - $ref: '#/components/parameters/FeatureFlagName'
+        - $ref: '#/components/parameters/OperatorUserID'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/OperatorOrigin'
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '204':
+          description: The override is deleted; the flag falls back to the next override or its default rule.
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/OperatorForbidden'
+        '404':
+          description: '`FEATURE.FLAG_NOT_FOUND` for an unknown flag, or `FEATURE.OVERRIDE_NOT_FOUND` when no
+            override is stored for this owner.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '412':
+          description: '`FEATURE.OVERRIDE_VERSION_CONFLICT`: the override is not at the `If-Match` version.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '428':
+          description: '`FEATURE.PRECONDITION_REQUIRED`: `If-Match` is absent.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 components:
   securitySchemes:
     bearerSession:
@@ -3964,6 +4448,23 @@ components:
       schema:
         type: string
         minLength: 1
+    FeatureFlagName:
+      name: flag_name
+      in: path
+      required: true
+      description: Code-defined flag name, such as `billing.new_checkout`.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 96
+        pattern: ^[a-z][a-z0-9]*(?:_[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:_[a-z0-9]+)*)*$
+    FeatureFlagUserFilter:
+      name: user_id
+      in: query
+      required: false
+      description: Resolve flags for this user and include the user's own overrides.
+      schema:
+        $ref: '#/components/schemas/PositiveID'
   responses:
     Forbidden:
       description: The caller is authenticated but not allowed to perform this operation.
@@ -4277,6 +4778,7 @@ components:
         - AUTH.PASSWORD_RESET_TOKEN_INVALID
         - AUTH.PASSWORD_RESET_TOKEN_EXPIRED
         - AUTH.MFA_REQUIRED
+        - AUTH.REAUTHENTICATION_REQUIRED
         - AUTH.MFA_INVALID_CODE
         - AUTH.MFA_CHALLENGE_INVALID
         - AUTH.MFA_ALREADY_ENABLED
@@ -4312,6 +4814,8 @@ components:
         - NOTIFICATION.NOT_FOUND
         - NOTIFICATION.IDEMPOTENCY_CONFLICT
         - NOTIFICATION.INVALID_CHANNEL
+        - NOTIFICATION.STREAM_LIMIT_REACHED
+        - NOTIFICATION.STREAM_CAPACITY_REACHED
         - ASSET.NOT_FOUND
         - ASSET.NOT_READY
         - ASSET.IDEMPOTENCY_CONFLICT
@@ -4342,6 +4846,10 @@ components:
         - OPERATOR.ORIGIN_REJECTED
         - OPERATOR.CSRF_REJECTED
         - OPERATOR.TARGET_PROTECTED
+        - FEATURE.FLAG_NOT_FOUND
+        - FEATURE.OVERRIDE_NOT_FOUND
+        - FEATURE.OVERRIDE_VERSION_CONFLICT
+        - FEATURE.PRECONDITION_REQUIRED
     FieldErrors:
       type: object
       additionalProperties:
@@ -5596,9 +6104,12 @@ components:
         - expired
     OrganizationInvitationEmailSendStatus:
       type: string
-      description: Outcome of the synchronous provider request only; not a delivery receipt.
+      description: >-
+        Outcome of the hand-off made by this request; not a delivery receipt. "queued" means a
+        background worker sends the message and retries failures.
       enum:
         - accepted_by_provider
+        - queued
         - failed
         - not_configured
     OrganizationInvitation:
@@ -6012,6 +6523,37 @@ components:
         unread_count:
           type: integer
           minimum: 0
+    NotificationChangedEvent:
+      description: Data of a `changed` event on the notification stream.
+      type: object
+      required:
+        - type
+      properties:
+        type:
+          description: Clients treat a value they do not know as a change.
+          type: string
+          enum:
+            - created
+            - updated
+            - read_through
+            - deleted
+        notification_id:
+          description: The changed notification, or the high-water mark of `read_through`.
+          type: integer
+          minimum: 1
+    NotificationStreamErrorEvent:
+      description: Data of the terminal `error` event on the notification stream.
+      type: object
+      required:
+        - error_code
+        - message
+      properties:
+        error_code:
+          $ref: '#/components/schemas/ErrorCode'
+        message:
+          type: string
+        request_id:
+          type: string
     NotificationStatusResponse:
       type: object
       additionalProperties: false
@@ -7308,3 +7850,122 @@ components:
         - text/plain
         - text/csv
       description: Media types the starter asset policy accepts.
+    FeatureRule:
+      type: object
+      additionalProperties: false
+      description: The code-defined default of a flag. `percentage` is present only for the `percentage` kind.
+      required:
+        - kind
+      properties:
+        kind:
+          type: string
+          enum:
+            - off
+            - on
+            - percentage
+        percentage:
+          type: integer
+          minimum: 0
+          maximum: 100
+    FeatureOverride:
+      type: object
+      additionalProperties: false
+      required:
+        - flag
+        - scope
+        - enabled
+        - version
+        - updated_by
+        - updated_at
+      properties:
+        flag:
+          type: string
+          minLength: 1
+          maxLength: 96
+        scope:
+          type: string
+          enum:
+            - app
+            - organization
+            - user
+        enabled:
+          type: boolean
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+        updated_by:
+          description: User who last wrote the override; `null` when written by code without an actor.
+          oneOf:
+            - $ref: '#/components/schemas/PositiveID'
+            - type: 'null'
+        updated_at:
+          type: string
+          format: date-time
+    FeatureFlag:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - description
+        - default
+        - enabled
+        - overrides
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 96
+        description:
+          type: string
+          maxLength: 240
+        default:
+          $ref: '#/components/schemas/FeatureRule'
+        enabled:
+          type: boolean
+          description: The resolved value for the caller (or for the operator's `user_id`).
+        overrides:
+          type: array
+          maxItems: 3
+          description: Stored overrides that can decide the flag, most specific first.
+          items:
+            $ref: '#/components/schemas/FeatureOverride'
+    FeatureOverrideRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - enabled
+      properties:
+        enabled:
+          type: boolean
+    FeatureOverrideResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+        - data
+      properties:
+        code:
+          const: 0
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/FeatureOverride'
+    FeatureFlagListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+        - data
+      properties:
+        code:
+          const: 0
+        message:
+          type: string
+        data:
+          type: array
+          maxItems: 128
+          items:
+            $ref: '#/components/schemas/FeatureFlag'

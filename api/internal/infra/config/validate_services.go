@@ -5,6 +5,7 @@ package config
 import (
 	"fmt"
 	"net/url"
+	"reflect"
 	"strings"
 	"time"
 	"unicode"
@@ -37,23 +38,50 @@ func validateAIConfig(aiConfig AIConfig, production bool) error {
 	if !validAIIdentifier(strings.TrimSpace(aiConfig.DefaultModel), 256) {
 		return fmt.Errorf("AI_DEFAULT_MODEL must be an explicit valid provider model identifier when AI is enabled")
 	}
-	if provider != "openai" {
+	switch provider {
+	case "openai":
+		if strings.TrimSpace(aiConfig.OpenAI.APIKey) == "" {
+			return fmt.Errorf("OPENAI_API_KEY is required when AI_ENABLED is true and AI_DEFAULT_PROVIDER is openai")
+		}
+	case "anthropic":
+		if strings.TrimSpace(aiConfig.Anthropic.APIKey) == "" {
+			return fmt.Errorf("ANTHROPIC_API_KEY is required when AI_ENABLED is true and AI_DEFAULT_PROVIDER is anthropic")
+		}
+	default:
 		return fmt.Errorf("AI_DEFAULT_PROVIDER %q is not registered by this scaffold", provider)
 	}
-	if strings.TrimSpace(aiConfig.OpenAI.APIKey) == "" {
-		return fmt.Errorf("OPENAI_API_KEY is required when AI_ENABLED is true and AI_DEFAULT_PROVIDER is openai")
+	// A provider with a key is registered even when it is not the default, so its URL counts too.
+	if strings.TrimSpace(aiConfig.OpenAI.APIKey) != "" {
+		if _, err := validateAIBaseURL("OPENAI_BASE_URL", aiConfig.OpenAI.BaseURL, production); err != nil {
+			return err
+		}
 	}
-	endpoint, err := url.Parse(strings.TrimSpace(aiConfig.OpenAI.BaseURL))
-	if err != nil || !endpoint.IsAbs() || endpoint.Host == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" {
-		return fmt.Errorf("OPENAI_BASE_URL must be an absolute http or https URL without credentials, query, or fragment")
-	}
-	if endpoint.Scheme != "https" && endpoint.Scheme != "http" {
-		return fmt.Errorf("OPENAI_BASE_URL must use http or https")
-	}
-	if production && endpoint.Scheme != "https" {
-		return fmt.Errorf("OPENAI_BASE_URL must use https in production")
+	if strings.TrimSpace(aiConfig.Anthropic.APIKey) != "" {
+		endpoint, err := validateAIBaseURL("ANTHROPIC_BASE_URL", aiConfig.Anthropic.BaseURL, production)
+		if err != nil {
+			return err
+		}
+		if strings.HasSuffix(strings.TrimRight(endpoint.Path, "/"), "/v1") {
+			return fmt.Errorf("ANTHROPIC_BASE_URL must not end in /v1, which the adapter adds")
+		}
 	}
 	return nil
+}
+
+// validateAIBaseURL returns errors that name the key and never the value, which could hold a
+// credential.
+func validateAIBaseURL(key, raw string, production bool) (*url.URL, error) {
+	endpoint, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || !endpoint.IsAbs() || endpoint.Host == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" {
+		return nil, fmt.Errorf("%s must be an absolute http or https URL without credentials, query, or fragment", key)
+	}
+	if endpoint.Scheme != "https" && endpoint.Scheme != "http" {
+		return nil, fmt.Errorf("%s must use http or https", key)
+	}
+	if production && endpoint.Scheme != "https" {
+		return nil, fmt.Errorf("%s must use https in production", key)
+	}
+	return endpoint, nil
 }
 
 func validAIIdentifier(value string, maxBytes int) bool {
@@ -150,11 +178,17 @@ func validateAssetConfig(asset AssetConfig, selected, localTransfers bool) error
 
 func validateWebhookConfig(cfg *Config, selected bool) error {
 	webhook := cfg.Webhook
-	if !selected && webhook == (WebhookConfig{}) {
+	if !selected && reflect.DeepEqual(webhook, WebhookConfig{}) {
 		return nil
 	}
-	if selected && len(strings.TrimSpace(webhook.EncryptionKey)) < 32 {
-		return fmt.Errorf("WEBHOOK_ENCRYPTION_KEY must be at least 32 characters when the webhook starter is selected")
+	if selected && len(strings.TrimSpace(webhook.EncryptionKey)) < minEncryptionKeyLength {
+		return fmt.Errorf("WEBHOOK_ENCRYPTION_KEY must be at least %d characters when the webhook starter is selected", minEncryptionKeyLength)
+	}
+	if err := validatePreviousEncryptionKeys(
+		"WEBHOOK_PREVIOUS_ENCRYPTION_KEYS", "WEBHOOK_ENCRYPTION_KEY",
+		webhook.EncryptionKey, webhook.PreviousEncryptionKeys,
+	); err != nil {
+		return err
 	}
 	if webhook.RequestTimeout <= 0 || webhook.RequestTimeout > 30*time.Second {
 		return fmt.Errorf("WEBHOOK_REQUEST_TIMEOUT must be greater than 0 and no more than 30s")

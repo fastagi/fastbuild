@@ -33,6 +33,12 @@ export interface NotificationStatus {
   unread_count: number;
 }
 
+/** Data of a `changed` stream event. It names a change and carries no notification content. */
+export interface NotificationChange {
+  type: 'created' | 'updated' | 'read_through' | 'deleted';
+  notification_id?: number;
+}
+
 export interface NotificationReadStateResult {
   updated_count: number;
   unread_count: number;

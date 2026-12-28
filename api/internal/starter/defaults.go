@@ -11,6 +11,7 @@ import (
 	"github.com/fastagi/fastbuild/api/internal/modules/apikey"
 	"github.com/fastagi/fastbuild/api/internal/modules/asset"
 	"github.com/fastagi/fastbuild/api/internal/modules/audit"
+	"github.com/fastagi/fastbuild/api/internal/modules/feature"
 	"github.com/fastagi/fastbuild/api/internal/modules/notification"
 	"github.com/fastagi/fastbuild/api/internal/modules/operator"
 	"github.com/fastagi/fastbuild/api/internal/modules/organization"
@@ -36,6 +37,7 @@ var ProviderSet = wire.NewSet(
 	usage.ProviderSet,
 	webhook.ProviderSet,
 	operator.ProviderSet,
+	feature.ProviderSet,
 	// fastbuild:slot api.starter.providers
 	wire.Struct(new(Handlers), "*"),
 	NewConfiguredRegistry,
@@ -57,6 +59,7 @@ type Handlers struct {
 	Usage        *usage.Handler
 	Webhook      *webhook.Handler
 	Operator     *operator.Handler
+	Feature      *feature.Handler
 	// fastbuild:slot api.starter.handlers
 }
 
@@ -104,6 +107,7 @@ func OptionalManifests(handlers *Handlers) []assembly.StarterManifest {
 		usage.NewStarterManifest(h.Usage),
 		webhook.NewStarterManifest(h.Webhook),
 		operator.NewStarterManifest(h.Operator),
+		feature.NewStarterManifest(h.Feature),
 		// fastbuild:slot api.starter.manifests
 	}
 }
@@ -175,6 +179,10 @@ var coreMigrations = []string{
 	"2026_07_31_000000_create_workflow_tasks_table",
 	"2026_10_11_000000_create_rate_limit_buckets_table",
 	"2026_12_06_000000_create_workflow_runs_tables",
+	"2026_12_26_000000_create_locks_table",
+	"2026_12_26_010000_add_workflow_task_debounce",
+	"2026_12_27_030000_create_workflow_batches_table",
+	"2026_12_27_040000_create_workflow_queue_pauses_table",
 }
 
 func registerCoreMigrations(registry *Registry) error {

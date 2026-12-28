@@ -91,6 +91,12 @@ func initDB(cfg *config.Config) (*gorm.DB, error) {
 	return db, nil
 }
 
+// PostgresDSN returns the connection string of the configured database, for a component that needs
+// its own dedicated connection outside the pool. It contains the password: never log it.
+func PostgresDSN(cfg *config.Config) (string, error) {
+	return postgresDSN(cfg)
+}
+
 func postgresDSN(cfg *config.Config) (string, error) {
 	if err := cfg.ValidateDatabase(); err != nil {
 		return "", err

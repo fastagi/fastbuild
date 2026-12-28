@@ -2,6 +2,7 @@ import 'server-only';
 
 import type { AuthUser } from '@/features/auth/types';
 import type {
+  NotificationChange,
   NotificationFilter,
   NotificationItem,
   NotificationPage,
@@ -17,6 +18,8 @@ interface MockNotificationState {
 
 let nextNotificationId = 1;
 const states = new Map<string, MockNotificationState>();
+type ChangeListener = (change: NotificationChange) => void;
+const listeners = new Map<string, Set<ChangeListener>>();
 
 export const mockNotificationStore = {
   list(
@@ -53,6 +56,7 @@ export const mockNotificationStore = {
     if (!item) return null;
     item.is_read = isRead;
     item.read_at = isRead ? new Date().toISOString() : null;
+    notify(user, { type: 'updated', notification_id: notificationId });
     return cloneNotification(item);
   },
 
@@ -67,6 +71,7 @@ export const mockNotificationStore = {
         updatedCount += 1;
       }
     }
+    if (updatedCount > 0) notify(user, { type: 'read_through', notification_id: throughId });
     return {
       updated_count: updatedCount,
       unread_count: state.items.filter(item => !item.is_read).length,
@@ -85,11 +90,26 @@ export const mockNotificationStore = {
     return { ...preference };
   },
 
+  /** Report changes to one user's notifications until the returned function is called. */
+  subscribe(user: AuthUser, listener: ChangeListener): () => void {
+    const own = listeners.get(user.id) ?? new Set();
+    listeners.set(user.id, own.add(listener));
+    return () => {
+      own.delete(listener);
+      if (own.size === 0 && listeners.get(user.id) === own) listeners.delete(user.id);
+    };
+  },
+
   reset(): void {
     states.clear();
+    listeners.clear();
     nextNotificationId = 1;
   },
 };
+
+function notify(user: AuthUser, change: NotificationChange): void {
+  listeners.get(user.id)?.forEach(listener => listener(change));
+}
 
 function stateFor(user: AuthUser): MockNotificationState {
   const existing = states.get(user.id);

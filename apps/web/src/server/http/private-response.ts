@@ -1,6 +1,8 @@
 import 'server-only';
 
 const PRIVATE_NO_STORE = 'private, no-store';
+/** Keeps Next.js and intermediaries from compressing, and so buffering, an event stream. */
+export const PRIVATE_EVENT_STREAM_CACHE_CONTROL = `${PRIVATE_NO_STORE}, no-transform`;
 
 export function privateNoStoreHeaders(
   initial?: HeadersInit,
@@ -18,7 +20,9 @@ export function privateNoStoreResponse<T extends Response>(
   response: T,
   varyBy: readonly string[] = []
 ): T {
-  response.headers.set('cache-control', PRIVATE_NO_STORE);
+  if (response.headers.get('cache-control') !== PRIVATE_EVENT_STREAM_CACHE_CONTROL) {
+    response.headers.set('cache-control', PRIVATE_NO_STORE);
+  }
   for (const name of varyBy) {
     addVary(response.headers, name);
   }

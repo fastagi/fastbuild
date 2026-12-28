@@ -12,6 +12,9 @@ type AuthenticationIdentity struct {
 	Username  string
 	SessionID string
 	Audience  SessionAudience
+	// AuthenticatedAt is when the holder last proved who they are by signing in. Refreshing a
+	// session does not move it. It is nil for sessions issued before the value was recorded.
+	AuthenticatedAt *time.Time
 }
 
 // SessionAudience records which sign-in surface issued a session. A surface accepts only sessions
@@ -26,6 +29,14 @@ const (
 // SessionAuthenticator resolves one opaque bearer credential against current persistence.
 type SessionAuthenticator interface {
 	Authenticate(ctx context.Context, credential string) (*AuthenticationIdentity, error)
+}
+
+// SessionVerifier tells a long-lived response whether the session that opened it is still valid.
+type SessionVerifier interface {
+	// VerifySession returns nil while the session is active, ErrAuthenticationRequired once it is
+	// revoked or expired, and ErrAccountDisabled when its user is disabled. It is read-only: unlike
+	// Authenticate it does not count as activity, so an open stream cannot keep an idle session alive.
+	VerifySession(ctx context.Context, sessionID string) error
 }
 
 // AuthenticationSessionMaintainer owns bounded retention cleanup for terminal sessions and for

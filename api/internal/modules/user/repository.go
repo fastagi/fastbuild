@@ -347,7 +347,12 @@ func (r *repository) ResetPasswordWithToken(ctx context.Context, tokenHash strin
 			return domain.ErrPasswordResetTokenExpired
 		}
 
-		if err := tx.Model(&UserPO{}).Where("id = ?", token.UserID).Update("password", passwordHash).Error; err != nil {
+		// Completing a reset proves the mailbox belongs to whoever now holds the account.
+		passwordUpdate := map[string]any{
+			"password":          passwordHash,
+			"email_verified_at": gorm.Expr("COALESCE(email_verified_at, ?)", now),
+		}
+		if err := tx.Model(&UserPO{}).Where("id = ?", token.UserID).Updates(passwordUpdate).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return domain.ErrUserNotFound
 			}

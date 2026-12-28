@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/fastagi/fastbuild/api/internal/domain"
+	infradatabase "github.com/fastagi/fastbuild/api/internal/infra/database"
 )
 
 type repository struct {
@@ -79,6 +80,19 @@ func (r *repository) Revoke(
 		return false, err
 	}
 	return false, nil
+}
+
+// CredentialRevokerName identifies API keys in the user starter's credential policy.
+func (r *repository) CredentialRevokerName() string { return "api_key" }
+
+// RevokeUserCredentials revokes every active key of a user inside the caller's transaction.
+func (r *repository) RevokeUserCredentials(ctx context.Context, userID uint, now time.Time) error {
+	if r == nil || r.db == nil {
+		return domain.ErrServiceUnavailable
+	}
+	return infradatabase.ResolveContextDB(ctx, r.db).Model(&APIKeyPO{}).
+		Where("user_id = ? AND revoked_at IS NULL", userID).
+		Updates(map[string]any{"revoked_at": now, "updated_at": now}).Error
 }
 
 func (r *repository) RecordUse(

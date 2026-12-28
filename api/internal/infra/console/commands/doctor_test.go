@@ -65,6 +65,24 @@ func TestAuditDoctorTreatsProviderModelIDsAsOpaque(t *testing.T) {
 	}
 }
 
+func TestAuditDoctorChecksTheAnthropicKey(t *testing.T) {
+	path := writeDoctorEnvExample(t, "APP_NAME=FastBuild\n")
+	cfg := healthyDoctorConfig()
+	cfg.AI.Enabled = true
+	cfg.AI.DefaultProvider = "anthropic"
+	cfg.AI.DefaultModel = "claude-opus-5-6"
+
+	report := auditDoctor(path, func() (*config.Config, error) { return cfg, nil }, nil)
+	if !report.has(checkWarning, "ANTHROPIC_API_KEY is empty") {
+		t.Fatalf("missing key warning absent from report: %#v", report.checks)
+	}
+	cfg.AI.Anthropic.APIKey = "test-key"
+	report = auditDoctor(path, func() (*config.Config, error) { return cfg, nil }, nil)
+	if !report.has(checkOK, "ANTHROPIC_API_KEY is set") {
+		t.Fatalf("key check absent from report: %#v", report.checks)
+	}
+}
+
 func TestAuditDoctorWarnsForProviderWithoutBuiltInAdapter(t *testing.T) {
 	path := writeDoctorEnvExample(t, "APP_NAME=FastBuild\n")
 	cfg := healthyDoctorConfig()

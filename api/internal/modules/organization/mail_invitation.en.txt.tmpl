@@ -1,0 +1,9 @@
+{{define "content"}}Organization invitation
+
+You have been invited to join {{.Data.OrganizationName}} as {{.Data.Role}}.
+
+Sign in with this email address and enter the one-time token below:
+
+{{.Data.Token}}
+
+This invitation expires at {{.Data.ExpiresAt}}.{{end}}

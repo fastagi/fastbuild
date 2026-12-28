@@ -538,14 +538,14 @@ func (s *service) dispatch(ctx context.Context, claim claimedDelivery) (bool, er
 	if claim.DestinationHash != claim.CurrentDestinationHash {
 		return s.completeDispatch(ctx, claim, sendResult{FailureCode: "WEBHOOK.ROUTE_CHANGED"}, started)
 	}
-	current, err := s.secrets.Decrypt(claim.SecretCiphertext)
+	current, err := s.decryptSigningSecret(ctx, claim.EndpointID, endpointSecretColumn, claim.SecretCiphertext)
 	if err != nil {
 		return false, err
 	}
 	defer clear(current)
 	var previous []byte
 	if claim.PreviousSecretCiphertext != "" && claim.PreviousSecretExpires != nil && started.Before(*claim.PreviousSecretExpires) {
-		previous, err = s.secrets.Decrypt(claim.PreviousSecretCiphertext)
+		previous, err = s.decryptSigningSecret(ctx, claim.EndpointID, endpointPreviousSecretColumn, claim.PreviousSecretCiphertext)
 		if err != nil {
 			return false, err
 		}

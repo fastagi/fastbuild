@@ -470,6 +470,133 @@ func TestValidate_EmailConfigurationIsCompleteAndBounded(t *testing.T) {
 	}
 }
 
+func TestValidate_MailDriverSelectionAndTransportSettings(t *testing.T) {
+	smtp := func(edit func(*EmailConfig)) EmailConfig {
+		cfg := EmailConfig{
+			Driver:         MailDriverSMTP,
+			From:           "Acme <noreply@example.com>",
+			RequestTimeout: 10 * time.Second,
+			SMTP:           SMTPConfig{Host: "smtp.example.com", Port: 587, Username: "mailer", Password: "secret", Encryption: SMTPEncryptionSTARTTLS},
+		}
+		if edit != nil {
+			edit(&cfg)
+		}
+		return cfg
+	}
+	tests := []struct {
+		name    string
+		env     string
+		config  EmailConfig
+		wantErr string
+	}{
+		{name: "smtp", env: "production", config: smtp(nil)},
+		{name: "smtp implicit tls without auth", env: "production", config: smtp(func(c *EmailConfig) {
+			c.SMTP = SMTPConfig{Host: "10.0.0.5", Port: 465, Encryption: SMTPEncryptionTLS}
+		})},
+		{name: "smtp brand settings", env: "production", config: smtp(func(c *EmailConfig) {
+			c.ReplyTo, c.SupportAddress, c.BaseURL, c.DefaultLocale = "help@example.com", "Help <help@example.com>", "https://app.example.com", "zh-Hans"
+		})},
+		{name: "explicit resend", env: "production", config: EmailConfig{
+			Driver: MailDriverResend, From: "noreply@example.com", ResendAPIKey: "resend-key", RequestTimeout: time.Second,
+		}},
+		{name: "log in development", env: "development", config: EmailConfig{Driver: MailDriverLog, RequestTimeout: time.Second}},
+		{name: "local catcher in development", env: "development", config: smtp(func(c *EmailConfig) {
+			c.SMTP = SMTPConfig{Host: "localhost", Port: 1025, Username: "u", Password: "p", Encryption: SMTPEncryptionNone}
+		})},
+		{name: "unknown driver", env: "production", config: EmailConfig{Driver: "sendmail"}, wantErr: "MAIL_DRIVER"},
+		{name: "explicit resend without key", env: "production", config: EmailConfig{
+			Driver: MailDriverResend, RequestTimeout: time.Second,
+		}, wantErr: "RESEND_API_KEY"},
+		{name: "log in production", env: "production", config: EmailConfig{Driver: MailDriverLog, RequestTimeout: time.Second}, wantErr: "MAIL_DRIVER=log"},
+		{name: "smtp without sender", env: "production", config: smtp(func(c *EmailConfig) { c.From = "" }), wantErr: "MAIL_FROM"},
+		{name: "smtp invalid sender", env: "production", config: smtp(func(c *EmailConfig) { c.From = "nope" }), wantErr: "MAIL_FROM"},
+		{name: "smtp without host", env: "production", config: smtp(func(c *EmailConfig) { c.SMTP.Host = "" }), wantErr: "SMTP_HOST"},
+		{name: "smtp host with a port", env: "production", config: smtp(func(c *EmailConfig) { c.SMTP.Host = "smtp.example.com:587" }), wantErr: "SMTP_HOST"},
+		{name: "smtp bad port", env: "production", config: smtp(func(c *EmailConfig) { c.SMTP.Port = 70000 }), wantErr: "SMTP_PORT"},
+		{name: "smtp bad encryption", env: "production", config: smtp(func(c *EmailConfig) { c.SMTP.Encryption = "ssl" }), wantErr: "SMTP_ENCRYPTION"},
+		{name: "smtp plain in production", env: "production", config: smtp(func(c *EmailConfig) {
+			c.SMTP = SMTPConfig{Host: "smtp.example.com", Port: 25, Encryption: SMTPEncryptionNone}
+		}), wantErr: "SMTP_ENCRYPTION=none"},
+		{name: "smtp credentials without encryption", env: "development", config: smtp(func(c *EmailConfig) {
+			c.SMTP.Encryption = SMTPEncryptionNone
+		}), wantErr: "SMTP_USERNAME and SMTP_PASSWORD need"},
+		{name: "smtp username without password", env: "production", config: smtp(func(c *EmailConfig) { c.SMTP.Password = "" }), wantErr: "SMTP_USERNAME and SMTP_PASSWORD"},
+		{name: "smtp zero timeout", env: "production", config: smtp(func(c *EmailConfig) { c.RequestTimeout = 0 }), wantErr: "MAIL_REQUEST_TIMEOUT"},
+		{name: "invalid reply-to", env: "production", config: smtp(func(c *EmailConfig) { c.ReplyTo = "nope" }), wantErr: "MAIL_REPLY_TO"},
+		{name: "invalid support address", env: "production", config: smtp(func(c *EmailConfig) { c.SupportAddress = "nope" }), wantErr: "MAIL_SUPPORT_ADDRESS"},
+		{name: "relative base URL", env: "production", config: smtp(func(c *EmailConfig) { c.BaseURL = "/app" }), wantErr: "MAIL_BASE_URL"},
+		{name: "invalid locale", env: "production", config: smtp(func(c *EmailConfig) { c.DefaultLocale = "english!" }), wantErr: "MAIL_DEFAULT_LOCALE"},
+		{name: "short queue key", env: "production", config: smtp(func(c *EmailConfig) { c.QueueEncryptionKey = "short" }), wantErr: "MAIL_QUEUE_ENCRYPTION_KEY"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := baseValidConfig(tt.env)
+			cfg.Email = tt.config
+			err := validate(cfg)
+			if tt.wantErr == "" && err != nil {
+				t.Fatalf("validate() error = %v", err)
+			}
+			if tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Fatalf("validate() error = %v, want %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestValidate_DurableMailQueueNeedsAnEncryptionKeyInProduction(t *testing.T) {
+	configured := EmailConfig{From: "noreply@example.com", ResendAPIKey: "resend-key", RequestTimeout: time.Second}
+	tests := []struct {
+		name    string
+		env     string
+		queue   string
+		edit    func(*EmailConfig)
+		wantErr bool
+	}{
+		{name: "production postgres queue without key", env: "production", queue: "postgres", wantErr: true},
+		{name: "production postgres queue with key", env: "production", queue: "postgres", edit: func(c *EmailConfig) {
+			c.QueueEncryptionKey = strings.Repeat("k", 32)
+		}},
+		{name: "production sync queue", env: "production", queue: "sync"},
+		{name: "development postgres queue", env: "development", queue: "postgres"},
+		{name: "production postgres queue without mail", env: "production", queue: "postgres", edit: func(c *EmailConfig) {
+			*c = EmailConfig{}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			emailConfig := configured
+			if tt.edit != nil {
+				tt.edit(&emailConfig)
+			}
+			err := validateEmailConfig(emailConfig, tt.env == "production", tt.queue)
+			if tt.wantErr && (err == nil || !strings.Contains(err.Error(), "MAIL_QUEUE_ENCRYPTION_KEY")) {
+				t.Fatalf("validate() error = %v, want MAIL_QUEUE_ENCRYPTION_KEY", err)
+			}
+			if !tt.wantErr && err != nil {
+				t.Fatalf("validate() error = %v", err)
+			}
+		})
+	}
+}
+
+func TestEmailConfigResolvedDriver(t *testing.T) {
+	tests := []struct {
+		config EmailConfig
+		want   string
+	}{
+		{EmailConfig{}, ""},
+		{EmailConfig{From: "noreply@example.com", ResendAPIKey: "key"}, MailDriverResend},
+		{EmailConfig{Driver: " SMTP ", ResendAPIKey: "key"}, MailDriverSMTP},
+		{EmailConfig{Driver: MailDriverLog}, MailDriverLog},
+	}
+	for _, tt := range tests {
+		if got := tt.config.ResolvedDriver(); got != tt.want || tt.config.Enabled() != (tt.want != "") {
+			t.Errorf("ResolvedDriver(%+v) = %q, want %q", tt.config, got, tt.want)
+		}
+	}
+}
+
 func TestValidate_OrganizationInvitationTTLWhenStarterIsSelected(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -680,6 +807,21 @@ func TestValidate_RejectsInvalidServerTransportBudgets(t *testing.T) {
 			},
 			want: "SERVER_WRITE_TIMEOUT",
 		},
+		{
+			name: "negative stream limit",
+			edit: func(cfg *Config) { cfg.Middleware.StreamMaxDuration = -time.Minute },
+			want: "MIDDLEWARE_STREAM_MAX_DURATION",
+		},
+		{
+			name: "stream limit below one second",
+			edit: func(cfg *Config) { cfg.Middleware.StreamMaxDuration = 500 * time.Millisecond },
+			want: "MIDDLEWARE_STREAM_MAX_DURATION",
+		},
+		{
+			name: "stream limit above the hard maximum",
+			edit: func(cfg *Config) { cfg.Middleware.StreamMaxDuration = MaxStreamMaxDuration + time.Second },
+			want: "MIDDLEWARE_STREAM_MAX_DURATION",
+		},
 	}
 
 	for _, tt := range tests {
@@ -692,6 +834,57 @@ func TestValidate_RejectsInvalidServerTransportBudgets(t *testing.T) {
 				t.Fatalf("expected %s error, got %v", tt.want, err)
 			}
 		})
+	}
+}
+
+func TestValidate_RealtimeConfig(t *testing.T) {
+	const listenDSN = "postgres://app:hunter2@db.internal:5432/app"
+	tests := []struct {
+		name     string
+		realtime RealtimeConfig
+		want     string
+	}{
+		{name: "defaults"},
+		{name: "every value", realtime: RealtimeConfig{
+			Driver: RealtimeDriverPostgres, ListenDSN: listenDSN + "?sslmode=verify-full",
+			MaxStreams: 1, MaxStreamsPerUser: 1, SessionCheckInterval: time.Second,
+		}},
+		{name: "memory", realtime: RealtimeConfig{Driver: RealtimeDriverMemory}},
+		{name: "disabled", realtime: RealtimeConfig{Driver: RealtimeDriverDisabled}},
+		{name: "unknown driver", realtime: RealtimeConfig{Driver: "redis"}, want: "REALTIME_DRIVER"},
+		{name: "keyword DSN", realtime: RealtimeConfig{ListenDSN: "host=db password=hunter2"}, want: "REALTIME_LISTEN_DSN"},
+		{name: "malformed DSN", realtime: RealtimeConfig{ListenDSN: "postgres://app:hunter2@db:bad/app"}, want: "REALTIME_LISTEN_DSN"},
+		{name: "production without TLS", realtime: RealtimeConfig{ListenDSN: listenDSN}, want: "sslmode"},
+		{name: "negative streams", realtime: RealtimeConfig{MaxStreams: -1}, want: "REALTIME_MAX_STREAMS"},
+		{name: "negative streams per user", realtime: RealtimeConfig{MaxStreamsPerUser: -1}, want: "REALTIME_MAX_STREAMS_PER_USER"},
+		{name: "busy session check", realtime: RealtimeConfig{SessionCheckInterval: time.Millisecond}, want: "REALTIME_SESSION_CHECK_INTERVAL"},
+		{name: "late session check", realtime: RealtimeConfig{SessionCheckInterval: time.Hour}, want: "REALTIME_SESSION_CHECK_INTERVAL"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := baseValidConfig("production")
+			cfg.Realtime = tt.realtime
+			err := validate(cfg)
+			if tt.want == "" {
+				if err != nil {
+					t.Fatalf("validate() error = %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), "hunter2") {
+				t.Fatalf("validate() error = %v, want %s without the password", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestValidate_AcceptsBoundedStreamMaxDuration(t *testing.T) {
+	for _, limit := range []time.Duration{0, time.Second, DefaultStreamMaxDuration, MaxStreamMaxDuration} {
+		cfg := baseValidConfig("production")
+		cfg.Middleware.StreamMaxDuration = limit
+		if err := validate(cfg); err != nil {
+			t.Fatalf("stream max duration %s should be valid, got %v", limit, err)
+		}
 	}
 }
 

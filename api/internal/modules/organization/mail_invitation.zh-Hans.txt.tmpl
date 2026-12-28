@@ -1,0 +1,9 @@
+{{define "content"}}组织邀请
+
+您已受邀以 {{.Data.Role}} 身份加入 {{.Data.OrganizationName}}。
+
+请使用此邮箱地址登录，并输入以下一次性令牌：
+
+{{.Data.Token}}
+
+此邀请将于 {{.Data.ExpiresAt}} 过期。{{end}}

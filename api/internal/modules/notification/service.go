@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"html"
 	"log/slog"
-	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -18,8 +17,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/fastagi/fastbuild/api/internal/capabilities/mail"
 	"github.com/fastagi/fastbuild/api/internal/domain"
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
+	"github.com/fastagi/fastbuild/api/internal/infra/database"
 	"github.com/fastagi/fastbuild/api/internal/infra/email"
 	infraevents "github.com/fastagi/fastbuild/api/internal/infra/events"
 	auditstarter "github.com/fastagi/fastbuild/api/internal/modules/audit"
@@ -49,7 +50,8 @@ var (
 
 type emailSender interface {
 	IsConfigured() bool
-	SendEmailIdempotent(context.Context, []string, string, string, string) error
+	// Deliver sends before returning: the starter keeps its own delivery ledger and retries.
+	Deliver(context.Context, mail.Message) error
 }
 
 type eventPublisher interface {
@@ -121,11 +123,13 @@ func (s *service) Publish(
 		return nil, domain.ErrServiceUnavailable
 	}
 	if result.Created && s.events != nil {
-		if eventErr := s.events.Publish(ctx, domain.NewNotificationCreatedEvent(result.Notification)); eventErr != nil {
-			slog.WarnContext(ctx, "notification.created_event_failed",
-				"notification_id", result.Notification.ID,
-			)
-		}
+		database.AfterCommit(ctx, func(ctx context.Context) {
+			if eventErr := s.events.Publish(ctx, domain.NewNotificationCreatedEvent(result.Notification)); eventErr != nil {
+				slog.WarnContext(ctx, "notification.created_event_failed",
+					"notification_id", result.Notification.ID,
+				)
+			}
+		})
 	}
 	return result.Notification, nil
 }
@@ -326,13 +330,12 @@ func (s *service) dispatchEmail(ctx context.Context, delivery claimedEmailDelive
 		return s.completePermanent(ctx, delivery, now, failureNotConfigured)
 	}
 
-	err = s.mailer.SendEmailIdempotent(
-		ctx,
-		[]string{delivery.RecipientEmail},
-		delivery.Title,
-		renderEmailBody(delivery),
-		fmt.Sprintf("notification-email-%d", delivery.ID),
-	)
+	err = s.mailer.Deliver(ctx, mail.Message{
+		To:             []string{delivery.RecipientEmail},
+		Subject:        delivery.Title,
+		HTML:           renderEmailBody(delivery),
+		IdempotencyKey: fmt.Sprintf("notification-email-%d", delivery.ID),
+	})
 	if err == nil {
 		return s.store.CompleteEmail(ctx, delivery.ID, delivery.LeaseToken, deliveryCompletion{
 			Status:      deliveryStatusDelivered,
@@ -556,12 +559,9 @@ func classifyEmailFailure(err error) (string, bool) {
 		return failureProviderUnavailable, true
 	}
 	var providerError *email.ProviderError
-	if errors.As(err, &providerError) {
-		status := providerError.StatusCode
-		if status == http.StatusRequestTimeout || status == http.StatusConflict || status == http.StatusTooEarly ||
-			status == http.StatusTooManyRequests || status >= http.StatusInternalServerError {
-			return failureProviderUnavailable, true
-		}
+	// Only the transport knows whether its status can clear: a 5xx is temporary over HTTP and
+	// permanent over SMTP.
+	if errors.As(err, &providerError) && !providerError.Temporary {
 		return failureProviderRejected, false
 	}
 	return failureProviderUnavailable, true

@@ -345,11 +345,6 @@ func TestRegistrationTreatsShutdownInterruptionAsClean(t *testing.T) {
 	assert.NoError(t, registration.Wait())
 }
 
-func TestAdvisoryLockKeyIsStablePerSchedule(t *testing.T) {
-	assert.Equal(t, AdvisoryLockKey("webhook:prune"), AdvisoryLockKey("webhook:prune"))
-	assert.NotEqual(t, AdvisoryLockKey("webhook:prune"), AdvisoryLockKey("usage:prune"))
-}
-
 func TestWorkflowRunSchedulesRecoverAndPruneThroughTheEngine(t *testing.T) {
 	now := time.Now().UTC().Add(-45 * 24 * time.Hour)
 	memory := durable.NewMemory(func() time.Time { return now })

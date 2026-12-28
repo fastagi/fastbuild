@@ -11,6 +11,7 @@ import (
 
 	"github.com/fastagi/fastbuild/api/internal/infra/config"
 	"github.com/fastagi/fastbuild/api/internal/infra/router"
+	"github.com/fastagi/fastbuild/api/internal/modules/feature"
 	"github.com/fastagi/fastbuild/api/internal/modules/notification"
 	"github.com/fastagi/fastbuild/api/internal/modules/organization"
 	"github.com/fastagi/fastbuild/api/internal/modules/webhook"
@@ -29,6 +30,13 @@ var starterSurfaceRoutes = map[string][]string{
 		"operator.webhook-deliveries.replay",
 	},
 	config.StarterNotification: {"operator.notification-deliveries.index"},
+	config.StarterFeature: {
+		"operator.feature-flags.index",
+		"operator.feature-flag-override.update",
+		"operator.feature-flag-override.destroy",
+		"operator.feature-flag-user-overrides.update",
+		"operator.feature-flag-user-overrides.destroy",
+	},
 }
 
 func allSurfaces() Surfaces {
@@ -36,6 +44,7 @@ func allSurfaces() Surfaces {
 		Organizations: &organization.OperatorHandler{},
 		Webhooks:      &webhook.OperatorHandler{},
 		Notifications: &notification.OperatorHandler{},
+		FeatureFlags:  &feature.OperatorHandler{},
 	}
 }
 
@@ -58,11 +67,19 @@ func TestStarterSurfacesMountOnlyForSelectedStarters(t *testing.T) {
 			mounted:  []string{config.StarterNotification},
 		},
 		{
+			name:     "feature flags",
+			optional: []string{config.StarterOperator, config.StarterOrganization, config.StarterFeature},
+			mounted:  []string{config.StarterOrganization, config.StarterFeature},
+		},
+		{
 			name: "all",
 			optional: []string{
 				config.StarterOperator, config.StarterOrganization, config.StarterWebhook, config.StarterNotification,
+				config.StarterFeature,
 			},
-			mounted: []string{config.StarterOrganization, config.StarterWebhook, config.StarterNotification},
+			mounted: []string{
+				config.StarterOrganization, config.StarterWebhook, config.StarterNotification, config.StarterFeature,
+			},
 		},
 	}
 	for _, test := range tests {
@@ -98,6 +115,7 @@ func TestStarterSurfacesRejectCallersBeforeAnyLookup(t *testing.T) {
 	cfg.App.Env = "production"
 	cfg.Starters.Optional = []string{
 		config.StarterOperator, config.StarterOrganization, config.StarterWebhook, config.StarterNotification,
+		config.StarterFeature,
 	}
 	engine := gin.New()
 	NewHandler(f.handler.service, nil, cfg, allSurfaces()).RegisterRoutes(router.New(engine).Prefix("/v1"))
@@ -109,6 +127,9 @@ func TestStarterSurfacesRejectCallersBeforeAnyLookup(t *testing.T) {
 		{method: http.MethodGet, path: "/v1/operator/organizations/1/webhook-deliveries"},
 		{method: http.MethodPost, path: "/v1/operator/organizations/1/webhook-deliveries/1/replay"},
 		{method: http.MethodGet, path: "/v1/operator/notification-deliveries"},
+		{method: http.MethodGet, path: "/v1/operator/feature-flags"},
+		{method: http.MethodPut, path: "/v1/operator/feature-flags/example.flag/override"},
+		{method: http.MethodDelete, path: "/v1/operator/feature-flags/example.flag/user-overrides/1"},
 	}
 	for _, request := range paths {
 		anonymous := f.do(t, request)

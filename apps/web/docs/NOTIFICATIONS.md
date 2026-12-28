@@ -30,6 +30,7 @@ The feature owns explicit same-origin Route Handlers for:
 - `GET /api/notifications`;
 - `PATCH /api/notifications/:id`;
 - `GET /api/notification-status`;
+- `GET /api/notification-events`;
 - `PUT /api/notification-read-state`;
 - `GET` and `PUT /api/notification-preferences`.
 
@@ -45,8 +46,22 @@ rendered as React text, never injected HTML.
 
 ## UI And Query Behavior
 
-The console loads the notification component only when the feature is selected. The unread status
-query polls every 60 seconds with a 30-second stale window. The paginated list is requested only when
+The console loads the notification component only when the feature is selected. It follows
+`GET /api/notification-events` with one `EventSource` per visible tab
+(`hooks/use-notification-stream.ts`). Any event refetches the unread status and the open list, at
+most once per 250 ms; event data is never rendered.
+
+- While the stream is live, the status query polls every 5 minutes as a safety net. Without a live
+  stream it polls every 60 seconds, as it does when streaming is unavailable altogether.
+- A stream that ends after a healthy life is reopened within 3 seconds. After a failure the wait
+  grows from 5 seconds to 5 minutes, with jitter.
+- A hidden tab closes its stream and opens it again when shown.
+- The Route Handler holds the API session and passes the bytes through; closing the tab closes the
+  upstream request. A proxy in front of Web must not buffer this path: see
+  [`../../../api/docs/REALTIME.md`](../../../api/docs/REALTIME.md#reverse-proxies). A platform that limits
+  the run time of a function ends streams earlier, and the browser reconnects.
+
+The status query has a 30-second stale window. The paginated list is requested only when
 the center opens, and preferences only when their dialog opens. This keeps the disabled default
 scaffold free of notification polling and keeps optional list/prefetch work out of initial use.
 
@@ -54,7 +69,7 @@ scaffold free of notification polling and keeps optional list/prefetch work out 
 later remain unread. Opening a notification first attempts its user-scoped read mutation, then
 navigates only through the already validated local action URL.
 
-The mock backend keeps state per authenticated mock user and preserves ownership non-disclosure,
+The mock backend keeps state per authenticated mock user, streams that user's changes, and preserves ownership non-disclosure,
 newest-first pagination, unread filtering, read high-water behavior, preferences, envelopes, and
 stable errors. Its seed notifications are development scaffold examples, not API seed data or
 product content.
@@ -68,7 +83,7 @@ catch-all proxy or expose a provider API directly to browser JavaScript.
 To remove it:
 
 1. Remove `notification` from `NEXT_PUBLIC_OPTIONAL_FEATURES` and rebuild Web.
-2. Delete `src/features/notification`, its five `/api` resource directories, notification i18n
+2. Delete `src/features/notification`, its six `/api` resource directories, notification i18n
    module/namespace, route tests, and console layout contribution.
 3. Remove the matching API starter and data only through the staged process in
    [`../../../api/docs/NOTIFICATIONS.md`](../../../api/docs/NOTIFICATIONS.md).
@@ -81,6 +96,7 @@ cd apps/web
 pnpm vitest run \
   src/test/notification-contract.test.ts \
   src/test/notification-route.test.ts \
+  src/test/notification-stream.test.tsx \
   src/test/notification-ui.test.tsx
 pnpm type-check
 pnpm lint
