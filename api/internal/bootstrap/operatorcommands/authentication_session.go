@@ -35,7 +35,7 @@ func NewAuthenticationSessionPruneCommand() *AuthenticationSessionPruneCommand {
 
 func (c *AuthenticationSessionPruneCommand) Name() string { return "auth-session:prune" }
 func (c *AuthenticationSessionPruneCommand) Description() string {
-	return "Prune retained terminal authentication sessions"
+	return "Prune retained terminal authentication sessions and expired MFA challenges and OIDC states"
 }
 func (c *AuthenticationSessionPruneCommand) Usage() string {
 	return "auth-session:prune [--batch=500]"
@@ -59,21 +59,26 @@ func (c *AuthenticationSessionPruneCommand) Run(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	count, err := runAuthenticationSessionPrune(ctx, application.AuthenticationSessions, batch)
+	sessions, signInState, err := runAuthenticationSessionPrune(ctx, application.AuthenticationSessions, batch)
 	if err != nil {
 		return err
 	}
-	c.output.Success("Pruned %d authentication session(s)", count)
+	c.output.Success("Pruned %d authentication session(s) and %d expired sign-in challenge(s)", sessions, signInState)
 	return nil
 }
 
+// runAuthenticationSessionPrune performs the same operation as the auth-session:prune schedule.
 func runAuthenticationSessionPrune(
 	ctx context.Context,
 	maintainer domain.AuthenticationSessionMaintainer,
 	batch int,
-) (int64, error) {
-	// The auth-session:prune schedule runs the same operation.
-	return schedules.PruneAuthenticationSessions(ctx, maintainer, batch)
+) (sessions, signInState int64, err error) {
+	sessions, err = schedules.PruneAuthenticationSessions(ctx, maintainer, batch)
+	if err != nil {
+		return sessions, 0, err
+	}
+	signInState, err = schedules.PruneExpiredSignInState(ctx, maintainer, batch)
+	return sessions, signInState, err
 }
 
 func parseAuthenticationSessionPruneArgs(args []string) (int, error) {

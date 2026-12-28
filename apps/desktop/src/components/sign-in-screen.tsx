@@ -223,7 +223,7 @@ export function SignInScreen({
                         name="recovery_code"
                         type="text"
                         autoComplete="one-time-code"
-                        placeholder="XXXX-XXXX"
+                        placeholder="XXXXX-XXXXX"
                         value={recoveryCode}
                         onChange={(event) => setRecoveryCode(event.target.value)}
                         disabled={submitting}
