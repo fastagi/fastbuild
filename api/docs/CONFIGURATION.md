@@ -232,6 +232,13 @@ be an absolute HTTP(S) URL without credentials, query, or fragment, and producti
 `ANTHROPIC_BASE_URL` must not end in `/v1`, which the adapter adds. Startup errors name the key and
 never its value.
 
+`AI_FALLBACKS` is empty by default. It lists up to three comma-separated `provider/model` pairs that
+are asked in order when the default provider and model are temporarily unavailable, for example
+`anthropic/claude-opus-5-6`. The model is everything after the first slash. Each provider needs its API
+key, and an entry may not repeat another or the default. `AI_FAILOVER_TIMEOUT` bounds the whole call:
+`0`, the default, is twice `AI_REQUEST_TIMEOUT`; otherwise it must be at least `AI_REQUEST_TIMEOUT` and
+no more than `30m`. See [Provider Failover](AI.md#provider-failover).
+
 `AI_REQUEST_TIMEOUT` defaults to `120s` and bounds both a one-shot request and the complete lifetime
 of a streaming session. `AI_MAX_INPUT_BYTES`, `AI_MAX_RESPONSE_BYTES`, and
 `AI_MAX_STREAM_EVENT_BYTES` default to 1 MiB, 4 MiB, and 1 MiB respectively. Typed startup validation

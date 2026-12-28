@@ -46,7 +46,7 @@ func (h *Handler) CallbackSSOOIDC(c *gin.Context) {
 		response.HandleError(c, "SSO service unavailable", domain.ErrServiceUnavailable)
 		return
 	}
-	resp, err := h.sso.CallbackOIDC(c.Request.Context(), &req)
+	resp, err := h.sso.CallbackOIDC(sessionDeviceContext(c), &req)
 	if err != nil {
 		response.HandleError(c, "Failed to complete SSO login", err)
 		return

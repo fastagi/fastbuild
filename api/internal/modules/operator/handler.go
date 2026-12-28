@@ -125,7 +125,7 @@ func (h *Handler) SignIn(c *gin.Context) {
 	if !handler.BindJSON(c, &req) {
 		return
 	}
-	issued, err := h.service.SignIn(c.Request.Context(), req.Identifier, req.Password, req.Code)
+	issued, err := h.service.SignIn(user.ContextWithSessionDevice(c.Request.Context(), c.Request.UserAgent()), req.Identifier, req.Password, req.Code)
 	if err != nil {
 		writeError(c, "Operator sign-in failed", err)
 		return

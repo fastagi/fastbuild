@@ -114,7 +114,10 @@ export interface paths {
         /** List API keys owned by the authenticated user */
         get: operations["listApiKeys"];
         put?: never;
-        /** Create an API key for the authenticated user */
+        /**
+         * Create an API key for the authenticated user
+         * @description The session must have signed in or confirmed its identity within the last 15 minutes.
+         */
         post: operations["createApiKey"];
         delete?: never;
         options?: never;
@@ -316,7 +319,7 @@ export interface paths {
         put?: never;
         /**
          * Disable TOTP MFA for the authenticated user
-         * @description Verifies a valid TOTP or recovery code, disables MFA, and clears stored secret and recovery codes.
+         * @description Verifies a valid TOTP or recovery code, disables MFA, and clears stored secret and recovery codes. The session must have signed in or confirmed its identity within the last 15 minutes.
          */
         post: operations["disableMfaTotp"];
         delete?: never;
@@ -414,6 +417,86 @@ export interface paths {
          */
         post: operations["nativeRefresh"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/reauthentication": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm the identity behind the presented session
+         * @description Checks the account password, and a TOTP or recovery code when MFA is enabled, and lets only this session perform guarded actions for 15 minutes. Failures spend the same budgets as signing in. An account without a password, such as one created through single sign-on, cannot confirm and signs in again instead.
+         */
+        post: operations["reauthenticate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the authenticated user's own active sessions
+         * @description Returns the presented session first, then the most recently used ones, at most 100.
+         */
+        get: operations["listAccountSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * End one of the authenticated user's own sessions
+         * @description Takes effect immediately for the session's access and refresh tokens and open streams. An unknown, already ended, or foreign identifier gets the same `404`.
+         */
+        delete: operations["revokeAccountSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/sessions/others": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * End every session of the authenticated user except the presented one
+         * @description Takes effect immediately, including sessions beyond the listed ones. The session must have signed in or confirmed its identity within the last 15 minutes.
+         */
+        delete: operations["revokeOtherAccountSessions"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1539,7 +1622,7 @@ export interface paths {
         post?: never;
         /**
          * Delete the authenticated user's account
-         * @description Deletion revokes every session of the account in the same transaction. The session must come from a sign-in within the last 15 minutes; an older one gets `403 AUTH.REAUTHENTICATION_REQUIRED`, and the client signs in again and repeats the request.
+         * @description Deletion revokes every session of the account in the same transaction. The session must have signed in or confirmed its identity within the last 15 minutes; an older one gets `403 AUTH.REAUTHENTICATION_REQUIRED`, and the client calls `reauthenticate` and repeats the request.
          */
         delete: operations["deleteUserAccount"];
         options?: never;
@@ -1557,7 +1640,7 @@ export interface paths {
         get?: never;
         /**
          * Change the authenticated user's password
-         * @description Success revokes every session of the account, including the presented one.
+         * @description Success revokes every session of the account, including the presented one. Checking `old_password` spends the same failure budget as signing in.
          */
         put: operations["changeUserPassword"];
         post?: never;
@@ -1742,6 +1825,32 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AccountSession: {
+            /**
+             * Format: date-time
+             * @description When the session signed in. Refreshing a native session keeps it.
+             */
+            created_at: string;
+            /** @description Whether this is the session that made the request. */
+            current: boolean;
+            /** @description Coarse label such as `Chrome · macOS`, without versions; null when unknown. */
+            device: string | null;
+            /** @description Names the session for revocation. It is not a credential. */
+            id: string;
+            /** @enum {string} */
+            kind: "browser" | "native" | "operator";
+            /**
+             * Format: date-time
+             * @description Last recorded activity, accurate to the configured touch interval.
+             */
+            last_seen_at: string;
+        };
+        AccountSessionListResponse: {
+            /** @constant */
+            code: 0;
+            data: components["schemas"]["AccountSession"][];
+            message: string;
+        };
         APIKey: {
             /** Format: date-time */
             created_at: string;
@@ -2731,6 +2840,32 @@ export interface components {
         };
         /** Format: int64 */
         PositiveID: number;
+        ReauthenticationRequest: {
+            /** @description 6-digit TOTP code or one-time recovery code; required when MFA is enabled. */
+            code?: string;
+            /** Format: password */
+            password: string;
+        };
+        ReauthenticationResponse: {
+            /** @constant */
+            code: 0;
+            data: {
+                /** Format: date-time */
+                authenticated_at: string;
+                /** Format: date-time */
+                valid_until: string;
+            };
+            message: string;
+        };
+        RevokeOtherSessionsResponse: {
+            /** @constant */
+            code: 0;
+            data: {
+                /** Format: int64 */
+                revoked_count: number;
+            };
+            message: string;
+        };
         Setting: {
             key: string;
             kind: components["schemas"]["SettingKind"];
@@ -3221,6 +3356,15 @@ export interface components {
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
+        /** @description `AUTH.REAUTHENTICATION_REQUIRED` when the session neither signed in nor confirmed its identity within the last 15 minutes; call `reauthenticate` and repeat the request. Or `AUTH.ACCOUNT_DISABLED`. */
+        RecentAuthenticationRequired: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
         /** @description The request body exceeded the configured limit. */
         RequestTooLarge: {
             headers: {
@@ -3349,6 +3493,8 @@ export interface components {
         };
     };
     parameters: {
+        /** @description Session identifier from `listAccountSessions`. */
+        AccountSessionID: string;
         /** @description Positive API key identifier. */
         APIKeyID: components["schemas"]["PositiveID"];
         /** @description Lowercase canonical asset UUID owned by the caller. */
@@ -3730,6 +3876,7 @@ export interface operations {
             };
             400: components["responses"]["InvalidInput"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["RecentAuthenticationRequired"];
             413: components["responses"]["RequestTooLarge"];
             422: components["responses"]["ValidationFailed"];
             503: components["responses"]["ServiceUnavailable"];
@@ -4125,7 +4272,7 @@ export interface operations {
             };
             400: components["responses"]["InvalidInput"];
             401: components["responses"]["Unauthorized"];
-            403: components["responses"]["AuthenticationAccountDisabled"];
+            403: components["responses"]["RecentAuthenticationRequired"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationFailed"];
             503: components["responses"]["ServiceUnavailable"];
@@ -4272,6 +4419,116 @@ export interface operations {
             413: components["responses"]["RequestTooLarge"];
             422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    reauthenticate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReauthenticationRequest"];
+            };
+        };
+        responses: {
+            /** @description The session may perform guarded actions until `valid_until`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReauthenticationResponse"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["Unauthorized"];
+            /** @description `AUTH.INVALID_CREDENTIALS` for a wrong password or code, `AUTH.MFA_REQUIRED` when MFA is enabled and `code` is missing, or `AUTH.ACCOUNT_DISABLED`. The session stays valid. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listAccountSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account's active sessions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountSessionListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["AuthenticationAccountDisabled"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    revokeAccountSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Session identifier from `listAccountSessions`. */
+                session_id: components["parameters"]["AccountSessionID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The session was ended. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["AuthenticationAccountDisabled"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    revokeOtherAccountSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The other sessions were ended. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevokeOtherSessionsResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["RecentAuthenticationRequired"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };
@@ -6821,15 +7078,7 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthorized"];
-            /** @description `AUTH.ACCOUNT_DISABLED`, or `AUTH.REAUTHENTICATION_REQUIRED` when the session is older than the recent sign-in window. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
+            403: components["responses"]["RecentAuthenticationRequired"];
             404: components["responses"]["NotFound"];
             /** @description An active starter blocks deletion, e.g. `ORGANIZATION.OWNERSHIP_TRANSFER_REQUIRED`, `ORGANIZATION.MEMBERSHIP_EXIT_REQUIRED`, or `ASSET.CLEANUP_REQUIRED`. */
             409: {

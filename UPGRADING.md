@@ -226,6 +226,25 @@ configuration change is required: existing rows keep decrypting with the same
 - A custom `ToolProvider` must report `Usage` to be used with `RunTools`.
 - `aitest` fills `Usage`, `FinishReason`, and the state of a tool turn when a test leaves them empty.
 
+### Low — AI failover and prompt caching
+
+Both are off until you use them, and requests that do not are sent exactly as before.
+
+- New optional keys: `AI_FALLBACKS` and `AI_FAILOVER_TIMEOUT`. A fallback provider receives the same
+  prompts as the default one; list only providers approved for that data. If a caller sets its own
+  deadline, lower `AI_REQUEST_TIMEOUT` so that a hanging provider leaves time for the next.
+- `ai.TokenUsage`, `TextRequest`, `TextResponse`, `ToolRequest`, `ToolResponse`, `StreamCompletion`,
+  `LoopRequest`, `LoopResult`, `ProviderError`, and `Config` have new fields. Keyed literals are
+  unaffected. A test that compares a whole `TokenUsage` or `StreamCompletion` may need the cached token
+  counts or `Provider`.
+- A custom provider fails over if it returns `*ai.ProviderError` with the status, or wraps
+  `ai.ErrProviderUnreachable` for a failed connection. It must send `Cache.Context` as part of the prompt
+  if callers use it.
+- A tool turn that OpenAI marks as failed is now an `*ai.ProviderError` instead of
+  `ErrInvalidProviderResponse`.
+- Runs waiting for approval resume unchanged. Finish the rollout before enabling either feature for runs
+  that need approval: an earlier release cannot verify the new fields of such a run.
+
 ### Medium — Notification centers hold an event stream
 
 Applies when the `notification` starter is enabled. Clients that keep polling are unaffected.
@@ -253,9 +272,30 @@ list must add `feature`.
 
 `DELETE /v1/users/account` now answers `403 AUTH.REAUTHENTICATION_REQUIRED` unless the session
 comes from a sign-in within the last 15 minutes. Clients that offer account deletion handle the
-code by sending the user through sign-in and repeating the request. Sessions issued before this
+code by confirming the user's identity (see the next entry) or sending them through sign-in, then
+repeating the request. Sessions issued before this
 release have no recorded sign-in time and always get the code once. Run the migrations before
 deploying the new API: it reads `authentication_sessions.authenticated_at`.
+
+### Medium — API key creation and disabling MFA need a recent sign-in or confirmation
+
+`POST /v1/api-keys` and `POST /v1/auth/mfa/totp/disable` now answer
+`403 AUTH.REAUTHENTICATION_REQUIRED` unless the session signed in or confirmed its identity within the
+last 15 minutes.
+
+- Clients handle the code by calling `POST /v1/auth/reauthentication` with `{ password, code? }` and
+  repeating the request. Always offer signing in again too: accounts created through single sign-on
+  have no password to confirm. The shipped Web app does both. The Admin console shows its generic
+  error when disabling MFA from an old session.
+- A script that creates API keys with a long-lived session must sign in first.
+- A refused confirmation is `403 AUTH.INVALID_CREDENTIALS`, not `401`. Do not treat it as signed out.
+- Run the migrations before deploying the new API: it reads and writes
+  `authentication_sessions.device`.
+- `PUT /v1/users/password` can answer `429 COMMON.RATE_LIMITED` after repeated wrong old passwords,
+  and those attempts count towards the account's sign-in limit.
+- `user.NewHandler` takes a `ReauthenticationService` as its last argument. Run `make wire`.
+- A gateway that replaces the Web adapter must forward the browser's `User-Agent` on sign-in for the
+  session list to show a device.
 
 ### Medium — Single sign-on resets accounts whose email was never proven
 

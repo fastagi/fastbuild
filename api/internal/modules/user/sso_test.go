@@ -431,7 +431,7 @@ func TestVerifyOIDCIDTokenRS256AndES256(t *testing.T) {
 func TestSSOHandlerEndpoints(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ssoSvc := NewSSOService(newMemorySSORepo(), newMockUserRepo(), &stubMFASessionAuthority{}, nil, &stubOIDCClient{}, nil, &config.Config{})
-	h := NewHandler(nil, nil, nil, nil, nil, newAuthAbuseGuard(config.AuthenticationRateLimitConfig{}), nil, ssoSvc)
+	h := NewHandler(nil, nil, nil, nil, nil, newAuthAbuseGuard(config.AuthenticationRateLimitConfig{}), nil, ssoSvc, nil)
 	h.RegisterErrorMappings(response.DefaultErrorMapper)
 
 	engine := gin.New()

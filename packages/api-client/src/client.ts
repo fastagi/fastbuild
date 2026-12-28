@@ -6,6 +6,7 @@ import {
   normalizeApiError,
 } from '@fastbuild/core';
 import type {
+  AccountSession,
   ApiVersionHealth,
   AuthenticationLoginRequest,
   AuthenticationLogoutData,
@@ -26,6 +27,9 @@ import type {
   HealthReport,
   NativeAuthenticationSession,
   OperatorSystemStatus,
+  Reauthentication,
+  ReauthenticationRequest,
+  RevokeOtherSessions,
   UserProfileUpdateRequest,
 } from './types.ts';
 
@@ -107,6 +111,13 @@ export interface FastBuildClient {
     ): Promise<AuthenticationSession | NativeAuthenticationSession>;
     register(payload: AuthenticationRegisterRequest): Promise<AuthenticationUser>;
     logout(path?: string): Promise<AuthenticationLogoutData>;
+    /** Confirms who holds the session, after `AUTH.REAUTHENTICATION_REQUIRED`. */
+    reauthenticate(payload: ReauthenticationRequest): Promise<Reauthentication>;
+    readonly sessions: {
+      list(): Promise<readonly AccountSession[]>;
+      revoke(sessionId: string): Promise<void>;
+      revokeOthers(): Promise<RevokeOtherSessions>;
+    };
     readonly mfa: {
       status(): Promise<AuthenticationMFAStatus>;
       enrollTotp(): Promise<AuthenticationMFATOTPEnroll>;
@@ -471,6 +482,18 @@ export function createFastBuildClient(options: FastBuildClientOptions): FastBuil
             await tokenStore.clearTokens();
           }
         }
+      },
+      reauthenticate: (payload) =>
+        request<Reauthentication>('/v1/auth/reauthentication', { method: 'POST', body: payload }),
+      sessions: {
+        list: () => request<readonly AccountSession[]>('/v1/auth/sessions', { method: 'GET' }),
+        revoke: (sessionId) =>
+          request<void>(`/v1/auth/sessions/${encodeURIComponent(sessionId)}`, {
+            method: 'DELETE',
+            responseMode: 'void',
+          }),
+        revokeOthers: () =>
+          request<RevokeOtherSessions>('/v1/auth/sessions/others', { method: 'DELETE' }),
       },
       mfa: {
         status: () =>

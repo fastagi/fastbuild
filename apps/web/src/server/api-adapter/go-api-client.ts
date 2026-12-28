@@ -18,6 +18,7 @@ const SAFE_REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const SAFE_RELATIVE_PATH = /^[A-Za-z0-9._~!$&'()*+,;=@\/-]+$/;
 const SAFE_IF_MATCH = /^[\x20-\x7E]{1,128}$/;
 const SAFE_IF_NONE_MATCH = /^[\x20-\x7E]{1,1024}$/;
+const SAFE_USER_AGENT = /^[\x20-\x7E]{1,512}$/;
 const SAFE_IDEMPOTENCY_KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
 const knownErrorCodes = new Set<string>(Object.values(ApiErrorCode));
 
@@ -44,6 +45,8 @@ export interface GoApiRequest {
   ifMatch?: string;
   ifNoneMatch?: string;
   idempotencyKey?: string;
+  /** Set only for sign-in, where the API derives a coarse device label from it. */
+  forwardUserAgent?: boolean;
   body?: unknown;
   searchParams?: URLSearchParams;
   fieldMap?: Readonly<Record<string, string>>;
@@ -301,6 +304,11 @@ export class GoApiClient {
         throw new Error('Go API Idempotency-Key must be canonical bounded ASCII');
       }
       headers.set('idempotency-key', options.idempotencyKey);
+    }
+
+    const userAgent = options.forwardUserAgent ? options.incomingHeaders.get('user-agent') : null;
+    if (userAgent && SAFE_USER_AGENT.test(userAgent)) {
+      headers.set('user-agent', userAgent);
     }
 
     const clientIp = resolveClientIp(options.incomingHeaders, this.config.clientIpHeader);

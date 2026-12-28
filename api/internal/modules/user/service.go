@@ -532,9 +532,12 @@ func (s *service) ChangePassword(ctx context.Context, userID uint, req *UserChan
 		return currentUserLookupError(err)
 	}
 
-	if cmpErr := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(req.OldPassword)); cmpErr != nil {
-		return domain.ErrInvalidCredentials
+	// Guesses here count like failed sign-ins, so a stolen session cannot use this endpoint to find
+	// the password that Reauthenticate asks for.
+	if err = s.verifyCurrentPassword(ctx, user, req.OldPassword); err != nil {
+		return err
 	}
+	s.clearPasswordFailures(ctx, user)
 
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
 	if err != nil {

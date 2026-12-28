@@ -145,5 +145,5 @@ func (r *repository) revokeUserSessions(ctx context.Context, id uint, now time.T
 	if err != nil {
 		return err
 	}
-	return revokeUserSessionsDB(db, id, now, sessionRevocationOperator)
+	return revokeLockedUserSessionsDB(db, id, now, sessionRevocationOperator)
 }

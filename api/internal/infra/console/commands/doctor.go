@@ -299,6 +299,10 @@ func (r *doctorReport) addConfigChecks(cfg *config.Config) {
 		r.add(checkOK, fmt.Sprintf("AI_DEFAULT_MODEL=%s", model), "")
 	}
 
+	for _, fallback := range cfg.AI.Fallbacks {
+		r.add(checkOK, fmt.Sprintf("AI fallback %s/%s", fallback.Provider, fallback.Model), "")
+	}
+
 	provider := strings.ToLower(strings.TrimSpace(cfg.AI.DefaultProvider))
 	switch provider {
 	case "":

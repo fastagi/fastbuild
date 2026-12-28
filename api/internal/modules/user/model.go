@@ -68,6 +68,8 @@ type AuthenticationSessionPO struct {
 	RefreshExpiresAt *time.Time `gorm:"index"`
 	LastSeenAt       time.Time  `gorm:"not null"`
 	AuthenticatedAt  *time.Time
+	// Device is a coarse, code-owned label such as "Chrome · macOS"; see describeDevice.
+	Device           *string    `gorm:"size:40"`
 	RevokedAt        *time.Time `gorm:"index"`
 	RevocationReason string     `gorm:"size:32;not null;default:''"`
 }

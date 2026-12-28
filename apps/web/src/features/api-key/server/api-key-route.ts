@@ -18,6 +18,7 @@ import { env } from '@/config/env';
 import { isMockBffEnabled } from '@/config/mock-bff';
 import { serverEnv } from '@/config/server-env';
 import { getApiSessionToken } from '@/features/auth/server/api-session';
+import { requireRecentMockAuthentication } from '@/features/auth/server/mock-account-session';
 import { getSessionUser } from '@/features/auth/server/session';
 import type { AuthUser } from '@/features/auth/types';
 import { apiKeyRouteIdSchema, createApiKeySchema } from '@/features/api-key/schemas';
@@ -114,6 +115,9 @@ export async function createApiKeyRoute(request: Request): Promise<NextResponse>
       fieldMap: { name: 'name', scopes: 'scopes', expires_at: 'expires_at' },
     });
   }
+
+  const recentAuthenticationGuard = await requireRecentMockAuthentication(authentication.user.id);
+  if (recentAuthenticationGuard) return recentAuthenticationGuard;
 
   return apiSuccessResponse(mockApiKeyStore.create(authentication.user, parsed.data), {
     status: 201,

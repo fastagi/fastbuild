@@ -61,6 +61,17 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   caller's job.
 - **AI output limit and usage.** `TextRequest` and `ToolRequest` accept `MaxOutputTokens`.
   `TextResponse` reports `FinishReason` and `Usage`, and `ToolResponse` reports `Usage`.
+- **AI provider failover.** `AI_FALLBACKS`, or `Fallbacks` on a request, lists up to three
+  `provider/model` targets that are asked in order when the first is temporarily unavailable: a failed
+  connection, a timeout, or a 408, 429, or 5xx. It is off by default. A stream fails over only before its
+  first text, a tool conversation only on its first turn, and embeddings never. Responses report the
+  target that answered and every attempt, each move is logged and traced without content,
+  `AI_FAILOVER_TIMEOUT` bounds the whole call, and a circuit breaker skips a provider that is down. See
+  `api/docs/AI.md`.
+- **AI prompt caching.** `Cache` on text, tool, and loop requests marks the tools, instructions, and an
+  optional leading context as a reusable prefix: Anthropic receives `cache_control` breakpoints, and
+  OpenAI a cacheable message order and `prompt_cache_key`. `TokenUsage` reports `CachedInputTokens` and
+  `CacheWriteTokens` as parts of `InputTokens`.
 - **Job batches.** `DispatchBatch` dispatches jobs as one named batch, tracks total, pending,
   succeeded, failed, and skipped jobs, and dispatches a completion job once when all have ended, on
   success only or always. The first permanent failure cancels the batch unless failures are allowed;
@@ -89,6 +100,15 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   only on commit, and carry no content. Streams have per-user and per-process limits, and end when
   their session does. `handler.SSEOptions.WriteTimeout` drops a client that stops reading. See
   `api/docs/REALTIME.md`.
+- **Users see and end their own sessions.** `GET /v1/auth/sessions` lists a user's active browser,
+  native, and operator sessions with a coarse device label such as `Chrome · macOS`;
+  `DELETE /v1/auth/sessions/{session_id}` ends one and `DELETE /v1/auth/sessions/others` ends all but
+  the current one, effective immediately for access tokens, refresh tokens, and open streams. The raw
+  user agent and the IP address are not stored. The Web security settings show the list.
+- **Confirming an identity without signing out.** `POST /v1/auth/reauthentication` checks the password,
+  and the second factor when MFA is enabled, and lets the presented session perform sensitive actions
+  for 15 minutes. `user.RequireRecentAuthentication()` guards a route, and the Web hook
+  `useReauthentication` asks for the password and repeats the blocked action.
 
 ### Changed
 
@@ -158,6 +178,14 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 - **Deleting an account needs a sign-in from the last 15 minutes.** `DELETE /v1/users/account`
   answers `403 AUTH.REAUTHENTICATION_REQUIRED` for an older session, so a stolen session cannot
   delete the account. Refreshing a native session does not count as signing in.
+- **Creating an API key and disabling MFA need a recent sign-in or confirmation.** Both answer
+  `403 AUTH.REAUTHENTICATION_REQUIRED` for an older session, so a stolen session cannot leave a
+  lasting credential behind or remove the second factor.
+- **A native refresh could outlive the end of its session.** A refresh running at the same moment as a
+  sign-out, a password change, or an operator revocation could leave its new tokens valid. They now
+  wait for each other.
+- **Changing a password limits guesses of the old one.** The check spends the same failure budget as
+  signing in and answers `429` once it is spent.
 
 ## v0.28.0 — 2026-12-23
 

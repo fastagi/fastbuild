@@ -17,7 +17,13 @@ import {
   useMfaStatus,
   useVerifyMfaTotp,
 } from '@/features/auth/hooks/use-mfa';
+import {
+  ReauthenticationCancelledError,
+  useReauthentication,
+} from '@/features/auth/hooks/use-reauthentication';
 import type { MfaTotpEnrollResponse } from '@/features/auth/types';
+import { getAuthErrorCode } from '@/features/auth/utils/auth-failure';
+import { ApiErrorCode } from '@/http/codes';
 import { useT } from '@/i18n';
 
 export function MfaSecurityPanel() {
@@ -27,6 +33,7 @@ export function MfaSecurityPanel() {
   const enrollMfa = useEnrollMfaTotp();
   const verifyMfa = useVerifyMfaTotp();
   const disableMfa = useDisableMfaTotp();
+  const reauthentication = useReauthentication();
 
   const [enrollment, setEnrollment] = useState<MfaTotpEnrollResponse | null>(null);
   const [verifyCode, setVerifyCode] = useState('');
@@ -90,12 +97,19 @@ export function MfaSecurityPanel() {
 
     setDisableError(null);
     try {
-      await disableMfa.mutateAsync({ code: trimmed });
+      await reauthentication.run(() => disableMfa.mutateAsync({ code: trimmed }));
       setDisableCode('');
       setRecoveryCodes(null);
       toast.success(t('disabledSuccess'));
-    } catch {
-      setDisableError(t('disableError'));
+    } catch (error) {
+      if (error instanceof ReauthenticationCancelledError) return;
+      setDisableError(
+        t(
+          getAuthErrorCode(error) === ApiErrorCode.AUTH_MFA_INVALID_CODE
+            ? 'disableCodeRejected'
+            : 'disableError'
+        )
+      );
     }
   };
 
@@ -352,6 +366,7 @@ export function MfaSecurityPanel() {
           )}
         </CardContent>
       </Card>
+      {reauthentication.dialog}
     </div>
   );
 }

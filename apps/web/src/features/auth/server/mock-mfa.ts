@@ -112,11 +112,20 @@ export function disableMockMfaTotp(
     return 'not_enabled';
   }
 
-  const normalized = code.trim();
-  if (!/^\d{6}$/.test(normalized) && !record.recoveryCodes.includes(normalized)) {
+  if (!isAcceptedMockMfaCode(userId, code)) {
     return 'invalid_code';
   }
 
   mockMfaStore.delete(userId);
   return { enabled: false };
+}
+
+/** The mock accepts any six digits or one of the issued recovery codes. */
+export function isAcceptedMockMfaCode(userId: string, code: string): boolean {
+  const record = mockMfaStore.get(userId);
+  const normalized = code.trim();
+  return Boolean(
+    record?.enabled &&
+      (/^\d{6}$/.test(normalized) || record.recoveryCodes.includes(normalized))
+  );
 }

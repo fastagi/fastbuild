@@ -31,6 +31,7 @@ const (
 	sessionRevocationOperator        = "operator"
 	sessionRevocationRotated         = "rotated"
 	sessionRevocationRefreshReuse    = "refresh_reuse"
+	sessionRevocationUser            = "user_revoked"
 )
 
 // IssuedAuthenticationSession is the one-time plaintext session response.
@@ -119,6 +120,7 @@ func (s *SessionService) Issue(
 		IdleExpiresAt:   idleExpiresAt,
 		LastSeenAt:      now,
 		AuthenticatedAt: &now,
+		Device:          sessionDeviceFromContext(ctx),
 	}
 	if err := s.repo.createAuthenticationSession(ctx, record); err != nil {
 		return nil, err
@@ -182,6 +184,7 @@ func (s *SessionService) IssueNative(
 		RefreshExpiresAt: &refreshExpiresAt,
 		LastSeenAt:       now,
 		AuthenticatedAt:  &now,
+		Device:           sessionDeviceFromContext(ctx),
 	}
 	if err := s.repo.createAuthenticationSession(ctx, record); err != nil {
 		return nil, err
@@ -400,7 +403,8 @@ func normalizeSessionRevocationReason(value string) string {
 		sessionRevocationIdleTimeout,
 		sessionRevocationOperator,
 		sessionRevocationRotated,
-		sessionRevocationRefreshReuse:
+		sessionRevocationRefreshReuse,
+		sessionRevocationUser:
 		return strings.TrimSpace(value)
 	default:
 		return "security_event"

@@ -50,6 +50,7 @@ describe('GoApiAuthAdapter', () => {
     const incoming = new Headers({
       authorization: 'Bearer browser-controlled',
       cookie: 'browser=controlled',
+      'user-agent': 'Mozilla/5.0 (Macintosh) Chrome/142.0',
       'x-real-client-ip': '203.0.113.9',
       'x-request-id': 'req-login-1',
     });
@@ -86,6 +87,7 @@ describe('GoApiAuthAdapter', () => {
     const headers = new Headers(init?.headers);
     expect(headers.get('x-forwarded-for')).toBe('203.0.113.9');
     expect(headers.get('x-request-id')).toBe('req-login-1');
+    expect(headers.get('user-agent')).toBe('Mozilla/5.0 (Macintosh) Chrome/142.0');
     expect(headers.get('authorization')).toBeNull();
     expect(headers.get('cookie')).toBeNull();
   });
