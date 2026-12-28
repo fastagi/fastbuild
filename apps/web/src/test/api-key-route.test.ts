@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const cookieStore = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn() }));
 const getSessionUser = vi.hoisted(() => vi.fn());
+const getSessionIssuedAt = vi.hoisted(() => vi.fn());
 
 vi.mock('next/headers', () => ({
   cookies: async () => cookieStore,
@@ -9,7 +10,7 @@ vi.mock('next/headers', () => ({
 }));
 vi.mock('@/features/auth/server/session', async importOriginal => {
   const original = await importOriginal<typeof import('@/features/auth/server/session')>();
-  return { ...original, getSessionUser };
+  return { ...original, getSessionUser, getSessionIssuedAt };
 });
 
 const originalEnv = { ...process.env };
@@ -33,6 +34,8 @@ describe('API key browser route boundary', () => {
     cookieStore.get.mockReset();
     cookieStore.set.mockReset();
     getSessionUser.mockReset();
+    getSessionIssuedAt.mockReset();
+    getSessionIssuedAt.mockResolvedValue(Date.now());
     process.env.NEXT_PUBLIC_API_URL = '/api';
     process.env.NEXT_PUBLIC_APP_URL = 'https://app.example.com';
     process.env.API_UPSTREAM_TIMEOUT_MS = '5000';
@@ -46,6 +49,25 @@ describe('API key browser route boundary', () => {
       delete process.env[key];
       if (originalEnv[key] !== undefined) process.env[key] = originalEnv[key];
     }
+  });
+
+  it('asks an old mock session to confirm before creating a key', async () => {
+    process.env.MOCK_BFF_ENABLED = 'true';
+    getSessionUser.mockResolvedValue(mockUser());
+    getSessionIssuedAt.mockResolvedValue(Date.now() - 16 * 60 * 1_000);
+    const { createApiKeyRoute } = await import('@/features/api-key/server/api-key-route');
+
+    const response = await createApiKeyRoute(
+      request('/api/api-keys', {
+        method: 'POST',
+        body: JSON.stringify({ name: 'Deploy', scopes: [] }),
+      })
+    );
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({
+      error_code: 'AUTH.REAUTHENTICATION_REQUIRED',
+    });
   });
 
   it('creates, lists, and idempotently revokes a token-free mock key', async () => {

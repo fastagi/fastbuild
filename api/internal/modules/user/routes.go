@@ -35,7 +35,15 @@ func (h *Handler) RegisterRoutes(r *router.Router) {
 		auth.GET("/auth/mfa/status", h.GetMFAStatus).Name("auth.mfa.status")
 		auth.POST("/auth/mfa/totp/enroll", h.EnrollMFATOTP).Name("auth.mfa.totp.enroll")
 		auth.POST("/auth/mfa/totp/verify", h.VerifyMFATOTP).Name("auth.mfa.totp.verify")
-		auth.POST("/auth/mfa/totp/disable", h.DisableMFATOTP).Name("auth.mfa.totp.disable")
+		auth.POST("/auth/mfa/totp/disable", h.DisableMFATOTP).Name("auth.mfa.totp.disable").
+			Middleware(RequireRecentAuthentication())
+
+		// The user's own sessions, and proving again who holds the current one
+		auth.GET("/auth/sessions", h.ListSessions).Name("auth.sessions.index")
+		auth.DELETE("/auth/sessions/others", h.RevokeOtherSessions).Name("auth.sessions.others.destroy").
+			Middleware(RequireRecentAuthentication())
+		auth.DELETE("/auth/sessions/:id", h.RevokeSession).Name("auth.sessions.destroy")
+		h.protectPublicRoute(auth.POST("/auth/reauthentication", h.Reauthenticate).Name("auth.reauthentication"), authEndpointLogin)
 
 		// Profile
 		auth.GET("/users/profile", h.GetProfile).Name("users.profile")

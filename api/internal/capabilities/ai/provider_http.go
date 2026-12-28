@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -110,15 +111,19 @@ func (c *providerClient) postJSON(ctx context.Context, endpoint string, payload 
 		if reqCtx.Err() != nil {
 			return nil, providerRequestError(reqCtx.Err())
 		}
-		return nil, providerRequestError(err)
+		return nil, connectionError(err)
 	}
 	defer httpResp.Body.Close()
 
 	if httpResp.StatusCode < http.StatusOK || httpResp.StatusCode >= http.StatusMultipleChoices {
 		drainProviderErrorBody(httpResp.Body)
-		return nil, newProviderStatusError(c.name, httpResp.StatusCode)
+		return nil, newProviderStatusError(c.name, httpResp.StatusCode, httpResp.Header)
 	}
-	return readProviderBody(httpResp.Body, c.limits.MaxResponseBytes)
+	body, err := readProviderBody(httpResp.Body, c.limits.MaxResponseBytes)
+	if err != nil && reqCtx.Err() != nil {
+		return nil, providerRequestError(reqCtx.Err())
+	}
+	return body, err
 }
 
 // streamDecoder turns the data of one server-sent event into a chunk. It returns false for an
@@ -144,14 +149,14 @@ func (c *providerClient) openStream(ctx context.Context, endpoint string, payloa
 		if ctxErr != nil {
 			return nil, providerRequestError(ctxErr)
 		}
-		return nil, providerRequestError(err)
+		return nil, connectionError(err)
 	}
 
 	if httpResp.StatusCode < http.StatusOK || httpResp.StatusCode >= http.StatusMultipleChoices {
 		defer cancel()
 		defer httpResp.Body.Close()
 		drainProviderErrorBody(httpResp.Body)
-		return nil, newProviderStatusError(c.name, httpResp.StatusCode)
+		return nil, newProviderStatusError(c.name, httpResp.StatusCode, httpResp.Header)
 	}
 
 	out := make(chan StreamChunk, 16)
@@ -196,13 +201,16 @@ func (c *providerClient) readStream(ctx context.Context, body io.Reader, out cha
 		return
 	}
 	// http.Client.Timeout can end the body read just before the context reports its deadline.
-	var timeout interface{ Timeout() bool }
-	if errors.As(scanner.Err(), &timeout) && timeout.Timeout() {
+	if isTimeout(scanner.Err()) {
 		sendTerminal(out, providerRequestError(context.DeadlineExceeded))
 		return
 	}
 	// A read error, an oversized event, and a body that ends before a terminal event all leave
-	// the response unfinished.
+	// the response unfinished. Only the first is a broken connection.
+	if err := scanner.Err(); err != nil && !errors.Is(err, bufio.ErrTooLong) {
+		sendOrAbort(ctx, out, streamFailure(fmt.Errorf("%w: %w", ErrInvalidProviderResponse, connectionError(err))))
+		return
+	}
 	sendOrAbort(ctx, out, streamFailure(ErrInvalidProviderResponse))
 }
 
@@ -213,7 +221,7 @@ func streamFailure(err error) StreamChunk {
 func readProviderBody(body io.Reader, maxBytes int64) ([]byte, error) {
 	responseBody, err := io.ReadAll(io.LimitReader(body, maxBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("%w: read response: %w", ErrProviderRequestFailed, err)
+		return nil, connectionError(fmt.Errorf("read response: %w", err))
 	}
 	if int64(len(responseBody)) > maxBytes {
 		return nil, ErrProviderResponseTooLarge
@@ -235,12 +243,29 @@ func providerRequestError(cause error) error {
 	return fmt.Errorf("%w: %w", ErrProviderRequestFailed, cause)
 }
 
-func newProviderStatusError(provider string, statusCode int) *ProviderError {
+func newProviderStatusError(provider string, statusCode int, header http.Header) *ProviderError {
 	return &ProviderError{
 		Provider:   provider,
 		StatusCode: statusCode,
 		Retryable:  statusCode == http.StatusRequestTimeout || statusCode == http.StatusTooEarly || statusCode == http.StatusTooManyRequests || statusCode >= http.StatusInternalServerError,
+		RetryAfter: retryAfter(header, time.Now()),
 	}
+}
+
+// retryAfter reads the wait a provider asked for: OpenAI's Retry-After-Ms, or Retry-After in
+// seconds or as an HTTP date. It returns zero for a missing, malformed, or past value.
+func retryAfter(header http.Header, now time.Time) time.Duration {
+	if ms, err := strconv.ParseInt(strings.TrimSpace(header.Get("Retry-After-Ms")), 10, 32); err == nil && ms > 0 {
+		return time.Duration(ms) * time.Millisecond
+	}
+	value := strings.TrimSpace(header.Get("Retry-After"))
+	if seconds, err := strconv.ParseInt(value, 10, 32); err == nil {
+		return max(0, time.Duration(seconds)*time.Second)
+	}
+	if at, err := http.ParseTime(value); err == nil {
+		return max(0, at.Sub(now))
+	}
+	return 0
 }
 
 func sendOrAbort(ctx context.Context, out chan<- StreamChunk, chunk StreamChunk) bool {

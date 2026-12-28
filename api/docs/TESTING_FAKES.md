@@ -194,6 +194,26 @@ makes the provider report none. For `GenerateStructured`, queue the JSON with `R
 with `FailText(ai.ErrRefused)`, and a truncated answer with
 `ReplyTextResponse(ai.TextResponse{Text: "{", FinishReason: ai.FinishReasonMaxOutputTokens})`.
 
+An outage is scripted with the errors a real provider produces, and `AssertAttempts` checks what a
+[failover](AI.md#provider-failover) did:
+
+```go
+primary, backup := aitest.NewProvider(t), aitest.NewProvider(t, aitest.WithName("backup"))
+primary.FailText(aitest.Status(503)) // or aitest.Unreachable(), aitest.RateLimited(2*time.Second)
+backup.ReplyText("answer")
+
+resp, err := aitest.NewManager(t, primary, backup).GenerateText(ctx, &ai.TextRequest{
+	Input: "question", Fallbacks: []ai.Target{{Provider: "backup", Model: "b"}},
+})
+
+require.NoError(t, err)
+aitest.AssertAttempts(t, resp.Attempts, "fake/fake-model unavailable", "backup/b answered")
+```
+
+`AlwaysFailText` keeps a provider down, and `HangText` and `HangStream` answer only when the request
+ends. `manager.SetClock` moves the circuit breaker. `provider.AssertCacheMarked()` checks that every
+request marked its [stable prefix](AI.md#prompt-caching).
+
 `FailText`, `FailEmbedding`, and `FailTools` queue errors. `aitest.WithName("backup")` names a
 second provider, and `aitest.NewManager(t, primary, backup)` registers both. Outside tests,
 `(*ai.Manager).RegisterProvider` is the same seam a project uses to add its own provider.

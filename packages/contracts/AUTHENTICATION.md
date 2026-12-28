@@ -41,8 +41,12 @@ The Go `user` starter exposes server-side authentication-session endpoints under
 | Confirm password reset | `POST /v1/password/reset/confirm` | `{ token, new_password }` | Generic message |
 | Profile | `GET /v1/users/profile` | Bearer token | API user |
 | Update profile | `PUT /v1/users/profile` | `{ nickname?, avatar?, phone?, bio? }` | API user |
-| Change password | `PUT /v1/users/password` | `{ old_password, new_password }` | `{ message }`; every session is revoked |
-| Delete account | `DELETE /v1/users/account` | Bearer token from a sign-in in the last 15 minutes, else `403 AUTH.REAUTHENTICATION_REQUIRED` | No content (`204`) |
+| Change password | `PUT /v1/users/password` | `{ old_password, new_password }` | `{ message }`; every session is revoked, including the presented one |
+| Delete account | `DELETE /v1/users/account` | Bearer token with a [recent identity check](#recent-authentication) | No content (`204`) |
+| List own sessions | `GET /v1/auth/sessions` | Bearer token | `[{ id, kind, current, device, created_at, last_seen_at }]` |
+| End one own session | `DELETE /v1/auth/sessions/{session_id}` | Bearer token | No content (`204`) |
+| End all other sessions | `DELETE /v1/auth/sessions/others` | Bearer token with a [recent identity check](#recent-authentication) | `{ revoked_count }` |
+| Confirm identity | `POST /v1/auth/reauthentication` | `{ password, code? }` | `{ authenticated_at, valid_until }` |
 
 `access_token` is an opaque, cryptographically random session credential. It is not a JWT and has
 no client-readable claims. The API stores only its SHA-256 hash and resolves identity, account
@@ -71,8 +75,43 @@ evidence.
   expired. Session persistence failures fail closed as `503 COMMON.SERVICE_UNAVAILABLE` rather than
   accepting an unverifiable credential.
 - Revoked and expired rows are retained for a bounded operational window and pruned by the shipped
-  operator command. The session row deliberately stores no IP address, user agent, device label, or
-  provider payload; downstream apps may add reviewed device policy at their own boundary.
+  operator command. The session row deliberately stores no IP address, raw user agent, or provider
+  payload. It stores one coarse device label, described below.
+
+### Own Sessions
+
+- The list holds the caller's active sessions only: `browser` (cookie custody in the Web server),
+  `native` (a token family; its access token may have expired while it can still be refreshed), and
+  `operator` (the operator console). The presented session is first, then the most recently used,
+  at most 100.
+- `id` is a non-secret name for the session. It stays the same when a native session is refreshed,
+  as do `created_at` and `device`. Token hashes and internal row IDs are never returned.
+- `device` is a label the API derives from `User-Agent` at sign-in, such as `Chrome · macOS`: browser
+  family and platform from a fixed list, no versions, at most 40 characters, `null` when unknown.
+  The raw header and the IP address are not stored. The label is a hint the client controls, not
+  evidence, and is deleted with the session row after `AUTH_SESSION_RETENTION`.
+- Ending a session is immediate: its access token, its refresh token, and a refresh in flight stop
+  working, and its open event streams close at their next session check. An unknown, already ended,
+  or foreign `id` returns the same `404 COMMON.NOT_FOUND`. Ending one session needs no identity
+  check, so a user can end a suspicious one at once; ending all others does.
+- If two sessions end all others at the same time, one succeeds and the other receives
+  `401 AUTH.UNAUTHORIZED`.
+
+### Recent Authentication
+
+Deleting the account, creating an API key, disabling MFA, and ending all other sessions need a
+session that signed in or confirmed its identity within the last 15 minutes. An older session
+receives `403 AUTH.REAUTHENTICATION_REQUIRED`; the client confirms and repeats the request.
+
+- `POST /v1/auth/reauthentication` checks the password and, while MFA is enabled, a TOTP or recovery
+  code. It renews only the presented session. Refreshing a native session does not.
+- A wrong password and a wrong code return the same `403 AUTH.INVALID_CREDENTIALS`. The status is
+  `403`, not `401`, because the session is still valid and clients treat `401` as signed out. A
+  missing code returns `403 AUTH.MFA_REQUIRED` before the password is examined.
+- An account created through single sign-on has no usable password. Confirming always fails like a
+  wrong password, so clients always offer signing in again, which also counts as recent.
+- Codes are single-use. After confirming with a TOTP code, disabling MFA needs the next code.
+- API keys and refresh tokens cannot confirm and cannot reach the guarded operations.
 
 Session policy is restart-scoped typed configuration:
 
@@ -123,7 +162,9 @@ account matches, so unknown identifiers are throttled the same way. Each attempt
 before the password check and a correct password clears the account's budget, so a user signing in
 normally never spends it. Once the budget is spent, even the right password returns `429` until
 the window ends; this bounds online guessing at the cost of letting an attacker hold one known
-account at the limit, which the per-IP quota and gateway controls must keep expensive. An auth limit always returns HTTP `429` with
+account at the limit, which the per-IP quota and gateway controls must keep expensive. Confirming an identity and
+the `old_password` check of a password change spend the same account budget, so holding a session
+gives no extra guesses; confirming also shares the login per-IP quota. An auth limit always returns HTTP `429` with
 `COMMON.RATE_LIMITED`, and does not reveal which bucket fired or expose quota counters.
 
 IP identity is accepted from forwarding headers only when the direct upstream matches
@@ -176,6 +217,8 @@ and documentation must use the `API_*` names because the adapter now serves more
 | Login | Sends `{ username: email, password }` to `POST /v1/login`, validates the envelope/opaque credential/user, then sets the API session cookie. |
 | Register | Sends a non-identifying generated username plus `{ email, nickname: name, password }` to `POST /v1/register`, then logs in by email and sets the cookie. |
 | Current session | Reads the server-only opaque session cookie, sends `Authorization: Bearer ...` to `GET /v1/users/profile`, and maps the API user to `{ id, email, name }`. |
+| Own sessions | `GET /api/auth/sessions`, `DELETE /api/auth/sessions/:id`, and `DELETE /api/auth/sessions/others` call the same `/v1` paths with the cookie credential. |
+| Confirm identity | `POST /api/auth/reauthentication` sends `{ password, code? }` to `POST /v1/auth/reauthentication`; the cookie does not change. |
 | Logout | Sends the opaque credential to `POST /v1/logout`, then expires the exact-scope cookie. An upstream `401` is idempotent success because the server session is already absent; an availability failure is reported while local credential custody is still removed. |
 
 The generated username has the form `user_<random-id>` and exists only to satisfy the API starter's
@@ -205,6 +248,8 @@ issuance should add that capability to the API contract instead of hiding compen
   `SERVER_TRUSTED_PROXIES`; this preserves endpoint-specific source-IP and subject quotas without
   trusting a browser-supplied forwarding chain. Configure the ingress to overwrite a single-value
   header such as `X-Real-IP`; do not pass an appended forwarding chain into this setting.
+- Sign-in operations also forward `User-Agent`, bounded to 512 printable ASCII characters, so the API
+  can derive the device label. No other operation forwards it.
 - Canonical upstream status, `error_code`, field ownership, `request_id`, and rate-limit headers are
   preserved. Backend messages and field messages are replaced with adapter-owned generic text;
   `nickname` validation ownership maps to the browser `name` field and generated `username` errors
@@ -298,7 +343,7 @@ The Go `user` starter provides RFC 6238 TOTP multi-factor authentication with on
 | MFA status | `GET /v1/auth/mfa/status` | Bearer | none | `{ enabled, method, remaining_recovery_codes, enrolled_at? }` |
 | Start TOTP enrollment | `POST /v1/auth/mfa/totp/enroll` | Bearer | none | `{ secret, otpauth_uri, issuer, account_name }` |
 | Verify & activate TOTP | `POST /v1/auth/mfa/totp/verify` | Bearer | `{ code }` | `{ enabled: true, recovery_codes }` |
-| Disable TOTP | `POST /v1/auth/mfa/totp/disable` | Bearer | `{ code }` | `{ enabled: false }` |
+| Disable TOTP | `POST /v1/auth/mfa/totp/disable` | Bearer with a [recent identity check](#recent-authentication) | `{ code }` | `{ enabled: false }` |
 | Verify login challenge | `POST /v1/auth/mfa/challenge/verify` | Public | `{ challenge_token, code }` | Session or native token pair |
 
 ### MFA Security Semantics
