@@ -99,8 +99,8 @@ evidence.
 
 ### Recent Authentication
 
-Deleting the account, creating an API key, disabling MFA, and ending all other sessions need a
-session that signed in or confirmed its identity within the last 15 minutes. An older session
+Deleting the account, creating an API key, disabling MFA, adding or deleting a passkey, and ending all
+other sessions need a session that signed in or confirmed its identity within the last 15 minutes. An older session
 receives `403 AUTH.REAUTHENTICATION_REQUIRED`; the client confirms and repeats the request.
 
 - `POST /v1/auth/reauthentication` checks the password and, while MFA is enabled, a TOTP or recovery
@@ -108,8 +108,10 @@ receives `403 AUTH.REAUTHENTICATION_REQUIRED`; the client confirms and repeats t
 - A wrong password and a wrong code return the same `403 AUTH.INVALID_CREDENTIALS`. The status is
   `403`, not `401`, because the session is still valid and clients treat `401` as signed out. A
   missing code returns `403 AUTH.MFA_REQUIRED` before the password is examined.
-- An account created through single sign-on has no usable password. Confirming always fails like a
-  wrong password, so clients always offer signing in again, which also counts as recent.
+- A [passkey](#passkeys-webauthn) confirms in place of the password and code.
+- An account created through single sign-on has no usable password. Confirming with one always fails
+  like a wrong password. Such a user confirms with a passkey, or signs in again, which also counts as
+  recent; clients always offer the latter.
 - Codes are single-use. After confirming with a TOTP code, disabling MFA needs the next code.
 - API keys and refresh tokens cannot confirm and cannot reach the guarded operations.
 
@@ -219,6 +221,8 @@ and documentation must use the `API_*` names because the adapter now serves more
 | Current session | Reads the server-only opaque session cookie, sends `Authorization: Bearer ...` to `GET /v1/users/profile`, and maps the API user to `{ id, email, name }`. |
 | Own sessions | `GET /api/auth/sessions`, `DELETE /api/auth/sessions/:id`, and `DELETE /api/auth/sessions/others` call the same `/v1` paths with the cookie credential. |
 | Confirm identity | `POST /api/auth/reauthentication` sends `{ password, code? }` to `POST /v1/auth/reauthentication`; the cookie does not change. |
+| Passkeys | `GET /api/auth/passkeys/status`, `POST /api/auth/passkeys/login/options`, `GET` and `POST /api/auth/passkeys`, `POST /api/auth/passkeys/registration/options`, `PATCH` and `DELETE /api/auth/passkeys/:id`, and `POST /api/auth/reauthentication/passkey` with `/options` call the same `/v1` paths. |
+| Passkey sign-in | `POST /api/auth/passkeys/login` sends `{ challenge_token, credential }` to `POST /v1/auth/passkeys/login`, sets the API session cookie, and returns `{ user }` only. |
 | Logout | Sends the opaque credential to `POST /v1/logout`, then expires the exact-scope cookie. An upstream `401` is idempotent success because the server session is already absent; an availability failure is reported while local credential custody is still removed. |
 
 The generated username has the form `user_<random-id>` and exists only to satisfy the API starter's
@@ -248,8 +252,8 @@ issuance should add that capability to the API contract instead of hiding compen
   `SERVER_TRUSTED_PROXIES`; this preserves endpoint-specific source-IP and subject quotas without
   trusting a browser-supplied forwarding chain. Configure the ingress to overwrite a single-value
   header such as `X-Real-IP`; do not pass an appended forwarding chain into this setting.
-- Sign-in operations also forward `User-Agent`, bounded to 512 printable ASCII characters, so the API
-  can derive the device label. No other operation forwards it.
+- Sign-in operations and adding a passkey also forward `User-Agent`, bounded to 512 printable ASCII
+  characters, so the API can derive the device label. No other operation forwards it.
 - Canonical upstream status, `error_code`, field ownership, `request_id`, and rate-limit headers are
   preserved. Backend messages and field messages are replaced with adapter-owned generic text;
   `nickname` validation ownership maps to the browser `name` field and generated `username` errors
@@ -360,6 +364,71 @@ AUTH_MFA_ISSUER=FastBuild
 AUTH_MFA_CHALLENGE_TTL=5m
 ```
 
+## Passkeys (WebAuthn)
+
+A passkey signs a user in without an email, a password, or a code, and confirms their identity.
+Passkeys are off until the API names a relying party:
+
+| Operation | API endpoint | Auth | Request | Successful `data` |
+|---|---|---|---|---|
+| Are passkeys on | `GET /v1/auth/passkeys/status` | Public | none | `{ enabled }` |
+| Start sign-in | `POST /v1/auth/passkeys/login/options` | Public | none | `{ challenge_token, expires_in, public_key }` |
+| Sign in | `POST /v1/auth/passkeys/login` | Public | `{ challenge_token, credential }` | Same as login |
+| Native sign-in | `POST /v1/auth/native/passkeys/login` | Public | `{ challenge_token, credential }` | Same as native login |
+| List own passkeys | `GET /v1/auth/passkeys` | Bearer | none | `[{ id, name, synced, created_at, last_used_at }]` |
+| Start registration | `POST /v1/auth/passkeys/registration/options` | Bearer with a [recent identity check](#recent-authentication) | none | `{ challenge_token, expires_in, public_key }` |
+| Register | `POST /v1/auth/passkeys` | Bearer | `{ challenge_token, name?, credential }` | Passkey (`201`) |
+| Rename | `PATCH /v1/auth/passkeys/{id}` | Bearer | `{ name }` | Passkey |
+| Delete | `DELETE /v1/auth/passkeys/{id}` | Bearer with a [recent identity check](#recent-authentication) | none | No content (`204`) |
+| Start confirming identity | `POST /v1/auth/reauthentication/passkey/options` | Bearer | none | `{ challenge_token, expires_in, public_key }` |
+| Confirm identity | `POST /v1/auth/reauthentication/passkey` | Bearer | `{ challenge_token, credential }` | `{ authenticated_at, valid_until }` |
+
+`public_key` is the WebAuthn options object in its JSON form: pass it to
+`PublicKeyCredential.parseCreationOptionsFromJSON()` or `parseRequestOptionsFromJSON()`. `credential`
+is what `toJSON()` returns for the browser's answer.
+
+### Passkey Security Semantics
+
+- **Multi-factor by itself.** The API requires user verification (fingerprint, face, or PIN) in every
+  ceremony. A passkey is therefore something the user has plus something they are or know, so passkey
+  sign-in never asks for a TOTP code, also when MFA is enabled.
+- **One use per challenge.** A challenge is stored by the server, expires after
+  `AUTH_PASSKEY_CHALLENGE_TTL`, and is bound to one purpose and, for registering and confirming, to the
+  user and session that started. The first answer uses it up, accepted or not. An unknown, used,
+  expired, or foreign one returns `400 AUTH.PASSKEY_CHALLENGE_INVALID`: start again.
+- **No account enumeration.** Starting a sign-in takes no identifier and lists no credential. An
+  unknown or deleted passkey, a failed proof, a suspected copy, and a disabled or deleted account all
+  return the same `401 AUTH.INVALID_CREDENTIALS`; so does a wrong password. Confirming returns
+  `403 AUTH.INVALID_CREDENTIALS`, because the session is still valid.
+- **Suspected copies.** If an authenticator that counts its uses reports a count that did not grow, the
+  sign-in or confirmation is refused, the event is logged and audited, and the passkey stays. Synced
+  passkeys report zero every time and are not affected.
+- **Limits.** Sign-in and confirmation share the login per-IP quota. A user holds at most
+  `AUTH_PASSKEY_MAX_PER_USER` passkeys; more return `409 AUTH.PASSKEY_LIMIT_REACHED`. A credential that
+  is already registered returns `409 AUTH.PASSKEY_ALREADY_REGISTERED`, and an answer that fails
+  verification during registration `400 AUTH.PASSKEY_VERIFICATION_FAILED`.
+- **Own passkeys only.** An unknown and a foreign id return the same `404 COMMON.NOT_FOUND`.
+- **Deleting the last one is allowed.** The password, a linked identity provider, or a password reset
+  still signs the user in. Clients warn before the last one is deleted.
+- **When the account changes.** A password reset deletes all passkeys, because a reset recovers an
+  account someone else may have entered. A password change keeps them. Disabling an account blocks them
+  and enabling it restores them. Deleting the account, and the first single sign-on to an account whose
+  email was never proven, delete them.
+- **Off.** While passkeys are off, `status` answers `{ enabled: false }` and every other operation
+  `404 AUTH.PASSKEYS_DISABLED`.
+- Challenges, public keys, credential ids, and user handles are never logged or audited.
+
+Native clients can use the same operations, but the API accepts web origins only. See
+`api/docs/AUTHENTICATION.md` for what a native app additionally needs.
+
+```dotenv
+AUTH_PASSKEY_RP_ID=
+AUTH_PASSKEY_RP_NAME=
+AUTH_PASSKEY_ORIGINS=
+AUTH_PASSKEY_CHALLENGE_TTL=5m
+AUTH_PASSKEY_MAX_PER_USER=10
+```
+
 ## Enterprise SSO (OIDC)
 
 The Go `user` starter provides fail-closed OpenID Connect (OIDC) authentication with PKCE (`S256`) and single-use `state`/`nonce` protection under `/v1/auth/sso/*`:
@@ -375,7 +444,7 @@ The Go `user` starter provides fail-closed OpenID Connect (OIDC) authentication 
 - **Disabled by default (fail-closed)**: `AUTH_SSO_OIDC_PROVIDERS` defaults to empty; `GET /v1/auth/sso/providers` returns `[]` and unknown or disabled providers fail closed with `404 AUTH.SSO_PROVIDER_NOT_FOUND`. `client_secret` is never returned in API responses or logs.
 - **PKCE S256 & single-use state**: `POST /v1/auth/sso/oidc/start` generates CSPRNG `state`, `nonce`, and PKCE `S256` `code_verifier`/`code_challenge` stored with a short TTL (`AUTH_SSO_OIDC_STATE_TTL`, default `10m`). Optional `redirect_uri` overrides are validated against the provider's configured `redirect_uri` / `allowed_redirect_uris`.
 - **Token exchange & ID token verification**: `POST /v1/auth/sso/oidc/callback` atomically consumes the single-use `state`, exchanges the authorization `code` + `code_verifier` over a bounded traced HTTP client (`AUTH_SSO_OIDC_TIMEOUT`, default `10s`), and verifies the ID token signature, `iss`, `aud`, `exp`, and `nonce`.
-- **Account linking & JIT provisioning**: Verified identities resolve an existing `user_identities` link, link to an existing user with a verified matching email (a local account whose own email was never proven loses its password, sessions, MFA enrollment, other linked identities and API keys at that moment), or JIT-provision a new active user with a `user_identities` record. Disabled accounts receive `403 AUTH.ACCOUNT_DISABLED`. If MFA is enabled on the resolved user, an MFA challenge is returned instead of an active session.
+- **Account linking & JIT provisioning**: Verified identities resolve an existing `user_identities` link, link to an existing user with a verified matching email (a local account whose own email was never proven loses its password, sessions, MFA enrollment, passkeys, other linked identities and API keys at that moment), or JIT-provision a new active user with a `user_identities` record. Disabled accounts receive `403 AUTH.ACCOUNT_DISABLED`. If MFA is enabled on the resolved user, an MFA challenge is returned instead of an active session.
 
 ```dotenv
 AUTH_SSO_OIDC_PROVIDERS=

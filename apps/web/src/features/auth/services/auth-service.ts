@@ -11,6 +11,12 @@ import type {
   MfaTotpDisableResponse,
   MfaTotpEnrollResponse,
   MfaTotpVerifyResponse,
+  Passkey,
+  PasskeyAssertion,
+  PasskeyAssertionOptions,
+  PasskeyRegistration,
+  PasskeyRegistrationOptions,
+  PasskeyStatus,
   ReauthenticationRequest,
   ReauthenticationResponse,
   RegisterRequest,
@@ -29,6 +35,11 @@ import {
   isMfaTotpDisableResponse,
   isMfaTotpEnrollResponse,
   isMfaTotpVerifyResponse,
+  isPasskey,
+  isPasskeyAssertionOptions,
+  isPasskeyList,
+  isPasskeyRegistrationOptions,
+  isPasskeyStatus,
   isReauthenticationResponse,
   isRevokeOtherSessionsResponse,
   isSsoOidcStartResponse,
@@ -135,6 +146,67 @@ export const authService = {
   reauthenticate: (data: ReauthenticationRequest) =>
     validateResponse<ReauthenticationResponse>(
       request.post<unknown, ReauthenticationRequest>('/auth/reauthentication', data),
+      isReauthenticationResponse,
+      'reauthentication'
+    ),
+
+  getPasskeyStatus: () =>
+    validateResponse<PasskeyStatus>(
+      request.get<unknown>('/auth/passkeys/status'),
+      isPasskeyStatus,
+      'passkey-status'
+    ),
+
+  beginPasskeyLogin: () =>
+    validateResponse<PasskeyAssertionOptions>(
+      request.post<unknown, undefined>('/auth/passkeys/login/options'),
+      isPasskeyAssertionOptions,
+      'passkey-login-options'
+    ),
+
+  loginWithPasskey: (data: PasskeyAssertion) =>
+    validateResponse<AuthResponse>(
+      request.post<unknown, PasskeyAssertion>('/auth/passkeys/login', data),
+      isAuthResponse,
+      'passkey-login'
+    ),
+
+  listPasskeys: () =>
+    validateResponse<Passkey[]>(request.get<unknown>('/auth/passkeys'), isPasskeyList, 'passkeys'),
+
+  beginPasskeyRegistration: () =>
+    validateResponse<PasskeyRegistrationOptions>(
+      request.post<unknown, undefined>('/auth/passkeys/registration/options'),
+      isPasskeyRegistrationOptions,
+      'passkey-registration-options'
+    ),
+
+  createPasskey: (data: PasskeyRegistration) =>
+    validateResponse<Passkey>(
+      request.post<unknown, PasskeyRegistration>('/auth/passkeys', data),
+      isPasskey,
+      'passkey'
+    ),
+
+  renamePasskey: (id: number, name: string) =>
+    validateResponse<Passkey>(
+      request.patch<unknown, { name: string }>(`/auth/passkeys/${id}`, { name }),
+      isPasskey,
+      'passkey'
+    ),
+
+  deletePasskey: (id: number) => request.delete<void>(`/auth/passkeys/${id}`),
+
+  beginPasskeyReauthentication: () =>
+    validateResponse<PasskeyAssertionOptions>(
+      request.post<unknown, undefined>('/auth/reauthentication/passkey/options'),
+      isPasskeyAssertionOptions,
+      'passkey-reauthentication-options'
+    ),
+
+  reauthenticateWithPasskey: (data: PasskeyAssertion) =>
+    validateResponse<ReauthenticationResponse>(
+      request.post<unknown, PasskeyAssertion>('/auth/reauthentication/passkey', data),
       isReauthenticationResponse,
       'reauthentication'
     ),

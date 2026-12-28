@@ -35,6 +35,11 @@ const (
 	CodeMFAChallengeInvalid       = "AUTH.MFA_CHALLENGE_INVALID"
 	CodeMFAAlreadyEnabled         = "AUTH.MFA_ALREADY_ENABLED"
 	CodeMFANotEnabled             = "AUTH.MFA_NOT_ENABLED"
+	CodePasskeysDisabled          = "AUTH.PASSKEYS_DISABLED"
+	CodePasskeyChallengeInvalid   = "AUTH.PASSKEY_CHALLENGE_INVALID"
+	CodePasskeyVerificationFailed = "AUTH.PASSKEY_VERIFICATION_FAILED"
+	CodePasskeyAlreadyRegistered  = "AUTH.PASSKEY_ALREADY_REGISTERED"
+	CodePasskeyLimitReached       = "AUTH.PASSKEY_LIMIT_REACHED"
 	CodeSSOProviderNotFound       = "AUTH.SSO_PROVIDER_NOT_FOUND"
 	CodeSSOStateInvalid           = "AUTH.SSO_STATE_INVALID"
 	CodeSSOExchangeFailed         = "AUTH.SSO_EXCHANGE_FAILED"
@@ -138,6 +143,11 @@ func ErrorCodes() []string {
 		CodeMFAChallengeInvalid,
 		CodeMFAAlreadyEnabled,
 		CodeMFANotEnabled,
+		CodePasskeysDisabled,
+		CodePasskeyChallengeInvalid,
+		CodePasskeyVerificationFailed,
+		CodePasskeyAlreadyRegistered,
+		CodePasskeyLimitReached,
 		CodeSSOProviderNotFound,
 		CodeSSOStateInvalid,
 		CodeSSOExchangeFailed,

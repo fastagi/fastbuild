@@ -10,6 +10,7 @@ import type {
   AuthBootstrap,
   LoginRequest,
   MfaChallengeVerifyRequest,
+  PasskeyAssertion,
   RegisterRequest,
   SsoOidcCallbackRequest,
   SsoOidcStartRequest,
@@ -312,6 +313,21 @@ export async function verifyMfaChallengeWithGoApi(
     result.data.accessToken,
     result.data.maxAgeSeconds
   );
+
+  return privateAuthResponse(apiSuccessResponse({ user: result.data.user }));
+}
+
+export async function loginWithPasskeyThroughGoApi(
+  request: Request,
+  input: PasskeyAssertion
+): Promise<NextResponse> {
+  const result = await configuredAdapter().loginWithPasskey(input, request.headers, request.signal);
+  if (!result.ok) {
+    return adapterErrorResponse(result.error);
+  }
+
+  await clearSessionCookie();
+  await setApiSessionCookie(result.data.accessToken, result.data.maxAgeSeconds);
 
   return privateAuthResponse(apiSuccessResponse({ user: result.data.user }));
 }

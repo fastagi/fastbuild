@@ -28,6 +28,7 @@ func openSSOLinkDatabase(t *testing.T) *gorm.DB {
 		"2026_12_27_000000_add_user_email_verified_at",
 		"2026_12_27_000100_add_authenticated_at_to_authentication_sessions",
 		"2026_12_27_050000_add_device_to_authentication_sessions",
+		"2026_12_28_000000_create_passkey_tables",
 	} {
 		require.NoError(t, migrations.All()[name].Up(db), name)
 	}

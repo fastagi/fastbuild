@@ -164,7 +164,7 @@ func TestAuthenticationSessionLogoutRouteRevokesPresentedCredential(t *testing.T
 	issued, err := sessions.Issue(context.Background(), user, domain.SessionAudienceUser)
 	require.NoError(t, err)
 
-	handler := NewHandler(nil, nil, nil, sessions, nil, newAuthAbuseGuard(config.AuthenticationRateLimitConfig{}), nil, nil, nil)
+	handler := NewHandler(nil, nil, nil, sessions, nil, newAuthAbuseGuard(config.AuthenticationRateLimitConfig{}), nil, nil, nil, nil)
 	engine := gin.New()
 	routes := router.New(engine).Prefix("/v1")
 	handler.RegisterMiddleware(routes)
@@ -302,6 +302,9 @@ func newAuthenticationSessionFixture(t *testing.T) (*SessionService, *gorm.DB, *
 		&UserPO{},
 		&PasswordResetTokenPO{},
 		&AuthenticationSessionPO{},
+		&PasskeyUserHandlePO{},
+		&PasskeyCredentialPO{},
+		&PasskeyChallengePO{},
 	)
 
 	passwordHash, err := crypto.HashPassword("password123")

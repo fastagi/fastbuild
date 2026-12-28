@@ -232,8 +232,12 @@ def main() -> int:
     require_missing(failures, "api/internal/infra/jwt/jwt.go")
     require_missing(failures, "api/internal/infra/middleware/jwt.go")
     require_missing(failures, "apps/web/src/features/auth/server/auth-token.ts")
-    if "github.com/golang-jwt/jwt" in read("api/go.mod"):
-        failures.append("api/go.mod must not retain the removed JWT runtime dependency")
+    # go-webauthn parses some attestation formats with this module, so it may be indirect only.
+    if re.search(r"github\.com/golang-jwt/jwt(?!.*// indirect$)", read("api/go.mod"), re.MULTILINE):
+        failures.append("api/go.mod must not require the removed JWT runtime dependency directly")
+    for source in sorted((ROOT / "api").rglob("*.go")):
+        if '"github.com/golang-jwt/jwt' in source.read_text(encoding="utf-8"):
+            failures.append(f"{source.relative_to(ROOT)} must not import a JWT library")
     require_all(
         failures,
         "apps/web/src/features/auth/services/auth-service.ts",

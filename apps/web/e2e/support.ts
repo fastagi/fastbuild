@@ -9,7 +9,6 @@ export async function registerMember(page: Page) {
   await page.getByLabel('Full Name').fill('E2E Member');
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill('E2e-Passw0rd!');
-  await page.getByRole('checkbox').check();
   await page.getByRole('button', { name: 'Sign Up' }).click();
   await expect(page).toHaveURL(/\/console$/);
   return { id, email };
@@ -19,7 +18,7 @@ export async function signIn(page: Page, email: string, password: string) {
   await page.goto('/login');
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(password);
-  await page.getByRole('button', { name: 'Sign In' }).click();
+  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
 }
 
 /**

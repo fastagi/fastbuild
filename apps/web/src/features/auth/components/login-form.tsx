@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { AlertCircle, ArrowLeft, KeyRound, ShieldCheck } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Fingerprint, KeyRound, ShieldCheck } from 'lucide-react';
 import { email as emailFormat } from 'zod/mini';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -22,8 +22,14 @@ import {
   useStartSsoOidc,
   useVerifyMfaChallenge,
 } from '@/features/auth/hooks/use-auth';
+import {
+  usePasskeyAutofill,
+  usePasskeyLogin,
+  usePasskeysAvailable,
+} from '@/features/auth/hooks/use-passkeys';
 import type { MfaChallengeResponse } from '@/features/auth/types';
 import { hasAuthFieldError, resolveAuthErrorKey } from '@/features/auth/utils/auth-error';
+import { resolvePasskeyErrorKey } from '@/features/auth/utils/passkey-error';
 import { useT } from '@/i18n';
 
 const emailSchema = emailFormat();
@@ -53,7 +59,7 @@ export function LoginForm({ demoCredentials }: LoginFormProps) {
   const [mfaCodeError, setMfaCodeError] = useState<string | undefined>(undefined);
   const [activeSsoProvider, setActiveSsoProvider] = useState<string | null>(null);
 
-  const { mutate: login, isPending, error, reset } = useLogin({
+  const { mutate: login, isPending, isSuccess, error, reset } = useLogin({
     onMfaChallenge: challenge => {
       setMfaChallenge(challenge);
       setMfaCode('');
@@ -61,6 +67,20 @@ export function LoginForm({ demoCredentials }: LoginFormProps) {
       verifyMfa.reset();
     },
   });
+
+  const passkeysAvailable = usePasskeysAvailable();
+  const passkeyLogin = usePasskeyLogin();
+  // The browser ends a pending autofill request once another ceremony starts; it comes back after.
+  usePasskeyAutofill(
+    passkeysAvailable &&
+      !mfaChallenge &&
+      !isPending &&
+      !isSuccess &&
+      !passkeyLogin.isPending &&
+      !passkeyLogin.isSuccess,
+    passkeyLogin.submittedAt,
+    assertion => passkeyLogin.mutate(assertion)
+  );
 
   const emailError =
     clientErrors.email ?? (hasAuthFieldError(error, 'email') ? t.auth('emailInvalid') : undefined);
@@ -96,6 +116,7 @@ export function LoginForm({ demoCredentials }: LoginFormProps) {
       return;
     }
 
+    passkeyLogin.reset();
     login({ email, password });
   };
 
@@ -199,6 +220,7 @@ export function LoginForm({ demoCredentials }: LoginFormProps) {
                 setMfaCode('');
                 setMfaCodeError(undefined);
                 verifyMfa.reset();
+                reset();
               }}
             >
               <ArrowLeft aria-hidden="true" className="size-4" />
@@ -227,6 +249,15 @@ export function LoginForm({ demoCredentials }: LoginFormProps) {
             </Alert>
           )}
 
+          {passkeyLogin.error && (
+            <Alert variant="destructive">
+              <AlertCircle aria-hidden="true" className="size-4" />
+              <AlertDescription>
+                {t.auth(`passkeyErrors.${resolvePasskeyErrorKey(passkeyLogin.error)}`)}
+              </AlertDescription>
+            </Alert>
+          )}
+
           {startSso.error && (
             <Alert variant="destructive">
               <AlertCircle aria-hidden="true" className="size-4" />
@@ -240,7 +271,7 @@ export function LoginForm({ demoCredentials }: LoginFormProps) {
               id="email"
               name="email"
               type="email"
-              autoComplete="email"
+              autoComplete="username webauthn"
               placeholder={t.auth('enterEmail')}
               required
               disabled={isPending}
@@ -280,12 +311,17 @@ export function LoginForm({ demoCredentials }: LoginFormProps) {
               }}
             />
           </div>
-          <Button type="submit" className="w-full font-semibold" loading={isPending}>
+          <Button
+            type="submit"
+            className="w-full font-semibold"
+            loading={isPending}
+            disabled={passkeyLogin.isPending}
+          >
             {t.auth('login')}
           </Button>
         </form>
 
-        {providers.length > 0 && (
+        {(passkeysAvailable || providers.length > 0) && (
           <div className="mt-5 space-y-3">
             <div className="relative flex items-center justify-center">
               <span className="w-full border-t border-border" aria-hidden="true" />
@@ -295,13 +331,29 @@ export function LoginForm({ demoCredentials }: LoginFormProps) {
               <span className="w-full border-t border-border" aria-hidden="true" />
             </div>
             <div className="space-y-2">
+              {passkeysAvailable ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full font-medium"
+                  disabled={isPending || startSso.isPending}
+                  loading={passkeyLogin.isPending}
+                  onClick={() => {
+                    reset();
+                    passkeyLogin.mutate(undefined);
+                  }}
+                >
+                  <Fingerprint aria-hidden="true" className="size-4" />
+                  {t.auth('signInWithPasskey')}
+                </Button>
+              ) : null}
               {providers.map(provider => (
                 <Button
                   key={provider.slug}
                   type="button"
                   variant="outline"
                   className="w-full font-medium"
-                  disabled={isPending || startSso.isPending}
+                  disabled={isPending || startSso.isPending || passkeyLogin.isPending}
                   loading={activeSsoProvider === provider.slug && startSso.isPending}
                   onClick={() => handleSsoSignIn(provider.slug)}
                 >

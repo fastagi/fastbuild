@@ -83,8 +83,12 @@ export function reauthenticateMockSession(
     return 'invalid_credentials';
   }
 
+  return confirmMockSession(user.id);
+}
+
+export function confirmMockSession(userId: string): ReauthenticationResponse {
   const now = Date.now();
-  confirmedAt.set(user.id, now);
+  confirmedAt.set(userId, now);
   return {
     authenticated_at: new Date(now).toISOString(),
     valid_until: new Date(now + RECENT_AUTHENTICATION_WINDOW_MS).toISOString(),

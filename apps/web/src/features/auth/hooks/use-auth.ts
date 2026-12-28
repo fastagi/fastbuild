@@ -22,6 +22,21 @@ import { useT } from '@/i18n';
 export const ssoProvidersQueryKey = ['auth', 'sso', 'providers'] as const;
 
 /**
+ * @hook useCompleteLogin
+ * @description Returns what every successful sign-in does: a notice, then the requested page.
+ */
+export function useCompleteLogin(): () => void {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const t = useT();
+
+  return () => {
+    toast.success(t('auth.loginSuccess'));
+    router.replace(resolveReturnUrl(searchParams.get('returnUrl')));
+  };
+}
+
+/**
  * @hook useLogin
  * @description Runs the configured login contract and redirects after validated success,
  * or triggers onMfaChallenge when two-factor verification is required.
@@ -29,9 +44,7 @@ export const ssoProvidersQueryKey = ['auth', 'sso', 'providers'] as const;
 export function useLogin(options?: {
   onMfaChallenge?: (challenge: MfaChallengeResponse) => void;
 }) {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const t = useT();
+  const completeLogin = useCompleteLogin();
 
   return useMutation({
     mutationFn: (data: LoginRequest) => authService.login(data),
@@ -42,8 +55,7 @@ export function useLogin(options?: {
         options?.onMfaChallenge?.(result);
         return;
       }
-      toast.success(t('auth.loginSuccess'));
-      router.replace(resolveReturnUrl(searchParams.get('returnUrl')));
+      completeLogin();
     },
   });
 }
@@ -53,18 +65,13 @@ export function useLogin(options?: {
  * @description Completes a pending login MFA challenge and redirects to the target route.
  */
 export function useVerifyMfaChallenge() {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const t = useT();
+  const completeLogin = useCompleteLogin();
 
   return useMutation({
     mutationFn: (data: MfaChallengeVerifyRequest) => authService.verifyMfaChallenge(data),
     meta: LOCAL_ERROR_HANDLING_META,
     retry: false,
-    onSuccess: () => {
-      toast.success(t('auth.loginSuccess'));
-      router.replace(resolveReturnUrl(searchParams.get('returnUrl')));
-    },
+    onSuccess: completeLogin,
   });
 }
 

@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
+import { Fingerprint } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -17,10 +18,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { authConfig } from '@/config/auth';
 import { LOCAL_ERROR_HANDLING_META } from '@/config/query-meta';
+import { usePasskeys, usePasskeysAvailable } from '@/features/auth/hooks/use-passkeys';
 import { authService } from '@/features/auth/services/auth-service';
 import type { ReauthenticationRequest } from '@/features/auth/types';
 import { isUnauthenticatedAuthError } from '@/features/auth/utils/auth-error';
 import { getAuthErrorCode, getAuthErrorStatus } from '@/features/auth/utils/auth-failure';
+import { promptForPasskey } from '@/features/auth/utils/passkey-ceremony';
+import { resolvePasskeyErrorKey, type PasskeyErrorKey } from '@/features/auth/utils/passkey-error';
 import { ApiErrorCode } from '@/http/codes';
 import { useT } from '@/i18n';
 
@@ -34,17 +38,31 @@ type ConfirmationError =
 
 /**
  * Confirms who holds the current session. Accounts without a password, such as those created
- * through single sign-on, cannot be told apart, so signing in again is always offered.
+ * through single sign-on, cannot be told apart: a passkey is offered to whoever has one, and
+ * signing in again to everybody.
  */
 export function ReauthenticationDialog({ onConfirmed, onCancel }: ReauthenticationDialogProps) {
   const t = useT('settings.reauthentication');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [codeRequired, setCodeRequired] = useState(false);
+  const tPasskeyErrors = useT('auth.passkeyErrors');
   const [error, setError] = useState<ConfirmationError | null>(null);
+  const [passkeyError, setPasskeyError] = useState<PasskeyErrorKey | null>(null);
+  const passkeysAvailable = usePasskeysAvailable();
+  const passkeys = usePasskeys(passkeysAvailable);
 
   const confirm = useMutation({
     mutationFn: (input: ReauthenticationRequest) => authService.reauthenticate(input),
+    meta: LOCAL_ERROR_HANDLING_META,
+    retry: false,
+    gcTime: 0,
+  });
+  const confirmWithPasskey = useMutation({
+    mutationFn: async () =>
+      authService.reauthenticateWithPasskey(
+        await promptForPasskey(() => authService.beginPasskeyReauthentication())
+      ),
     meta: LOCAL_ERROR_HANDLING_META,
     retry: false,
     gcTime: 0,
@@ -54,10 +72,11 @@ export function ReauthenticationDialog({ onConfirmed, onCancel }: Reauthenticati
     meta: LOCAL_ERROR_HANDLING_META,
     retry: false,
   });
-  const busy = confirm.isPending || signOut.isPending;
+  const busy = confirm.isPending || confirmWithPasskey.isPending || signOut.isPending;
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setPasskeyError(null);
     const trimmedCode = code.trim();
     if (!password) {
       setError('passwordRequired');
@@ -86,8 +105,24 @@ export function ReauthenticationDialog({ onConfirmed, onCancel }: Reauthenticati
     }
   };
 
+  const confirmPasskey = async () => {
+    setError(null);
+    setPasskeyError(null);
+    try {
+      await confirmWithPasskey.mutateAsync();
+      onConfirmed();
+    } catch (failure) {
+      if (isUnauthenticatedAuthError(failure)) {
+        openSignIn();
+      } else {
+        setPasskeyError(resolvePasskeyErrorKey(failure));
+      }
+    }
+  };
+
   const signInAgain = async () => {
     setError(null);
+    setPasskeyError(null);
     try {
       await signOut.mutateAsync();
     } catch (failure) {
@@ -108,6 +143,19 @@ export function ReauthenticationDialog({ onConfirmed, onCancel }: Reauthenticati
         </DialogHeader>
         <form onSubmit={submit} noValidate>
           <DialogBody className="space-y-4">
+            {passkeysAvailable && passkeys.data?.length ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                loading={confirmWithPasskey.isPending}
+                disabled={busy}
+                onClick={() => void confirmPasskey()}
+              >
+                <Fingerprint aria-hidden="true" className="size-4" />
+                {t('usePasskey')}
+              </Button>
+            ) : null}
             <div className="space-y-2">
               <Label htmlFor="reauthentication-password">{t('password')}</Label>
               <Input
@@ -142,9 +190,9 @@ export function ReauthenticationDialog({ onConfirmed, onCancel }: Reauthenticati
                 />
               </div>
             ) : null}
-            {error ? (
+            {error || passkeyError ? (
               <p role="alert" className="text-sm text-danger">
-                {t(error)}
+                {error ? t(error) : passkeyError ? tPasskeyErrors(passkeyError) : null}
               </p>
             ) : null}
             <p className="text-sm text-muted-foreground">{t('noPassword')}</p>

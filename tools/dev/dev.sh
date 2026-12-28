@@ -159,6 +159,7 @@ api_environment() {
   export AUTH_MFA_ENCRYPTION_KEY=fastbuild-local-only-mfa-encryption-key-0123456789
   export CORS_ALLOW_ORIGINS="http://localhost:${WEB_PORT},http://127.0.0.1:${WEB_PORT}"
   export OPERATOR_ALLOWED_ORIGINS="http://127.0.0.1:${ADMIN_PORT},http://localhost:${ADMIN_PORT}"
+  export AUTH_PASSKEY_RP_ID=localhost AUTH_PASSKEY_ORIGINS="http://localhost:${WEB_PORT}"
   export OBJECT_STORAGE_LOCAL_ROOT="${STATE_DIR}/objects"
   export ASSET_TRANSFER_SIGNING_KEY=fastbuild-local-only-asset-transfer-signing-key-0123456789
   export WEBHOOK_ENCRYPTION_KEY=fastbuild-local-only-webhook-encryption-key-0123456789
