@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"github.com/fastagi/fastbuild/api/internal/capabilities/realtime"
 	"github.com/fastagi/fastbuild/api/internal/domain"
+	"github.com/fastagi/fastbuild/api/internal/infra/database"
 	"github.com/fastagi/fastbuild/api/internal/modules/user"
 )
 
@@ -56,13 +59,16 @@ type deliveryCompletion struct {
 
 type repository struct {
 	db *gorm.DB
+	// changes receives a hint in the same transaction as the row it announces, so a hint is sent
+	// exactly when the change commits.
+	changes realtime.Publisher
 }
 
 var _ notificationStore = (*repository)(nil)
 
 // NewRepository creates the notification persistence adapter.
-func NewRepository(db *gorm.DB) *repository {
-	return &repository{db: db}
+func NewRepository(db *gorm.DB, changes realtime.Publisher) *repository {
+	return &repository{db: db, changes: changes}
 }
 
 func (r *repository) CreatePublication(
@@ -76,7 +82,8 @@ func (r *repository) CreatePublication(
 	}
 
 	var result publicationResult
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := database.RunInSavepoint(ctx, r.db, func(ctx context.Context) error {
+		tx := database.ResolveContextDB(ctx, r.db)
 		var recipient user.UserPO
 		if err := tx.Select("id").First(&recipient, publication.UserID).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -144,6 +151,11 @@ func (r *repository) CreatePublication(
 		if len(deliveries) > 0 {
 			if err := tx.Create(&deliveries).Error; err != nil {
 				return fmt.Errorf("create notification deliveries: %w", err)
+			}
+		}
+		if slices.Contains(channels, domain.NotificationChannelInApp) {
+			if err := r.publishChange(ctx, publication.UserID, ChangeCreated, po.ID); err != nil {
+				return err
 			}
 		}
 
@@ -221,21 +233,27 @@ func (r *repository) ReplaceReadState(
 	if isRead {
 		readAt = now
 	}
-	visibility := inAppVisibilitySubquery(r.db, userID)
-	update := r.db.WithContext(ctx).Model(&NotificationPO{}).
-		Where("id = ? AND user_id = ?", notificationID, userID).
-		Where("EXISTS (?)", visibility).
-		Updates(map[string]any{"read_at": readAt, "updated_at": now})
-	if update.Error != nil {
-		return nil, fmt.Errorf("replace notification read state: %w", update.Error)
-	}
-	if update.RowsAffected == 0 {
-		return nil, domain.ErrNotificationNotFound
-	}
-
 	var po NotificationPO
-	if err := r.db.WithContext(ctx).Where("id = ? AND user_id = ?", notificationID, userID).First(&po).Error; err != nil {
-		return nil, fmt.Errorf("reload notification read state: %w", err)
+	err := database.RunInSavepoint(ctx, r.db, func(ctx context.Context) error {
+		tx := database.ResolveContextDB(ctx, r.db)
+		visibility := inAppVisibilitySubquery(tx, userID)
+		update := tx.Model(&NotificationPO{}).
+			Where("id = ? AND user_id = ?", notificationID, userID).
+			Where("EXISTS (?)", visibility).
+			Updates(map[string]any{"read_at": readAt, "updated_at": now})
+		if update.Error != nil {
+			return fmt.Errorf("replace notification read state: %w", update.Error)
+		}
+		if update.RowsAffected == 0 {
+			return domain.ErrNotificationNotFound
+		}
+		if err := tx.Where("id = ? AND user_id = ?", notificationID, userID).First(&po).Error; err != nil {
+			return fmt.Errorf("reload notification read state: %w", err)
+		}
+		return r.publishChange(ctx, userID, ChangeUpdated, notificationID)
+	})
+	if err != nil {
+		return nil, err
 	}
 	return notificationFromPO(&po), nil
 }
@@ -252,7 +270,8 @@ func (r *repository) MarkReadThrough(
 
 	var updated int64
 	var unread int64
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := database.RunInSavepoint(ctx, r.db, func(ctx context.Context) error {
+		tx := database.ResolveContextDB(ctx, r.db)
 		visibility := inAppVisibilitySubquery(tx, userID)
 		result := tx.Model(&NotificationPO{}).
 			Where("user_id = ? AND id <= ? AND read_at IS NULL", userID, throughID).
@@ -267,7 +286,10 @@ func (r *repository) MarkReadThrough(
 			Count(&unread).Error; err != nil {
 			return fmt.Errorf("count unread notifications: %w", err)
 		}
-		return nil
+		if updated == 0 {
+			return nil
+		}
+		return r.publishChange(ctx, userID, ChangeReadThrough, throughID)
 	})
 	return updated, unread, err
 }

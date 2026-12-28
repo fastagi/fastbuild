@@ -96,6 +96,41 @@ func TestAuthenticationSessionEnforcesIdleAbsoluteAndAccountState(t *testing.T) 
 	assert.ErrorIs(t, err, domain.ErrAccountDisabled)
 }
 
+func TestVerifySessionFollowsTheSessionWithoutCountingAsActivity(t *testing.T) {
+	service, db, user := newAuthenticationSessionFixture(t)
+	ctx := context.Background()
+	base := time.Date(2026, time.July, 15, 12, 0, 0, 0, time.UTC)
+	at := func(offset time.Duration) { service.now = func() time.Time { return base.Add(offset) } }
+	issue := func() string {
+		at(0)
+		issued, err := service.Issue(ctx, user, domain.SessionAudienceUser)
+		require.NoError(t, err)
+		identity, err := service.Authenticate(ctx, issued.AccessToken)
+		require.NoError(t, err)
+		return identity.SessionID
+	}
+
+	sessionID := issue()
+	at(20 * time.Minute) // past the touch interval
+	require.NoError(t, service.VerifySession(ctx, sessionID))
+	var stored AuthenticationSessionPO
+	require.NoError(t, db.First(&stored, "id = ?", sessionID).Error)
+	assert.True(t, base.Equal(stored.LastSeenAt), "a check must not keep an idle session alive")
+	at(31 * time.Minute)
+	assert.ErrorIs(t, service.VerifySession(ctx, sessionID), domain.ErrAuthenticationRequired, "idle timeout")
+
+	sessionID = issue()
+	require.NoError(t, service.RevokeByID(ctx, sessionID, "logout"))
+	assert.ErrorIs(t, service.VerifySession(ctx, sessionID), domain.ErrAuthenticationRequired, "revoked")
+	assert.ErrorIs(t, service.VerifySession(ctx, "missing"), domain.ErrAuthenticationRequired)
+	assert.ErrorIs(t, service.VerifySession(ctx, ""), domain.ErrAuthenticationRequired)
+
+	sessionID = issue()
+	require.NoError(t, db.Model(&UserPO{}).Where("id = ?", user.ID).Update("status", 0).Error)
+	assert.ErrorIs(t, service.VerifySession(ctx, sessionID), domain.ErrAccountDisabled)
+	assert.ErrorIs(t, (*SessionService)(nil).VerifySession(ctx, sessionID), domain.ErrServiceUnavailable)
+}
+
 func TestAuthenticationSessionTouchIsWriteThrottled(t *testing.T) {
 	service, db, user := newAuthenticationSessionFixture(t)
 	base := time.Date(2026, time.July, 15, 12, 0, 0, 0, time.UTC)

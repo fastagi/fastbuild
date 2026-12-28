@@ -77,7 +77,8 @@ type mfaService struct {
 	users          userRepository
 	sessions       authenticationSessionIssuer
 	nativeSessions nativeSessionAuthority
-	encryptionKey  string
+	keys           *crypto.KeyRing
+	rotation       mfaSecretRotationStore
 	issuer         string
 	challengeTTL   time.Duration
 	now            func() time.Time
@@ -93,10 +94,11 @@ func NewMFAService(
 	sessions authenticationSessionIssuer,
 	cfg *config.Config,
 ) *mfaService {
-	var encryptionKey, issuer string
+	var keys *crypto.KeyRing
+	var issuer string
 	challengeTTL := config.DefaultAuthenticationMFAChallengeTTL
 	if cfg != nil {
-		encryptionKey = cfg.Authentication.MFAEncryptionKey
+		keys = newMFAKeyRing(cfg.Authentication)
 		issuer = cfg.Authentication.MFAIssuer
 		if cfg.Authentication.MFAChallengeTTL > 0 {
 			challengeTTL = cfg.Authentication.MFAChallengeTTL
@@ -110,17 +112,20 @@ func NewMFAService(
 	}
 
 	svc := &mfaService{
-		repo:          repo,
-		users:         users,
-		sessions:      sessions,
-		encryptionKey: encryptionKey,
-		issuer:        issuer,
-		challengeTTL:  challengeTTL,
-		now:           time.Now,
-		randomBytes:   crypto.GenerateKey,
+		repo:         repo,
+		users:        users,
+		sessions:     sessions,
+		keys:         keys,
+		issuer:       issuer,
+		challengeTTL: challengeTTL,
+		now:          time.Now,
+		randomBytes:  crypto.GenerateKey,
 	}
 	if native, ok := sessions.(nativeSessionAuthority); ok {
 		svc.nativeSessions = native
+	}
+	if rotation, ok := repo.(mfaSecretRotationStore); ok {
+		svc.rotation = rotation
 	}
 	return svc
 }
@@ -153,7 +158,7 @@ func (s *mfaService) Status(ctx context.Context, userID uint) (*MFAStatusRespons
 }
 
 func (s *mfaService) EnrollTOTP(ctx context.Context, userID uint) (*MFATOTPEnrollResponse, error) {
-	if s == nil || s.repo == nil || s.users == nil || strings.TrimSpace(s.encryptionKey) == "" {
+	if s == nil || s.repo == nil || s.users == nil || s.keys == nil {
 		return nil, domain.ErrServiceUnavailable
 	}
 	existing, err := s.repo.GetMFAMethod(ctx, userID, mfaMethodTOTP)
@@ -176,7 +181,7 @@ func (s *mfaService) EnrollTOTP(ctx context.Context, userID uint) (*MFATOTPEnrol
 	if err != nil {
 		return nil, err
 	}
-	ciphertext, err := encryptMFASecret(s.encryptionKey, secret)
+	ciphertext, err := encryptMFASecret(s.keys, secret)
 	if err != nil {
 		return nil, domain.ErrServiceUnavailable
 	}
@@ -207,7 +212,7 @@ func (s *mfaService) EnrollTOTP(ctx context.Context, userID uint) (*MFATOTPEnrol
 }
 
 func (s *mfaService) VerifyTOTPEnrollment(ctx context.Context, userID uint, code string) (*MFATOTPVerifyResponse, error) {
-	if s == nil || s.repo == nil || strings.TrimSpace(s.encryptionKey) == "" {
+	if s == nil || s.repo == nil || s.keys == nil {
 		return nil, domain.ErrServiceUnavailable
 	}
 	method, err := s.repo.GetMFAMethod(ctx, userID, mfaMethodTOTP)
@@ -221,9 +226,9 @@ func (s *mfaService) VerifyTOTPEnrollment(ctx context.Context, userID uint, code
 		return nil, domain.ErrMFAAlreadyEnabled
 	}
 
-	secret, err := decryptMFASecret(s.encryptionKey, method.SecretCiphertext)
+	secret, err := s.decryptSecret(ctx, method)
 	if err != nil {
-		return nil, domain.ErrServiceUnavailable
+		return nil, err
 	}
 	now := s.currentTime()
 	matchedStep, ok := verifyTOTPCode(secret, code, now, method.LastUsedStep)
@@ -250,7 +255,7 @@ func (s *mfaService) VerifyTOTPEnrollment(ctx context.Context, userID uint, code
 }
 
 func (s *mfaService) DisableTOTP(ctx context.Context, userID uint, code string) (*MFADisableResponse, error) {
-	if s == nil || s.repo == nil || strings.TrimSpace(s.encryptionKey) == "" {
+	if s == nil || s.repo == nil || s.keys == nil {
 		return nil, domain.ErrServiceUnavailable
 	}
 	method, err := s.repo.GetMFAMethod(ctx, userID, mfaMethodTOTP)
@@ -283,7 +288,7 @@ func (s *mfaService) IsMFAEnabled(ctx context.Context, userID uint) (bool, error
 }
 
 func (s *mfaService) VerifyCode(ctx context.Context, userID uint, code string) error {
-	if s == nil || s.repo == nil || strings.TrimSpace(s.encryptionKey) == "" {
+	if s == nil || s.repo == nil || s.keys == nil {
 		return domain.ErrServiceUnavailable
 	}
 	method, err := s.repo.GetMFAMethod(ctx, userID, mfaMethodTOTP)
@@ -330,7 +335,7 @@ func (s *mfaService) CreateChallenge(ctx context.Context, userID uint, flow stri
 }
 
 func (s *mfaService) VerifyChallenge(ctx context.Context, req *MFAChallengeVerifyRequest) (any, uint, error) {
-	if s == nil || s.repo == nil || s.users == nil || s.sessions == nil || strings.TrimSpace(s.encryptionKey) == "" {
+	if s == nil || s.repo == nil || s.users == nil || s.sessions == nil || s.keys == nil {
 		return nil, 0, domain.ErrServiceUnavailable
 	}
 	if req == nil || strings.TrimSpace(req.ChallengeToken) == "" {
@@ -414,9 +419,9 @@ func (s *mfaService) VerifyChallenge(ctx context.Context, req *MFAChallengeVerif
 }
 
 func (s *mfaService) verifySecondFactor(ctx context.Context, method *UserMFAMethodPO, code string) error {
-	secret, err := decryptMFASecret(s.encryptionKey, method.SecretCiphertext)
+	secret, err := s.decryptSecret(ctx, method)
 	if err != nil {
-		return domain.ErrServiceUnavailable
+		return err
 	}
 	now := s.currentTime()
 	if matchedStep, ok := verifyTOTPCode(secret, code, now, method.LastUsedStep); ok {

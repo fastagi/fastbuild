@@ -26,10 +26,15 @@ import {
   notificationRouteIdSchema,
   replaceNotificationReadStateSchema,
 } from '@/features/notification/schemas';
+import { mockNotificationEvents } from '@/features/notification/server/mock-notification-events';
 import { mockNotificationStore } from '@/features/notification/server/mock-notification-store';
 import type { NotificationFilter } from '@/features/notification/types';
 import { ApiErrorCode } from '@/http/codes';
-import { forwardAuthenticatedGoApi } from '@/server/api-adapter/authenticated-route';
+import {
+  forwardAuthenticatedGoApi,
+  forwardAuthenticatedGoApiEventStream,
+} from '@/server/api-adapter/authenticated-route';
+import { eventStreamResponse } from '@/server/http/event-stream-response';
 import { privateNoStoreResponse } from '@/server/http/private-response';
 
 type NotificationBackend = 'go-api' | 'mock';
@@ -115,6 +120,19 @@ export async function getNotificationStatusRoute(request: Request): Promise<Next
     });
   }
   return apiSuccessResponse(mockNotificationStore.status(route.authentication.user));
+}
+
+/** Change hints for the signed-in user's own notifications, as server-sent events. */
+export async function getNotificationEventsRoute(request: Request): Promise<NextResponse> {
+  const route = await resolveAuthenticatedRoute();
+  if (!route.available) return route.response;
+  if (route.authentication.backend === 'go-api') {
+    return forwardAuthenticatedGoApiEventStream(request, {
+      path: 'notification-events',
+      accessToken: route.authentication.accessToken,
+    });
+  }
+  return eventStreamResponse(mockNotificationEvents(route.authentication.user, request.signal));
 }
 
 export async function replaceNotificationReadStateRoute(

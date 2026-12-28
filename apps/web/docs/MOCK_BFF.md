@@ -67,6 +67,7 @@ production configuration tests. Delete the route group in downstream apps that d
    - `src/features/permission/server/mock-permission-store.ts`
    - `src/features/permission/server/permission-route.ts`
    - `src/features/notification/server/mock-notification-store.ts`
+   - `src/features/notification/server/mock-notification-events.ts`
    - `src/features/notification/server/notification-route.ts`
    - `src/features/asset/server/mock-asset-store.ts`
    - `src/features/asset/server/asset-route.ts`

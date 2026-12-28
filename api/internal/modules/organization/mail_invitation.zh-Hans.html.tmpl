@@ -1,0 +1,8 @@
+{{define "subject"}}组织邀请{{end}}
+{{define "content"}}
+<h2 style="margin:0 0 16px;font-size:20px;">组织邀请</h2>
+<p>您已受邀以 <strong>{{.Data.Role}}</strong> 身份加入 <strong>{{.Data.OrganizationName}}</strong>。</p>
+<p>请使用此邮箱地址登录，并输入以下一次性令牌：</p>
+<p style="font-size:16px;word-break:break-all;"><code>{{.Data.Token}}</code></p>
+<p style="margin-bottom:0;">此邀请将于 {{.Data.ExpiresAt}} 过期。</p>
+{{end}}

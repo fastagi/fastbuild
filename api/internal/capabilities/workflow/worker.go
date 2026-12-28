@@ -286,15 +286,27 @@ func waitForWorker(ctx context.Context, stop <-chan struct{}, delay time.Duratio
 
 // processJob processes a single job
 func (w *Worker) processJob(ctx context.Context, data []byte) {
-	payload, retryDelay, retry, err := w.executeJob(ctx, data, 0)
+	payload, retryDelay, retry, err := w.executeJob(ctx, data, 0, "")
 	if payload == nil {
 		return
 	}
+	driver := w.currentDriver()
+	tracker, tracked := driver.(BatchTaskTracker)
+	tracked = tracked && payload.batchMember()
 	if err != nil && retry {
-		if newPayload, marshalErr := json.Marshal(payload); marshalErr == nil {
-			_ = w.currentDriver().PushDelayed(ctx, w.config.Queue, newPayload, retryDelay) //nolint:errcheck
+		newPayload, marshalErr := json.Marshal(payload)
+		if marshalErr != nil {
+			return
 		}
+		if tracked {
+			_ = tracker.RetryBatchTask(ctx, w.config.Queue, payload, newPayload, retryDelay) //nolint:errcheck
+			return
+		}
+		_ = driver.PushDelayed(ctx, w.config.Queue, newPayload, retryDelay) //nolint:errcheck
 		return
+	}
+	if tracked {
+		_ = tracker.FinishBatchTask(context.WithoutCancel(ctx), payload, err) //nolint:errcheck
 	}
 	if err != nil {
 		w.handleFailedJob(ctx, payload, err)
@@ -322,7 +334,7 @@ func (w *Worker) processDurableJob(ctx context.Context, driver DurableDriver, cl
 		}
 	}()
 
-	payload, retryDelay, retry, err := w.executeJob(jobCtx, claim.Payload, claim.Attempts)
+	payload, retryDelay, retry, err := w.executeJob(jobCtx, claim.Payload, claim.Attempts, claim.BatchID)
 	cancel()
 	<-heartbeatDone
 	finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -347,11 +359,16 @@ func (w *Worker) processDurableJob(ctx context.Context, driver DurableDriver, cl
 	w.handleFailedJob(finishCtx, payload, err)
 }
 
-func (w *Worker) executeJob(ctx context.Context, data []byte, claimedAttempt int) (*JobPayload, time.Duration, bool, error) {
+// executeJob runs one attempt. claimedAttempt and claimedBatch come from a durable claim and win over
+// the payload, which a worker of an older release may have rewritten without its batch.
+func (w *Worker) executeJob(ctx context.Context, data []byte, claimedAttempt int, claimedBatch string) (*JobPayload, time.Duration, bool, error) {
 	var payload JobPayload
 	if err := json.Unmarshal(data, &payload); err != nil {
 		log.Printf("Failed to unmarshal job payload: %v", err)
 		return nil, 0, false, err
+	}
+	if claimedBatch != "" {
+		payload.BatchID = claimedBatch
 	}
 	carrier := propagation.MapCarrier{"traceparent": payload.TraceParent, "tracestate": payload.TraceState}
 	ctx = otel.GetTextMapPropagator().Extract(ctx, carrier)
@@ -386,6 +403,7 @@ func (w *Worker) executeJob(ctx context.Context, data []byte, claimedAttempt int
 	// Create context with timeout
 	jobCtx, cancel := context.WithTimeout(ctx, w.config.Timeout)
 	defer cancel()
+	jobCtx = w.manager.contextWithBatch(jobCtx, w.currentDriver(), w.config.Queue, payload.BatchID)
 
 	// Execute the job
 	if claimedAttempt > 0 {

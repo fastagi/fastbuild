@@ -19,7 +19,7 @@ type secretMaterial struct {
 }
 
 type secretProtector struct {
-	encryptor *crypto.AESEncryptor
+	keys *crypto.KeyRing
 }
 
 // NewSecretProtector creates the endpoint signing-key custody adapter.
@@ -34,11 +34,16 @@ func NewSecretProtector(cfg *config.Config) (*secretProtector, error) {
 	if len(strings.TrimSpace(cfg.Webhook.EncryptionKey)) < 32 {
 		return nil, fmt.Errorf("webhook encryption key is unavailable: %w", domain.ErrServiceUnavailable)
 	}
-	return &secretProtector{encryptor: crypto.NewAESEncryptorFromString(cfg.Webhook.EncryptionKey)}, nil
+	// Error text never contains key material; see crypto.NewKeyRing.
+	keys, err := crypto.NewKeyRing(cfg.Webhook.EncryptionKey, cfg.Webhook.PreviousEncryptionKeys...)
+	if err != nil {
+		return nil, fmt.Errorf("webhook encryption keys are invalid: %w", err)
+	}
+	return &secretProtector{keys: keys}, nil
 }
 
 func (p *secretProtector) Generate() (*secretMaterial, error) {
-	if p == nil || p.encryptor == nil {
+	if p == nil || p.keys == nil {
 		return nil, domain.ErrServiceUnavailable
 	}
 	key, err := crypto.GenerateKey(32)
@@ -47,7 +52,7 @@ func (p *secretProtector) Generate() (*secretMaterial, error) {
 	}
 	defer clear(key)
 	plaintext := webhookSecretPrefix + base64.StdEncoding.EncodeToString(key)
-	ciphertext, err := p.encryptor.EncryptString(plaintext)
+	ciphertext, err := p.keys.EncryptString(plaintext)
 	if err != nil {
 		return nil, fmt.Errorf("encrypt webhook secret: %w", err)
 	}
@@ -59,11 +64,15 @@ func (p *secretProtector) Generate() (*secretMaterial, error) {
 }
 
 func (p *secretProtector) Decrypt(ciphertext string) ([]byte, error) {
-	if p == nil || p.encryptor == nil || ciphertext == "" {
+	if p == nil || p.keys == nil || ciphertext == "" {
 		return nil, domain.ErrServiceUnavailable
 	}
-	plaintext, err := p.encryptor.DecryptString(ciphertext)
-	if err != nil || !strings.HasPrefix(plaintext, webhookSecretPrefix) {
+	plaintext, err := p.keys.DecryptString(ciphertext)
+	if err != nil {
+		// Both errors are wrapped: callers map the first, logs name the cause. Neither holds a secret.
+		return nil, fmt.Errorf("decrypt webhook secret: %w: %w", domain.ErrServiceUnavailable, err)
+	}
+	if !strings.HasPrefix(plaintext, webhookSecretPrefix) {
 		return nil, fmt.Errorf("decrypt webhook secret: %w", domain.ErrServiceUnavailable)
 	}
 	key, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(plaintext, webhookSecretPrefix))
@@ -71,4 +80,21 @@ func (p *secretProtector) Decrypt(ciphertext string) ([]byte, error) {
 		return nil, fmt.Errorf("decode webhook secret: %w", domain.ErrServiceUnavailable)
 	}
 	return key, nil
+}
+
+// Reencrypt returns ciphertext moved to the current encryption key. changed is false when it is
+// already there. The stored signing secret itself does not change.
+func (p *secretProtector) Reencrypt(ciphertext string) (reencrypted string, changed bool, err error) {
+	if p == nil || p.keys == nil || ciphertext == "" {
+		return "", false, domain.ErrServiceUnavailable
+	}
+	return p.keys.ReencryptString(ciphertext)
+}
+
+// CurrentPrefix returns the prefix of every ciphertext on the current encryption key.
+func (p *secretProtector) CurrentPrefix() string {
+	if p == nil || p.keys == nil {
+		return ""
+	}
+	return p.keys.CurrentPrefix()
 }

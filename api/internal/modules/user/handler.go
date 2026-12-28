@@ -2,6 +2,7 @@ package user
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -99,7 +100,7 @@ func (h *Handler) Register(c *gin.Context) {
 		return
 	}
 
-	user, err := h.auth.Register(c.Request.Context(), &req)
+	user, err := h.auth.Register(mailLocaleContext(c), &req)
 	if err != nil {
 		response.HandleError(c, "Registration failed", err)
 		return
@@ -264,6 +265,9 @@ func (h *Handler) DeleteAccount(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if !requireRecentAuthentication(c, time.Now()) {
+		return
+	}
 
 	if err := h.profile.DeleteAccount(c.Request.Context(), userID); err != nil {
 		response.HandleError(c, "Failed to delete account", err)
@@ -287,7 +291,7 @@ func (h *Handler) RequestPasswordReset(c *gin.Context) {
 		return
 	}
 
-	if err := h.auth.RequestPasswordReset(c.Request.Context(), &req); err != nil {
+	if err := h.auth.RequestPasswordReset(mailLocaleContext(c), &req); err != nil {
 		response.HandleError(c, "Failed to reset password", err)
 		return
 	}

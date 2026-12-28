@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -99,4 +100,42 @@ func TestBearerCredentialRejectsAmbiguousHeaders(t *testing.T) {
 	}
 	_, ok := bearerCredential("Bearer value")
 	assert.True(t, ok)
+}
+
+func TestDeleteAccountRequiresARecentSignIn(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	now := time.Now()
+	recent, stale := now.Add(-time.Minute), now.Add(-recentAuthenticationWindow-time.Minute)
+	for name, test := range map[string]struct {
+		authenticatedAt *time.Time
+		wantStatus      int
+	}{
+		"signed in just now":                {&recent, http.StatusNoContent},
+		"signed in too long ago":            {&stale, http.StatusForbidden},
+		"session predates the sign-in time": {nil, http.StatusForbidden},
+	} {
+		t.Run(name, func(t *testing.T) {
+			authenticator := &fakeSessionAuthenticator{identity: &domain.AuthenticationIdentity{
+				UserID: 7, Username: "ada", SessionID: "session", AuthenticatedAt: test.authenticatedAt,
+			}}
+			engine := gin.New()
+			engine.Use(sessionAuth(authenticator))
+			engine.DELETE("/account", func(c *gin.Context) {
+				if !requireRecentAuthentication(c, now) {
+					return
+				}
+				c.Status(http.StatusNoContent)
+			})
+			request := httptest.NewRequest(http.MethodDelete, "/account", nil)
+			request.Header.Set("Authorization", "Bearer credential")
+			response := httptest.NewRecorder()
+
+			engine.ServeHTTP(response, request)
+
+			assert.Equal(t, test.wantStatus, response.Code)
+			if test.wantStatus == http.StatusForbidden {
+				assert.Contains(t, response.Body.String(), `"error_code":"AUTH.REAUTHENTICATION_REQUIRED"`)
+			}
+		})
+	}
 }

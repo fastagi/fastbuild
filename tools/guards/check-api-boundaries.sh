@@ -53,10 +53,11 @@ KNOWN_VIOLATIONS=()
 # Starter modules meet through internal/domain interfaces. A direct import of a sibling module is
 # allowed only for the edges below, which predate this rule; add an edge only with a recorded reason.
 ALLOWED_MODULE_EDGES=(
-  "apikey audit"
+  "apikey audit" "apikey user"
   "asset audit" "asset user"
+  "feature audit" "feature user"
   "notification audit" "notification user"
-  "operator audit" "operator notification" "operator organization" "operator setting" "operator user" "operator webhook"
+  "operator audit" "operator feature" "operator notification" "operator organization" "operator setting" "operator user" "operator webhook"
   "organization audit" "organization user"
   "permission audit" "permission organization"
   "setting audit" "setting organization" "setting user"
@@ -138,6 +139,19 @@ scan_imports() {
               ;;
           esac
           ;;
+        testsupport)
+          # Test-support packages (workflowtest, aitest, clocktest, ...) are named after
+          # net/http/httptest. go list reports only non-test imports here, so any hit is
+          # production code; only another test-support package may build on one.
+          case "$imported" in
+            "$MODULE/internal/capabilities/"*test|"$MODULE/pkg/"*test)
+              case "$pkg" in
+                *test|"$MODULE/internal/infra/testing") ;;
+                *) append_violation "$pkg" "$imported" "production code must not import a test-support package" ;;
+              esac
+              ;;
+          esac
+          ;;
         *)
           echo "unknown rule: $rule" >&2
           exit 2
@@ -166,6 +180,7 @@ scan_imports ./internal/domain domain
 scan_imports ./internal/capabilities/... capabilities
 scan_imports ./internal/infra/... infra
 scan_imports ./internal/modules/... modules
+scan_imports ./... testsupport
 
 new_violations=()
 known_count=0

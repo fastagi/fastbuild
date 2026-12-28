@@ -71,7 +71,7 @@ func hasSensitiveSuffix(key string) bool {
 	case 'p':
 		return strings.HasSuffix(key, "otp")
 	case 's':
-		return strings.HasSuffix(key, "credentials")
+		return strings.HasSuffix(key, "credentials") || strings.HasSuffix(key, "encryptionkeys")
 	case 't':
 		return strings.HasSuffix(key, "secret")
 	case 'y':

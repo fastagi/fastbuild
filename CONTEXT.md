@@ -183,6 +183,22 @@ This file is the canonical glossary for the whole repository. Use these terms wh
 : The value returned by combining a setting definition with its current override or code default.
   It carries source and monotonic version metadata so clients can cache and mutate it safely.
 
+**Feature flag**
+: A code-defined boolean that gates behavior at runtime. Its definition owns the name, description,
+  and default rule (off, on, or a percentage). A check resolves it for one user and organization;
+  it is not a setting, an entitlement, a permission, or the restart-scoped `OPTIONAL_STARTERS`
+  selection. The `feature` starter owns it; `make:feature` and `apps/web/src/features/` use
+  "feature" for a Web source folder, which is unrelated.
+
+**Feature flag override**
+: A stored boolean that replaces a feature flag's default rule for the app, one organization, or
+  one user. The most specific override wins: user, then organization, then app.
+
+**Percentage rollout**
+: A default rule that turns a feature flag on for a stable share of users (or organizations when no
+  user is known). Membership is computed from the flag name and the ID, never stored, and raising
+  the percentage only adds members.
+
 **Usage metric**
 : A code-owned additive measure such as `api.requests` or `ai.input_tokens`. A metric owns its
   semantic key, unit, UTC aggregation period, optional default hard limit, and finite dimension
@@ -296,6 +312,8 @@ This file is the canonical glossary for the whole repository. Use these terms wh
   operations. Signed transfer URLs are short-lived bearer credentials, not durable asset identity.
 - A setting definition owns type/default/visibility in code; a setting override owns one durable
   scoped choice; an effective setting exposes the resolved value and version.
+- A feature flag owns its name and default rule in code; a feature flag override owns one stored
+  boolean for the app, an organization, or a user; a check resolves the most specific of them.
 - A usage metric defines what can be counted; a usage event records one idempotent fact; a usage
   counter aggregates one subject period; a usage quota optionally gates atomic consumption.
 - A webhook event represents one trusted outbound fact; each subscribed webhook endpoint receives
@@ -330,6 +348,10 @@ This file is the canonical glossary for the whole repository. Use these terms wh
 - **asset vs file/object**: Use asset for the user-owned workflow record. Use stored object for bytes
   behind the object-storage capability. Use file only for a local operating-system or browser value;
   never expose a provider key or filesystem path as the asset identifier.
+- **feature flag vs setting vs starter selection**: Use feature flag for a boolean that decides
+  whether a code path runs for a subject and that may roll out gradually. Use setting for a typed
+  value a user or organization chooses. `OPTIONAL_STARTERS` decides which starters exist in a
+  deployment and changes only on restart.
 - **setting vs config/secret/policy**: Use setting for a code-defined durable preference or policy
   override. Process configuration is restart-scoped typed infrastructure authority; secrets stay in
   environment/provider stores; permissions, entitlements, usage limits, and notification channel

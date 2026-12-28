@@ -96,6 +96,8 @@ func TestDomainErrorMappingsAreUnchangedWhenOwnedByStarters(t *testing.T) {
 		{domain.ErrInvalidInput, http.StatusBadRequest, domain.CodeInvalidInput},
 		{domain.ErrPermissionUnknown, http.StatusUnprocessableEntity, domain.CodePermissionUnknown},
 		{domain.ErrNotificationInvalidChannel, http.StatusUnprocessableEntity, domain.CodeNotificationInvalidChannel},
+		{domain.ErrNotificationStreamLimit, http.StatusTooManyRequests, domain.CodeNotificationStreamLimit},
+		{domain.ErrNotificationStreamCapacity, http.StatusServiceUnavailable, domain.CodeNotificationStreamCapacity},
 		{domain.ErrAssetInvalidMediaType, http.StatusUnprocessableEntity, domain.CodeAssetInvalidMediaType},
 		{domain.ErrSettingInvalidValue, http.StatusUnprocessableEntity, domain.CodeSettingInvalidValue},
 		{domain.ErrUsageInvalidEvent, http.StatusUnprocessableEntity, domain.CodeUsageInvalidEvent},

@@ -20,7 +20,9 @@ delivery ledger. The canonical cross-half behavior is
   `OperatorHandler` in this module serves those routes; the operator starter authorizes them.
 
 The worker uses the same image, database, `WEBHOOK_ENCRYPTION_KEY`, and `OPTIONAL_STARTERS` snapshot
-as the API process. It does not depend on the memory workflow queue.
+as the API process. It does not depend on the memory workflow queue. To change the encryption key,
+follow [KEY_ROTATION.md](KEY_ROTATION.md) and give the worker the same
+`WEBHOOK_PREVIOUS_ENCRYPTION_KEYS` as the API.
 
 ## Production Configuration
 

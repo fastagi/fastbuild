@@ -313,6 +313,8 @@ func TestNativeSessionRotationReplayDetectionAndLifecycle(t *testing.T) {
 	identity, err := service.Authenticate(context.Background(), issued.AccessToken)
 	require.NoError(t, err)
 	assert.Equal(t, user.ID, identity.UserID)
+	require.NotNil(t, identity.AuthenticatedAt)
+	assert.True(t, identity.AuthenticatedAt.Equal(base))
 
 	_, err = service.Authenticate(context.Background(), issued.RefreshToken)
 	assert.ErrorIs(t, err, domain.ErrAuthenticationRequired)
@@ -328,6 +330,12 @@ func TestNativeSessionRotationReplayDetectionAndLifecycle(t *testing.T) {
 	assert.Equal(t, user.ID, refreshedUser.ID)
 	assert.NotEqual(t, issued.AccessToken, rotated.AccessToken)
 	assert.NotEqual(t, issued.RefreshToken, rotated.RefreshToken)
+
+	// A refresh keeps the original sign-in time: it must not make an old session look recent.
+	rotatedIdentity, err := service.Authenticate(context.Background(), rotated.AccessToken)
+	require.NoError(t, err)
+	require.NotNil(t, rotatedIdentity.AuthenticatedAt)
+	assert.True(t, rotatedIdentity.AuthenticatedAt.Equal(base))
 
 	// New access token works immediately.
 	identity, err = service.Authenticate(context.Background(), rotated.AccessToken)

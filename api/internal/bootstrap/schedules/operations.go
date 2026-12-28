@@ -174,7 +174,8 @@ func RecordUsagePruneAudit(
 	})
 }
 
-// PruneWorkflowTasks deletes one bounded batch of finished durable tasks older than retention.
+// PruneWorkflowTasks deletes one bounded batch of finished durable tasks older than retention, and
+// as many job batches that finished before then. It returns the number of tasks.
 func PruneWorkflowTasks(
 	ctx context.Context,
 	driver *workflow.PostgresDriver,
@@ -184,11 +185,16 @@ func PruneWorkflowTasks(
 	if driver == nil {
 		return 0, ErrWorkflowTaskStoreUnavailable
 	}
-	deleted, err := driver.PruneFinished(ctx, time.Now().Add(-retention), batch)
+	cutoff := time.Now().Add(-retention)
+	deleted, err := driver.PruneFinished(ctx, cutoff, batch)
 	if err != nil {
 		return 0, err
 	}
-	slog.InfoContext(ctx, "workflow.tasks_pruned", "deleted", deleted, "retention", retention.String())
+	batches, err := driver.PruneBatches(ctx, cutoff, batch)
+	if err != nil {
+		return deleted, err
+	}
+	slog.InfoContext(ctx, "workflow.tasks_pruned", "deleted", deleted, "job_batches", batches, "retention", retention.String())
 	return deleted, nil
 }
 

@@ -5,8 +5,9 @@ package config
 import (
 	"fmt"
 	"net"
-	"net/mail"
+	"net/url"
 	"strings"
+	"time"
 )
 
 func validate(cfg *Config) error {
@@ -25,7 +26,7 @@ func validate(cfg *Config) error {
 		return err
 	}
 
-	if err := validateEmailConfig(cfg.Email); err != nil {
+	if err := validateEmailConfig(cfg.Email, isProd, cfg.Queue.Driver); err != nil {
 		return err
 	}
 	if cfg.Organization.InvitationTTL < 0 ||
@@ -87,6 +88,10 @@ func validate(cfg *Config) error {
 		return err
 	}
 
+	if err := validateRealtimeConfig(cfg.Realtime, isProd); err != nil {
+		return err
+	}
+
 	switch cfg.Audit.WriteMode {
 	case "", AuditWriteModeAsync, AuditWriteModeSync:
 	default:
@@ -126,6 +131,37 @@ func validate(cfg *Config) error {
 	return nil
 }
 
+func validateRealtimeConfig(realtime RealtimeConfig, isProd bool) error {
+	switch realtime.Driver {
+	case "", RealtimeDriverPostgres, RealtimeDriverMemory, RealtimeDriverDisabled:
+	default:
+		return fmt.Errorf("REALTIME_DRIVER must be postgres, memory, or disabled")
+	}
+	if realtime.ListenDSN != "" {
+		// The value holds a password, so no error quotes it.
+		dsn, err := url.Parse(realtime.ListenDSN)
+		if err != nil || (dsn.Scheme != "postgres" && dsn.Scheme != "postgresql") || dsn.Host == "" {
+			return fmt.Errorf("REALTIME_LISTEN_DSN must be a postgres:// URL")
+		}
+		if isProd {
+			switch dsn.Query().Get("sslmode") {
+			case "require", "verify-ca", "verify-full":
+			default:
+				return fmt.Errorf("REALTIME_LISTEN_DSN must set sslmode to require, verify-ca, or verify-full in production")
+			}
+		}
+	}
+	if realtime.MaxStreams < 0 || realtime.MaxStreamsPerUser < 0 {
+		return fmt.Errorf("REALTIME_MAX_STREAMS and REALTIME_MAX_STREAMS_PER_USER must not be negative")
+	}
+	if interval := realtime.SessionCheckInterval; interval != 0 &&
+		(interval < MinRealtimeSessionCheckInterval || interval > MaxRealtimeSessionCheckInterval) {
+		return fmt.Errorf("REALTIME_SESSION_CHECK_INTERVAL must be between %s and %s",
+			MinRealtimeSessionCheckInterval, MaxRealtimeSessionCheckInterval)
+	}
+	return nil
+}
+
 func validateQueueConfig(queue QueueConfig, databaseEnabled bool) error {
 	switch strings.ToLower(strings.TrimSpace(queue.Driver)) {
 	case "sync", "memory":
@@ -151,27 +187,6 @@ func validateQueueConfig(queue QueueConfig, databaseEnabled bool) error {
 	return nil
 }
 
-func validateEmailConfig(emailConfig EmailConfig) error {
-	fromConfigured := strings.TrimSpace(emailConfig.From) != ""
-	apiKeyConfigured := strings.TrimSpace(emailConfig.ResendAPIKey) != ""
-	if fromConfigured != apiKeyConfigured {
-		return fmt.Errorf("MAIL_FROM and RESEND_API_KEY must be configured together")
-	}
-	if emailConfig.RequestTimeout < 0 {
-		return fmt.Errorf("MAIL_REQUEST_TIMEOUT must not be negative")
-	}
-	if !fromConfigured {
-		return nil
-	}
-	if emailConfig.RequestTimeout == 0 {
-		return fmt.Errorf("MAIL_REQUEST_TIMEOUT must be greater than 0 when email is configured")
-	}
-	if _, err := mail.ParseAddress(strings.TrimSpace(emailConfig.From)); err != nil {
-		return fmt.Errorf("MAIL_FROM must be a valid email address: %w", err)
-	}
-	return nil
-}
-
 func validateServerTransport(server ServerConfig, middleware MiddlewareConfig) error {
 	if err := validateDiagnosticsAddr(server.DiagnosticsAddr); err != nil {
 		return err
@@ -191,6 +206,11 @@ func validateServerTransport(server ServerConfig, middleware MiddlewareConfig) e
 		if item.value < 0 {
 			return fmt.Errorf("%s must not be negative", item.name)
 		}
+	}
+
+	// Zero selects the default, so a streaming route always has a limit.
+	if stream := middleware.StreamMaxDuration; stream != 0 && (stream < time.Second || stream > MaxStreamMaxDuration) {
+		return fmt.Errorf("MIDDLEWARE_STREAM_MAX_DURATION must be between 1s and %s", MaxStreamMaxDuration)
 	}
 
 	if server.ReadTimeout > 0 && server.ReadHeaderTimeout > server.ReadTimeout {

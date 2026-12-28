@@ -305,8 +305,8 @@ func Register(manager *workflow.Manager, definitions []Definition, locker Locker
 }
 
 // RegisterBuiltin is the one place the built-in maintenance schedules join a workflow manager.
-// The unified worker and the workflow:schedule commands both call it. Schedules take a
-// PostgreSQL advisory lock whenever the application has a database.
+// The unified worker and the workflow:schedule commands both call it. Schedules hold a lease
+// from the lock capability whenever the application has a database.
 func RegisterBuiltin(manager *workflow.Manager, application *app.Application) (*Registration, error) {
 	deps := DependenciesFromApplication(application)
 	var locker Locker
@@ -315,7 +315,11 @@ func RegisterBuiltin(manager *workflow.Manager, application *app.Application) (*
 		if err != nil {
 			return nil, fmt.Errorf("resolve schedule lock database: %w", err)
 		}
-		locker = NewPostgresAdvisoryLocker(sqlDB)
+		leaseLocker, err := NewPostgresLeaseLocker(sqlDB)
+		if err != nil {
+			return nil, err
+		}
+		locker = leaseLocker
 	}
 	registration := Register(manager, Builtin(deps), locker)
 	slog.Info("schedule.registered", "schedules", registration.Names())

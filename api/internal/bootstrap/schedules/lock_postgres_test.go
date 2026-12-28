@@ -13,16 +13,27 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/fastagi/fastbuild/api/database/migrations"
 	infratesting "github.com/fastagi/fastbuild/api/internal/infra/testing"
 )
 
-// openLockPool opens an independent connection pool, standing in for one worker replica.
-func openLockPool(t *testing.T) *sql.DB {
+// openLockTable opens an isolated schema holding the migrated locks table that replicas share.
+func openLockTable(t *testing.T) *sql.DB {
 	t.Helper()
 	db := infratesting.OpenPostgres(t, nil)
+	require.NoError(t, migrations.All()[migrations.LocksMigration].Up(db))
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	return sqlDB
+}
+
+// newReplicaLocker builds an independent locker over the shared table, standing in for one
+// worker replica.
+func newReplicaLocker(t *testing.T, db *sql.DB) *LeaseLocker {
+	t.Helper()
+	locker, err := NewPostgresLeaseLocker(db)
+	require.NoError(t, err)
+	return locker
 }
 
 func uniqueScheduleName(t *testing.T) string {
@@ -30,11 +41,9 @@ func uniqueScheduleName(t *testing.T) string {
 	return fmt.Sprintf("test:%s:%d", t.Name(), time.Now().UnixNano())
 }
 
-func TestPostgresAdvisoryLockerLetsExactlyOneConcurrentRunnerExecute(t *testing.T) {
-	replicas := []*PostgresAdvisoryLocker{
-		NewPostgresAdvisoryLocker(openLockPool(t)),
-		NewPostgresAdvisoryLocker(openLockPool(t)),
-	}
+func TestLeaseLockerLetsExactlyOneConcurrentRunnerExecute(t *testing.T) {
+	table := openLockTable(t)
+	replicas := []*LeaseLocker{newReplicaLocker(t, table), newReplicaLocker(t, table)}
 	name := uniqueScheduleName(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -95,10 +104,10 @@ func TestPostgresAdvisoryLockerLetsExactlyOneConcurrentRunnerExecute(t *testing.
 	}
 }
 
-func TestPostgresAdvisoryLockerReleasesAfterFailureAndCancellation(t *testing.T) {
-	pool := openLockPool(t)
-	locker := NewPostgresAdvisoryLocker(pool)
-	other := NewPostgresAdvisoryLocker(openLockPool(t))
+func TestLeaseLockerReleasesAfterFailureAndCancellation(t *testing.T) {
+	table := openLockTable(t)
+	locker := newReplicaLocker(t, table)
+	other := newReplicaLocker(t, table)
 	name := uniqueScheduleName(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -151,9 +160,10 @@ func TestRegisteredScheduleRunsOnOnlyOneReplicaAtATime(t *testing.T) {
 	defer cancel()
 
 	// Each replica has its own scheduler and connection pool, like two `fastbuild work` pods.
+	table := openLockTable(t)
 	firstManager, secondManager := newScheduleTestManager(), newScheduleTestManager()
-	first := Register(firstManager, []Definition{definition}, NewPostgresAdvisoryLocker(openLockPool(t)))
-	second := Register(secondManager, []Definition{definition}, NewPostgresAdvisoryLocker(openLockPool(t)))
+	first := Register(firstManager, []Definition{definition}, newReplicaLocker(t, table))
+	second := Register(secondManager, []Definition{definition}, newReplicaLocker(t, table))
 
 	require.NoError(t, firstManager.RunDue(ctx, due))
 	select {
@@ -169,8 +179,11 @@ func TestRegisteredScheduleRunsOnOnlyOneReplicaAtATime(t *testing.T) {
 	assert.Equal(t, int32(1), executions.Load())
 }
 
-func TestPostgresAdvisoryLockerRequiresADatabase(t *testing.T) {
-	ran, err := NewPostgresAdvisoryLocker(nil).TryRun(context.Background(), "any", func(context.Context) error { return nil })
+func TestLeaseLockerRequiresADatabase(t *testing.T) {
+	_, err := NewPostgresLeaseLocker(nil)
+	require.Error(t, err)
+
+	ran, err := NewLeaseLocker(nil).TryRun(context.Background(), "any", func(context.Context) error { return nil })
 	assert.False(t, ran)
 	assert.Error(t, err)
 }

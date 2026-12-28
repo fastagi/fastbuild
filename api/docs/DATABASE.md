@@ -3,7 +3,8 @@
 FastBuild treats the database connection as core runtime infrastructure. `internal/infra/database` owns
 GORM construction, the process-wide `database/sql` pool, startup readiness, diagnostics, and
 shutdown. Each starter still owns its tables, migrations, transactions, query shape, ordering, and
-pagination semantics.
+pagination semantics. Text search predicates and their index SQL are described in
+[SEARCH.md](SEARCH.md).
 
 ## Dialect Authority
 

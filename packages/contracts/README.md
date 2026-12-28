@@ -26,6 +26,10 @@ and deletion semantics are defined in [`ASSETS.md`](ASSETS.md).
 Code-owned app, organization, and user setting definitions, optimistic concurrency, public ETag
 caching, private responses, and reset history are defined in [`SETTINGS.md`](SETTINGS.md).
 
+Code-defined boolean feature flags, their default rules, stored app, organization, and user
+overrides, and the version precondition on every override write are defined in
+[`FEATURE_FLAGS.md`](FEATURE_FLAGS.md).
+
 Trusted code-owned usage events, finite UTC counters, exact idempotency, atomic quota decisions,
 private current-period summaries, and retention are defined in [`USAGE.md`](USAGE.md).
 
@@ -187,6 +191,29 @@ authentication, route constraints, or input validation may still reject a reques
 liveness remains available while readiness reports the disabled database as down.
 
 Rate-limited responses must include `Retry-After` when the reset time is known. Successful responses that pass through a rate limiter may include `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset`.
+
+## Streaming Responses
+
+A route may answer with Server-Sent Events (`Content-Type: text/event-stream`) instead of the JSON
+envelope. No scaffold route does so today; this section fixes the shape for routes that will.
+
+- A failure before the first byte uses the ordinary [error envelope](#error-responses) and status.
+- Once the stream has started the status is already `200`. Each event has a name and one line of
+  JSON data. Lines starting with `:` are keep-alive comments and carry no meaning.
+- A stream that cannot finish ends with one terminal `error` event and no event follows it:
+
+```text
+event: error
+data: {"error_code":"COMMON.TIMEOUT","message":"The stream reached its time limit","request_id":"req_123"}
+```
+
+`error_code` has the same meaning as in the error envelope and is the only field clients branch
+on; `message` is generic and never contains backend or provider detail. A stream cut at its
+time limit reports `COMMON.TIMEOUT`, and one ended by server shutdown or an upstream dependency
+reports `COMMON.SERVICE_UNAVAILABLE`. A connection that closes without a terminal event, and
+without the route's own final event, was interrupted and its content is incomplete.
+
+Event names and data other than `error` belong to the contract of the route that streams.
 
 ## Contract Checklist
 

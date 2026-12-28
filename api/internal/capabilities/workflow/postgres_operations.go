@@ -4,7 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ErrTaskNotRetryable indicates that a durable task exists but is not in the failed state.
@@ -74,11 +78,25 @@ func (d *PostgresDriver) ListTasks(ctx context.Context, queue, status string, li
 
 // RetryFailed returns one failed task to pending with a fresh attempt budget. The failure code is
 // kept for diagnosis until the task succeeds or fails again. Only failed tasks can be retried.
+//
+// A batch task goes back into its batch while that batch is still running. Once the batch has ended
+// or was canceled, its result stands and the task runs on its own.
 func (d *PostgresDriver) RetryFailed(ctx context.Context, taskID string) error {
 	now := d.now()
-	result := d.db.WithContext(ctx).Model(&TaskPO{}).
-		Where("id = ? AND status = ?", taskID, taskStatusFailed).
-		Updates(map[string]any{
+	return d.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var rows []TaskPO
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Select("id", "status", "batch_id", "batch_settled_at").
+			Where("id = ?", taskID).Limit(1).Find(&rows).Error; err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			return ErrTaskNotFound
+		}
+		if rows[0].Status != taskStatusFailed {
+			return ErrTaskNotRetryable
+		}
+		updates := map[string]any{
 			"status":           taskStatusPending,
 			"attempts":         0,
 			"available_at":     now,
@@ -86,25 +104,19 @@ func (d *PostgresDriver) RetryFailed(ctx context.Context, taskID string) error {
 			"lease_token":      "",
 			"lease_expires_at": nil,
 			"updated_at":       now,
-		})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 1 {
-		return nil
-	}
-	var count int64
-	if err := d.db.WithContext(ctx).Model(&TaskPO{}).Where("id = ?", taskID).Count(&count).Error; err != nil {
-		return err
-	}
-	if count == 0 {
-		return ErrTaskNotFound
-	}
-	return ErrTaskNotRetryable
+		}
+		batchUpdates, err := reopenBatchTask(tx, &rows[0], now)
+		if err != nil {
+			return err
+		}
+		maps.Copy(updates, batchUpdates)
+		return tx.Model(&TaskPO{}).Where("id = ?", taskID).Updates(updates).Error
+	})
 }
 
 // PruneFinished deletes at most batch completed, failed, or canceled tasks that finished before the
-// cutoff, oldest first. Pending and processing tasks are never pruned.
+// cutoff, oldest first. Pending and processing tasks are never pruned, and neither is a batch task
+// that its batch has not counted yet.
 func (d *PostgresDriver) PruneFinished(ctx context.Context, before time.Time, batch int) (int64, error) {
 	if batch < 1 || batch > maxTaskPruneBatch {
 		return 0, fmt.Errorf("batch must be between 1 and %d", maxTaskPruneBatch)
@@ -113,7 +125,7 @@ func (d *PostgresDriver) PruneFinished(ctx context.Context, before time.Time, ba
 		DELETE FROM workflow_tasks
 		WHERE id IN (
 			SELECT id FROM workflow_tasks
-			WHERE status IN (?, ?, ?) AND updated_at < ?
+			WHERE status IN (?, ?, ?) AND updated_at < ? AND (batch_id IS NULL OR batch_settled_at IS NOT NULL)
 			ORDER BY updated_at ASC, id ASC
 			LIMIT ?
 			FOR UPDATE SKIP LOCKED

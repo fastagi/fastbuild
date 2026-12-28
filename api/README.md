@@ -154,6 +154,7 @@ go run ./cmd/fastbuild seed
 go run ./cmd/fastbuild auth-session:prune --batch=500
 go run ./cmd/fastbuild ratelimit:prune --batch=1000
 go run ./cmd/fastbuild audit:prune --before=2026-04-01T00:00:00Z --batch=500
+go run ./cmd/fastbuild keys:reencrypt --dry-run
 go run ./cmd/fastbuild ai:chat "Summarize this scaffold in one sentence"
 ```
 
@@ -163,7 +164,8 @@ unless `--cascade` is explicit. `--env-file` selects another runtime file, and u
 same-directory replacement.
 
 With `QUEUE_DRIVER=postgres`, `workflow:tasks`, `workflow:retry`, `workflow:cancel`, and
-`workflow:prune` inspect and repair durable tasks; see [`docs/WORKFLOW.md`](docs/WORKFLOW.md).
+`workflow:prune` inspect and repair durable tasks, and `workflow:pause`, `workflow:resume`, and
+`workflow:paused` hold a queue on every worker; see [`docs/WORKFLOW.md`](docs/WORKFLOW.md).
 `workflow:runs`, `workflow:runs:show`, `workflow:runs:retry`, `workflow:runs:cancel`,
 `workflow:runs:prune`, and `workflow:runs:recover` do the same for durable workflow runs; see
 [`docs/DURABLE_WORKFLOWS.md`](docs/DURABLE_WORKFLOWS.md).
@@ -220,6 +222,7 @@ SERVER_WRITE_TIMEOUT=190
 SERVER_IDLE_TIMEOUT=120
 SERVER_MAX_HEADER_BYTES=65536
 MIDDLEWARE_REQUEST_TIMEOUT=180
+MIDDLEWARE_STREAM_MAX_DURATION=10m
 MIDDLEWARE_BODY_LIMIT_MB=10
 MIDDLEWARE_RATE_LIMIT_ENABLED=true
 MIDDLEWARE_RATE_LIMIT_MAX=600
@@ -235,7 +238,8 @@ CORS_ALLOW_ORIGINS=https://app.example.com
 
 `SERVER_HOST` is the socket bind address, not banner text. `SERVER_WRITE_TIMEOUT` must exceed
 `MIDDLEWARE_REQUEST_TIMEOUT` so a cooperative timeout can write the standard error envelope. Set a
-write timeout of `0` only when a gateway or streaming endpoint explicitly owns that deadline.
+write timeout of `0` only when a gateway explicitly owns that deadline. A route declared streaming
+is bounded by `MIDDLEWARE_STREAM_MAX_DURATION` (default `10m`, at most `1h`) instead of both.
 Negative transport budgets and contradictory timeout relationships fail startup validation.
 
 Request timeouts do not preempt Gin handlers in another goroutine. They propagate a context
@@ -358,13 +362,13 @@ make test-kest
 ## AI Capability
 
 See [`internal/capabilities/README.md`](internal/capabilities/README.md) for the capability catalog.
-`internal/capabilities/ai` is a provider-neutral technical capability with an OpenAI Responses API
-adapter. It is disabled by default and does not own prompts, conversations, runs, billing, or other
+`internal/capabilities/ai` is a provider-neutral technical capability with OpenAI Responses
+and Anthropic Messages adapters, structured output, and a bounded tool loop. It is disabled by default and does not own prompts, conversations, runs, billing, or other
 product semantics.
 
 ```bash
 AI_ENABLED=true
-AI_DEFAULT_PROVIDER=openai
+AI_DEFAULT_PROVIDER=openai # or anthropic, with ANTHROPIC_API_KEY
 AI_DEFAULT_MODEL=provider-model
 OPENAI_API_KEY=replace-me
 ```
@@ -402,8 +406,8 @@ These packages are optional infrastructure, not the scaffold's business identity
   No `REDIS_*` configuration silently activates it, and it is not a rate-limit driver.
 - Sentry.
 - OpenTelemetry.
-- Resend email capability: 10-second provider timeout, 64 KiB response limit, and context
-  cancellation. See [`docs/EMAIL.md`](docs/EMAIL.md).
+- Mail capability: Resend or SMTP, localized templates, and durable delivery on the workflow queue.
+  See [`docs/MAIL.md`](docs/MAIL.md).
 - R2 object storage capability: AWS SDK for Go v2, short-lived signed transfers, and private error
   boundaries. The optional asset starter adds business lifecycle. See
   [`docs/ASSETS.md`](docs/ASSETS.md).

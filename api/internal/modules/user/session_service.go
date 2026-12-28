@@ -23,6 +23,7 @@ const (
 	sessionRevocationLogout          = "logout"
 	sessionRevocationPasswordChange  = "password_change"
 	sessionRevocationPasswordReset   = "password_reset"
+	sessionRevocationIdentityLinked  = "identity_linked"
 	sessionRevocationAccountDeleted  = "account_deleted"
 	sessionRevocationAccountDisabled = "account_disabled"
 	sessionRevocationExpired         = "expired"
@@ -59,6 +60,7 @@ type SessionService struct {
 var (
 	_ domain.SessionAuthenticator            = (*SessionService)(nil)
 	_ domain.AuthenticationSessionMaintainer = (*SessionService)(nil)
+	_ domain.SessionVerifier                 = (*SessionService)(nil)
 )
 
 // NewSessionService creates the default user starter's persistent session authority.
@@ -109,13 +111,14 @@ func (s *SessionService) Issue(
 	idleExpiresAt := minTime(now.Add(s.policy.SessionIdleTimeout), expiresAt)
 	credential := base64.RawURLEncoding.EncodeToString(credentialBytes)
 	record := &AuthenticationSessionPO{
-		ID:            base64.RawURLEncoding.EncodeToString(sessionIDBytes),
-		UserID:        user.ID,
-		Audience:      string(audience),
-		TokenHash:     crypto.SHA256Hex(credential),
-		ExpiresAt:     expiresAt,
-		IdleExpiresAt: idleExpiresAt,
-		LastSeenAt:    now,
+		ID:              base64.RawURLEncoding.EncodeToString(sessionIDBytes),
+		UserID:          user.ID,
+		Audience:        string(audience),
+		TokenHash:       crypto.SHA256Hex(credential),
+		ExpiresAt:       expiresAt,
+		IdleExpiresAt:   idleExpiresAt,
+		LastSeenAt:      now,
+		AuthenticatedAt: &now,
 	}
 	if err := s.repo.createAuthenticationSession(ctx, record); err != nil {
 		return nil, err
@@ -178,6 +181,7 @@ func (s *SessionService) IssueNative(
 		IdleExpiresAt:    accessExpiresAt,
 		RefreshExpiresAt: &refreshExpiresAt,
 		LastSeenAt:       now,
+		AuthenticatedAt:  &now,
 	}
 	if err := s.repo.createAuthenticationSession(ctx, record); err != nil {
 		return nil, err
@@ -280,6 +284,17 @@ func (s *SessionService) Authenticate(ctx context.Context, credential string) (*
 	)
 }
 
+// VerifySession reports whether the session is still active without counting as activity.
+func (s *SessionService) VerifySession(ctx context.Context, sessionID string) error {
+	if s == nil || s.repo == nil {
+		return domain.ErrServiceUnavailable
+	}
+	if sessionID == "" {
+		return domain.ErrAuthenticationRequired
+	}
+	return s.repo.verifySession(ctx, sessionID, s.currentTime())
+}
+
 // Revoke invalidates a credential without revealing whether it existed.
 func (s *SessionService) Revoke(ctx context.Context, credential, reason string) error {
 	if s == nil || s.repo == nil {
@@ -366,6 +381,7 @@ func normalizeSessionRevocationReason(value string) string {
 	case sessionRevocationLogout,
 		sessionRevocationPasswordChange,
 		sessionRevocationPasswordReset,
+		sessionRevocationIdentityLinked,
 		sessionRevocationAccountDeleted,
 		sessionRevocationAccountDisabled,
 		sessionRevocationExpired,

@@ -19,6 +19,7 @@ var (
 	ErrPasswordResetTokenExpired = errors.New("password reset token is expired")
 	ErrSignInThrottled           = errors.New("too many failed sign-in attempts")
 	ErrMFARequired               = errors.New("MFA verification code is required")
+	ErrReauthenticationRequired  = errors.New("a recent sign-in is required for this action")
 	ErrMFAInvalidCode            = errors.New("invalid MFA verification code")
 	ErrMFAChallengeInvalid       = errors.New("MFA challenge is invalid or expired")
 	ErrMFAAlreadyEnabled         = errors.New("MFA is already enabled")
@@ -59,6 +60,8 @@ var (
 	ErrNotificationNotFound            = errors.New("notification not found")
 	ErrNotificationIdempotencyConflict = errors.New("notification idempotency key conflicts with existing content")
 	ErrNotificationInvalidChannel      = errors.New("notification channel is invalid")
+	ErrNotificationStreamLimit         = errors.New("user has too many open notification streams")
+	ErrNotificationStreamCapacity      = errors.New("process has too many open notification streams")
 
 	// Asset errors
 	ErrAssetNotFound            = errors.New("asset not found")
@@ -74,6 +77,12 @@ var (
 	ErrSettingInvalidValue         = errors.New("setting value is invalid")
 	ErrSettingVersionConflict      = errors.New("setting version conflict")
 	ErrSettingPreconditionRequired = errors.New("setting version precondition is required")
+
+	// Feature flag errors
+	ErrFeatureFlagNotFound                 = errors.New("feature flag not found")
+	ErrFeatureOverrideNotFound             = errors.New("feature flag override not found")
+	ErrFeatureOverrideVersionConflict      = errors.New("feature flag override version conflict")
+	ErrFeatureOverridePreconditionRequired = errors.New("feature flag override version precondition is required")
 
 	// Usage errors
 	ErrUsageMetricNotFound       = errors.New("usage metric not found")

@@ -66,7 +66,7 @@ carrying only the processed count.
 
 Outbound HTTP for the AI provider, webhook delivery, and R2 storage goes through
 `pkg/tracedhttp`. Its client spans carry the method, a code-owned `peer.service` label (`openai`,
-`webhook`, `r2`), the status code, and the stable `error.type`, and nothing else: no URL, host,
+`anthropic`, `webhook`, `r2`), the status code, and the stable `error.type`, and nothing else: no URL, host,
 path, query, or header. Webhook URLs are customer-supplied and can embed credentials in the path,
 and storage paths contain object keys, so `otelhttp` is intentionally not used because its client
 spans always export `url.full`. The transport also never injects `traceparent` into requests to

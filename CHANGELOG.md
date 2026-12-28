@@ -6,6 +6,132 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 
 ## Unreleased
 
+### Added
+
+- **Lease locks across replicas.** `internal/capabilities/lock` gives modules a named lock with an
+  owner, a bounded lease, renewal, and a fencing token, backed by a new `locks` table. `TryRun`
+  holds and renews the lock while a function runs and cancels it if the lease is lost. See
+  `api/docs/LOCK.md` and ADR 0016.
+- **Debounced jobs.** A job that implements `JobWithDebounce` collapses dispatches sharing a queue
+  and debounce key into one pending task carrying the latest payload, with an optional
+  `DebounceMaxWait` cap. The merge is one atomic upsert that joins the caller's transaction on
+  `postgres`, is process-local on `memory`, and is not applied on `sync`.
+- **Streamed AI responses over HTTP.** AI streams end with a completion event carrying token
+  usage, the response ID, and the finish reason. `handler.StreamSSE` and `aistream.SSE` write
+  Server-Sent Events with keep-alives and a terminal `error` event that never carries provider
+  text. `middleware.Streaming` gives a route its own bounded limit,
+  `MIDDLEWARE_STREAM_MAX_DURATION` (default 10 minutes), and `*ai.Manager` is available through
+  Wire.
+- **Feature flags.** The optional `feature` starter adds code-defined boolean flags with
+  deterministic percentage rollout and app, organization, and user overrides, read through
+  `domain.FeatureReader`. Management routes live under `/v1/feature-flags` and
+  `/v1/operator/feature-flags`. See `api/docs/FEATURE_FLAGS.md` and ADR 0017.
+- **Test fakes for the capabilities.** `workflowtest` records queue pushes, including delayed,
+  idempotent, and debounced ones, and runs them through their real handlers. `aitest` scripts text
+  replies, stream chunks with the completion event and mid-stream errors, embeddings, and tool
+  turns, and records requests. `storagetest` is an in-memory object store, `tracedhttptest` an
+  HTTP transport stubbed by method and URL pattern that fails the test on an unexpected request,
+  and `clocktest` a clock a test moves by hand. `(*ai.Manager).RegisterProvider` and
+  `(*workflow.QueueManager).DecodeJob` are the new seams behind them, and the boundary guard
+  rejects a production import of a test-support package. See `api/docs/TESTING_FAKES.md`.
+- **Mail templates, SMTP, and durable delivery.** Mail now sends through Resend or SMTP
+  (`MAIL_DRIVER`), or to the log in development. Each starter owns its HTML and text templates in
+  English and Simplified Chinese, chosen from the reader's `Accept-Language`, and the product name,
+  footer contact, and links come from configuration. With `QUEUE_DRIVER=postgres`, password-reset,
+  welcome, and invitation mail is queued, sealed with `MAIL_QUEUE_ENCRYPTION_KEY`, and retried by a
+  worker. See `api/docs/MAIL.md`.
+- **Anthropic provider.** `AI_DEFAULT_PROVIDER=anthropic` with `ANTHROPIC_API_KEY` uses the Anthropic
+  Messages API for text, streaming with the completion event, and tool turns, over the same bounded,
+  traced transport as OpenAI. With both keys set, a request can select either. Anthropic offers no
+  embeddings, so `Embed` returns `ErrEmbeddingUnsupported`. See `api/docs/AI.md`.
+- **Structured AI output.** `TextRequest.OutputSchema` carries a JSON Schema to each provider's
+  native mechanism. `ai.GenerateStructured[T]` checks the answer against the schema, decodes it, and
+  returns distinct errors for a refusal, a truncated answer, and a mismatch.
+- **Bounded AI tool loop.** `(*ai.Manager).RunTools` runs model turns and tools until the model
+  answers, within limits on turns, tool calls, time, and tokens, with arguments checked against each
+  tool's schema. A tool marked `RequiresApproval` stops the run and returns a serializable state;
+  `ResumeTools` continues it with decisions bound to exact calls. Storing that state is the
+  caller's job.
+- **AI output limit and usage.** `TextRequest` and `ToolRequest` accept `MaxOutputTokens`.
+  `TextResponse` reports `FinishReason` and `Usage`, and `ToolResponse` reports `Usage`.
+- **Job batches.** `DispatchBatch` dispatches jobs as one named batch, tracks total, pending,
+  succeeded, failed, and skipped jobs, and dispatches a completion job once when all have ended, on
+  success only or always. The first permanent failure cancels the batch unless failures are allowed;
+  `CancelBatch` skips waiting jobs; a job adds more jobs to its own batch through `CurrentBatch`. On
+  `postgres` the counters commit with the task that ended. `memory` and the `workflowtest` fake follow
+  the same rules; `sync` returns `ErrBatchUnsupported`.
+- **Pausing a queue.** `workflow:pause <queue>`, with an optional end time, stops every replica from
+  taking tasks of a queue while running tasks finish and dispatches are accepted. `workflow:resume`
+  and `workflow:paused` complete it, and `PauseQueue`, `ResumeQueue`, and `PausedQueues` do the same
+  from code. See `api/docs/WORKFLOW.md`.
+- **PostgreSQL search helper.** `internal/infra/database/search` builds an escaped
+  case-insensitive substring match, and a `websearch_to_tsquery` full-text match and rank over a
+  generated `tsvector` column with an optional substring fallback for Chinese and Japanese. It
+  returns migration SQL for the column, its GIN index, and an optional `pg_trgm` index. The
+  operator user and organization lists use it with unchanged behavior. See `api/docs/SEARCH.md`.
+
+- **Encryption key rotation.** `AUTH_MFA_PREVIOUS_ENCRYPTION_KEYS` and
+  `WEBHOOK_PREVIOUS_ENCRYPTION_KEYS` keep retired keys readable while `AUTH_MFA_ENCRYPTION_KEY`
+  and `WEBHOOK_ENCRYPTION_KEY` encrypt everything new. `fastbuild keys:reencrypt` moves stored
+  MFA and webhook secrets to the current key in batches while the API serves traffic, and is safe
+  to interrupt and repeat. `crypto.KeyRing` is the shared implementation. Until now, replacing the
+  MFA key made every enrolled user's MFA unusable. See `api/docs/KEY_ROTATION.md`.
+- **Realtime notifications.** `GET /v1/notification-events` streams change hints for the signed-in
+  user's notifications as Server-Sent Events, whichever API replica made the change, and the Web
+  notification center refreshes from it instead of polling every minute. Hints travel over
+  PostgreSQL LISTEN/NOTIFY through the new product-neutral `internal/capabilities/realtime`, are sent
+  only on commit, and carry no content. Streams have per-user and per-process limits, and end when
+  their session does. `handler.SSEOptions.WriteTimeout` drops a client that stops reading. See
+  `api/docs/REALTIME.md`.
+
+### Changed
+
+- **Stored MFA and webhook secrets carry a key identifier.** New ciphertexts are written as
+  `fbk1.<key id>.<base64>`, still AES-256-GCM with a random nonce. Ciphertexts written by earlier
+  releases keep decrypting and need no migration, but an earlier release cannot read the new
+  format.
+- **Schedules hold a lease instead of an advisory lock.** Built-in schedules no longer take a
+  PostgreSQL session advisory lock on a dedicated connection. Workers now run through a
+  transaction-mode pooler and need no spare pool connection per running schedule.
+- **`queue.go` is split into files of the same package.** Job types, driver seams, global helpers,
+  and the sync and memory drivers have their own files. No name or behavior changed.
+- **An incomplete AI stream is a completion, not an error.** OpenAI's `response.incomplete` now
+  ends the stream with its reason, such as `max_output_tokens`. A stream that ends without a
+  completion event is an error.
+- **An AI refusal has its own error.** When the model declines, `GenerateText` and
+  `GenerateWithTools` return `ai.ErrRefused`, and a stream finishes with the reason `refusal`.
+
+- **The Go mail API is template-based.** `email.Service` replaces `SendEmail`,
+  `SendEmailIdempotent`, `SendPasswordResetEmail`, and `SendWelcomeEmail` with `SendTemplate`,
+  `Enqueue`, `DeliverTemplate`, and `Deliver`.
+- **An invitation can report `email_send_status: queued`.** The value was added to the OpenAPI
+  contract and the Web app.
+
+- **Publishing a notification joins the caller's transaction.** Notification publication and
+  read-state changes made inside `database.RunInTransaction` now commit or roll back with it. They
+  used to commit on their own.
+
+### Fixed
+
+- **`workflow:work` could not run jobs with dependencies.** The stand-alone queue worker did not wire
+  the application, so it failed durable workflow runs as an unknown job type. It now wires the
+  application as `work` does.
+- **`NoCompress` sent gzip under `Content-Encoding: identity`.** The compression middleware now
+  decides at the first write and leaves such responses, and event streams, uncompressed.
+
+### Security
+
+- **A first single sign-on no longer inherits credentials set by whoever registered the address.**
+  Linking an identity to an existing account whose email was never proven now replaces that
+  account's password and removes its sessions, MFA enrollment, other linked identities, reset
+  tokens and API keys in the same transaction. Before, someone could register with another person's address and keep signing in
+  with their own password after that person arrived through single sign-on. Accounts that
+  completed a password reset, or were created by a provider that verified the address, count as
+  proven. See `UPGRADING.md` for accounts linked before this release.
+- **Deleting an account needs a sign-in from the last 15 minutes.** `DELETE /v1/users/account`
+  answers `403 AUTH.REAUTHENTICATION_REQUIRED` for an older session, so a stolen session cannot
+  delete the account. Refreshing a native session does not count as signing in.
+
 ## v0.28.0 — 2026-12-23
 
 Embeddings and tool calling for the AI capability, rate limits that hold against IPv6 address

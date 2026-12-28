@@ -24,6 +24,7 @@ type authenticationSessionRow struct {
 	RefreshExpiresAt *time.Time `gorm:"column:refresh_expires_at"`
 	LastSeenAt       time.Time  `gorm:"column:last_seen_at"`
 	RevokedAt        *time.Time `gorm:"column:revoked_at"`
+	AuthenticatedAt  *time.Time `gorm:"column:authenticated_at"`
 }
 
 func (r *repository) createAuthenticationSession(ctx context.Context, session *AuthenticationSessionPO) error {
@@ -40,6 +41,55 @@ func (r *repository) createAuthenticationSession(ctx context.Context, session *A
 	return nil
 }
 
+// findAuthenticationSessionRow reads one session with the state of its user.
+func findAuthenticationSessionRow(db *gorm.DB, condition, value string) (authenticationSessionRow, error) {
+	var row authenticationSessionRow
+	err := db.Table("authentication_sessions AS sessions").
+		Select([]string{
+			"sessions.id AS session_id",
+			"sessions.user_id",
+			"sessions.audience",
+			"sessions.expires_at",
+			"sessions.idle_expires_at",
+			"sessions.refresh_expires_at",
+			"sessions.last_seen_at",
+			"sessions.revoked_at",
+			"sessions.authenticated_at",
+			"users.username",
+			"users.status AS user_status",
+			"users.deleted_at AS user_deleted_at",
+		}).
+		Joins("LEFT JOIN users ON users.id = sessions.user_id").
+		Where(condition, value).
+		Take(&row).Error
+	return row, err
+}
+
+// verifySession reports whether a session is still active. It changes nothing: a session found
+// expired here is closed by the next request that presents it, or by retention.
+func (r *repository) verifySession(ctx context.Context, sessionID string, now time.Time) error {
+	db, err := r.withContext(ctx)
+	if err != nil {
+		return err
+	}
+	row, err := findAuthenticationSessionRow(db, "sessions.id = ?", sessionID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.ErrAuthenticationRequired
+	}
+	if err != nil {
+		return authenticationPersistenceError("verify", err)
+	}
+	switch {
+	case row.RevokedAt != nil, row.UserID == 0, row.UserDeletedAt != nil, row.Username == "":
+		return domain.ErrAuthenticationRequired
+	case row.UserStatus != 1:
+		return domain.ErrAccountDisabled
+	case !now.Before(row.ExpiresAt), !now.Before(row.IdleExpiresAt):
+		return domain.ErrAuthenticationRequired
+	}
+	return nil
+}
+
 func (r *repository) authenticateSession(
 	ctx context.Context,
 	tokenHash string,
@@ -52,24 +102,7 @@ func (r *repository) authenticateSession(
 		return nil, err
 	}
 
-	var row authenticationSessionRow
-	err = db.Table("authentication_sessions AS sessions").
-		Select([]string{
-			"sessions.id AS session_id",
-			"sessions.user_id",
-			"sessions.audience",
-			"sessions.expires_at",
-			"sessions.idle_expires_at",
-			"sessions.refresh_expires_at",
-			"sessions.last_seen_at",
-			"sessions.revoked_at",
-			"users.username",
-			"users.status AS user_status",
-			"users.deleted_at AS user_deleted_at",
-		}).
-		Joins("LEFT JOIN users ON users.id = sessions.user_id").
-		Where("sessions.token_hash = ?", tokenHash).
-		Take(&row).Error
+	row, err := findAuthenticationSessionRow(db, "sessions.token_hash = ?", tokenHash)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, domain.ErrAuthenticationRequired
 	}
@@ -125,10 +158,11 @@ func (r *repository) authenticateSession(
 	}
 
 	return &domain.AuthenticationIdentity{
-		UserID:    row.UserID,
-		Username:  row.Username,
-		SessionID: row.SessionID,
-		Audience:  domain.SessionAudience(row.Audience),
+		UserID:          row.UserID,
+		Username:        row.Username,
+		SessionID:       row.SessionID,
+		Audience:        domain.SessionAudience(row.Audience),
+		AuthenticatedAt: row.AuthenticatedAt,
 	}, nil
 }
 
@@ -310,6 +344,8 @@ func (r *repository) rotateNativeSession(
 			IdleExpiresAt:    nextAccessExpiry,
 			RefreshExpiresAt: &refreshExpiry,
 			LastSeenAt:       now,
+			// A refresh proves possession of a token, not the holder, so the sign-in time carries over.
+			AuthenticatedAt: current.AuthenticatedAt,
 		}
 		if err := tx.Create(successor).Error; err != nil {
 			return authenticationPersistenceError("rotate create", err)

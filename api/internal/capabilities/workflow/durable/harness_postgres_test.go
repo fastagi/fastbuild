@@ -91,7 +91,7 @@ func openDurablePostgres(t *testing.T) *gorm.DB {
 			_ = pool.Close()
 		}
 	})
-	require.NoError(t, db.AutoMigrate(&workflow.TaskPO{}))
+	require.NoError(t, db.AutoMigrate(&workflow.TaskPO{}, &workflow.BatchPO{}, &workflow.QueuePausePO{}))
 	require.NoError(t, db.Exec(`CREATE UNIQUE INDEX idx_workflow_tasks_queue_idempotency ON workflow_tasks (queue, idempotency_key) WHERE idempotency_key IS NOT NULL`).Error)
 	require.NoError(t, durable.MigrateForTest(db))
 	return db

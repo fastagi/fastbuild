@@ -161,12 +161,17 @@ Capabilities should not gain HTTP files merely to match that template.
 | Adding a module | [docs/ADDING_MODULE.md](docs/ADDING_MODULE.md) |
 | Configuration | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) |
 | Database and profiling | [docs/DATABASE.md](docs/DATABASE.md) |
+| Text search predicates | [docs/SEARCH.md](docs/SEARCH.md) |
 | Cache capability | [docs/CACHE.md](docs/CACHE.md) |
+| Mail templates and delivery | [docs/MAIL.md](docs/MAIL.md) |
 | Authentication | [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) |
+| Encryption key rotation | [docs/KEY_ROTATION.md](docs/KEY_ROTATION.md) |
 | Observability/privacy | [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) |
 | Benchmarks and k6 load baseline | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) |
 | Middleware | [docs/MIDDLEWARE.md](docs/MIDDLEWARE.md) |
+| Realtime hints and event streams | [docs/REALTIME.md](docs/REALTIME.md) |
 | Workflow lifecycle | [docs/WORKFLOW.md](docs/WORKFLOW.md) |
+| Test fakes for queue, AI, storage, outbound HTTP, and time | [docs/TESTING_FAKES.md](docs/TESTING_FAKES.md) |
 | Durable multi-step workflows | [docs/DURABLE_WORKFLOWS.md](docs/DURABLE_WORKFLOWS.md) |
 | Deployment | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) |
 | Route discovery | [docs/ROUTE_DISCOVERY.md](docs/ROUTE_DISCOVERY.md) |

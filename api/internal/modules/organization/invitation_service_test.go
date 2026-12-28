@@ -11,6 +11,8 @@ import (
 
 	"github.com/fastagi/fastbuild/api/internal/capabilities/crypto"
 	"github.com/fastagi/fastbuild/api/internal/domain"
+	"github.com/fastagi/fastbuild/api/internal/infra/email"
+	testplatform "github.com/fastagi/fastbuild/api/internal/infra/testing"
 )
 
 type invitationRepositoryStub struct {
@@ -79,14 +81,14 @@ func (r *invitationRepositoryStub) AcceptInvitation(ctx context.Context, tokenHa
 
 type invitationMailerStub struct {
 	configured bool
-	sendFn     func(context.Context, string, string, domain.OrganizationRole, string, time.Time) error
+	sendFn     func(context.Context, string, string, domain.OrganizationRole, string, time.Time) (email.Disposition, error)
 }
 
 func (m *invitationMailerStub) IsConfigured() bool {
 	return m != nil && m.configured
 }
 
-func (m *invitationMailerStub) SendInvitation(ctx context.Context, to, organizationName string, role domain.OrganizationRole, token string, expiresAt time.Time) error {
+func (m *invitationMailerStub) SendInvitation(ctx context.Context, to, organizationName string, role domain.OrganizationRole, token string, expiresAt time.Time) (email.Disposition, error) {
 	return m.sendFn(ctx, to, organizationName, role, token, expiresAt)
 }
 
@@ -125,14 +127,14 @@ func TestServiceInvitePersistsHashedTokenBeforeEmail(t *testing.T) {
 	}
 	mailer := &invitationMailerStub{
 		configured: true,
-		sendFn: func(_ context.Context, to, organizationName string, role domain.OrganizationRole, token string, expiresAt time.Time) error {
+		sendFn: func(_ context.Context, to, organizationName string, role domain.OrganizationRole, token string, expiresAt time.Time) (email.Disposition, error) {
 			assert.True(t, persisted, "invitation must commit before email")
 			assert.Equal(t, "member@example.com", to)
 			assert.Equal(t, "Acme Europe", organizationName)
 			assert.Equal(t, domain.OrganizationRoleMember, role)
 			assert.Equal(t, now.Add(7*24*time.Hour), expiresAt)
 			assert.Equal(t, persistedHash, crypto.SHA256Hex(token))
-			return nil
+			return email.DispositionSent, nil
 		},
 	}
 	svc := NewService(repo, repo, mailer, InvitationPolicy{TTL: 7 * 24 * time.Hour})
@@ -149,6 +151,28 @@ func TestServiceInvitePersistsHashedTokenBeforeEmail(t *testing.T) {
 	assert.NotContains(t, result.Invitation.TokenHash, "oinv_")
 }
 
+func TestServiceInviteReportsAQueuedEmail(t *testing.T) {
+	repo := &invitationRepositoryStub{
+		findFn: func(context.Context, uint, uint) (*domain.OrganizationMembership, error) {
+			return invitationManager(domain.OrganizationRoleOwner), nil
+		},
+		createInvitationFn: func(_ context.Context, invitation *domain.OrganizationInvitation, _ time.Time) error {
+			invitation.ID = 73
+			return nil
+		},
+	}
+	mailer := &testplatform.FakeMailer{Disposition: email.DispositionQueued}
+	svc := NewService(repo, repo, newInvitationMailer(mailer), InvitationPolicy{TTL: 7 * 24 * time.Hour})
+
+	result, err := svc.Invite(context.Background(), 17, 42, &CreateOrganizationInvitationRequest{
+		Email: "member@example.com",
+		Role:  domain.OrganizationRoleMember,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, InvitationEmailSendStatusQueued, result.EmailSendStatus)
+	mailer.AssertSent(t, "member@example.com", mailInvitation)
+}
+
 func TestServiceInviteKeepsInvitationWhenEmailFails(t *testing.T) {
 	repo := &invitationRepositoryStub{
 		findFn: func(context.Context, uint, uint) (*domain.OrganizationMembership, error) {
@@ -161,8 +185,8 @@ func TestServiceInviteKeepsInvitationWhenEmailFails(t *testing.T) {
 	}
 	mailer := &invitationMailerStub{
 		configured: true,
-		sendFn: func(context.Context, string, string, domain.OrganizationRole, string, time.Time) error {
-			return errors.New("provider unavailable")
+		sendFn: func(context.Context, string, string, domain.OrganizationRole, string, time.Time) (email.Disposition, error) {
+			return "", errors.New("provider unavailable")
 		},
 	}
 	svc := NewService(repo, repo, mailer, InvitationPolicy{TTL: 7 * 24 * time.Hour})
