@@ -17,20 +17,21 @@ const (
 	authenticatedAtContextKey       = "authentication_authenticated_at"
 )
 
-// recentAuthenticationWindow is how long after signing in a session may still perform actions
-// that cannot be undone. A stolen session older than this cannot perform them.
+// recentAuthenticationWindow is how long after its holder last proved who they are a session may
+// perform sensitive actions. A stolen session older than this cannot perform them.
 const recentAuthenticationWindow = 15 * time.Minute
 
-// requireRecentAuthentication guards an irreversible action: the session must come from a sign-in
-// within recentAuthenticationWindow. Otherwise it answers AUTH.REAUTHENTICATION_REQUIRED and
-// reports false; the client signs in again and repeats the request.
+// requireRecentAuthentication guards a sensitive action: the session's holder must have signed in or
+// confirmed their identity within recentAuthenticationWindow. Otherwise it answers
+// AUTH.REAUTHENTICATION_REQUIRED and reports false; the client confirms or signs in again and
+// repeats the request.
 func requireRecentAuthentication(c *gin.Context, now time.Time) bool {
 	value, _ := c.Get(authenticatedAtContextKey)
 	authenticatedAt, ok := value.(time.Time)
 	if ok && now.Sub(authenticatedAt) <= recentAuthenticationWindow {
 		return true
 	}
-	response.AbortWithCode(c, http.StatusForbidden, domain.CodeReauthenticationRequired, "Sign in again to continue")
+	response.AbortWithCode(c, http.StatusForbidden, domain.CodeReauthenticationRequired, "Confirm your identity to continue")
 	return false
 }
 

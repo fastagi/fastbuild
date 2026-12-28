@@ -12,6 +12,7 @@ export {
 } from './client.ts';
 export type {
   ApiCursorEnvelope,
+  AccountSession,
   ApiErrorEnvelope,
   ApiPaginatedEnvelope,
   ApiSuccessEnvelope,
@@ -45,6 +46,9 @@ export type {
   OperatorSystemStatus,
   PaginationLinks,
   PaginationMeta,
+  Reauthentication,
+  ReauthenticationRequest,
+  RevokeOtherSessions,
   UserChangePasswordRequest,
   UserProfileUpdateRequest,
   UserStatus,

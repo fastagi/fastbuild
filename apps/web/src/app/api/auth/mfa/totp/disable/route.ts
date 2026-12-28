@@ -10,6 +10,7 @@ import { guardSameOriginMutation } from '@/app/api/_shared/mock-bff';
 import { apiSuccessResponse } from '@/app/api/_shared/success-response';
 import { disableMfaTotpWithGoApi } from '@/features/auth/server/auth-adapter-route';
 import { privateAuthResponse } from '@/features/auth/server/auth-response';
+import { requireRecentMockAuthentication } from '@/features/auth/server/mock-account-session';
 import { disableMockMfaTotp } from '@/features/auth/server/mock-mfa';
 import { getSessionUser } from '@/features/auth/server/session';
 import { ApiErrorCode } from '@/http/codes';
@@ -57,6 +58,11 @@ async function handleMfaDisable(request: Request) {
       errorCode: ApiErrorCode.AUTH_UNAUTHORIZED,
       message: 'Authentication required',
     });
+  }
+
+  const recentAuthenticationGuard = await requireRecentMockAuthentication(user.id);
+  if (recentAuthenticationGuard) {
+    return recentAuthenticationGuard;
   }
 
   const result = disableMockMfaTotp(user.id, parsed.data.code);

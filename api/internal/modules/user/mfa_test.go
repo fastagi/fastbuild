@@ -631,7 +631,7 @@ func TestMFAHandlerEndpoints(t *testing.T) {
 	mfaSvc := NewMFAService(mfaRepo, userRepo, sessions, cfg)
 	mfaSvc.now = func() time.Time { return now }
 
-	h := NewHandler(nil, nil, nil, nil, nil, newAuthAbuseGuard(config.AuthenticationRateLimitConfig{}), mfaSvc, nil)
+	h := NewHandler(nil, nil, nil, nil, nil, newAuthAbuseGuard(config.AuthenticationRateLimitConfig{}), mfaSvc, nil, nil)
 	h.RegisterErrorMappings(response.DefaultErrorMapper)
 
 	engine := gin.New()

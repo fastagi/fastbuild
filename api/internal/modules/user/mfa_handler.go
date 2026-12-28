@@ -101,7 +101,7 @@ func (h *Handler) VerifyMFAChallenge(c *gin.Context) {
 		response.HandleError(c, "MFA service unavailable", domain.ErrServiceUnavailable)
 		return
 	}
-	resp, userID, err := h.mfa.VerifyChallenge(c.Request.Context(), &req)
+	resp, userID, err := h.mfa.VerifyChallenge(sessionDeviceContext(c), &req)
 	if err != nil {
 		response.HandleError(c, "Failed to verify MFA challenge", err)
 		return

@@ -196,23 +196,14 @@ func (r *repository) revokeAuthenticationSessionByID(
 		return err
 	}
 	var session AuthenticationSessionPO
-	err = db.Select("id", "family_id").Where("id = ?", sessionID).Take(&session).Error
+	err = db.Select("id", "user_id", "family_id").Where("id = ?", sessionID).Take(&session).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
 	}
 	if err != nil {
 		return authenticationPersistenceError("lookup", err)
 	}
-	if session.FamilyID != "" {
-		return revokeSessionFamilyDB(db, session.FamilyID, now, reason)
-	}
-	result := db.Model(&AuthenticationSessionPO{}).
-		Where("id = ? AND revoked_at IS NULL", sessionID).
-		Updates(sessionRevocationUpdates(now, reason))
-	if result.Error != nil {
-		return authenticationPersistenceError("revoke", result.Error)
-	}
-	return nil
+	return revokeLockedSessionDB(db, session, now, reason)
 }
 
 func (r *repository) revokeAuthenticationSessionFamilyByRefreshTokenHash(
@@ -226,23 +217,14 @@ func (r *repository) revokeAuthenticationSessionFamilyByRefreshTokenHash(
 		return err
 	}
 	var session AuthenticationSessionPO
-	err = db.Select("id", "family_id").Where("refresh_token_hash = ?", refreshTokenHash).Take(&session).Error
+	err = db.Select("id", "user_id", "family_id").Where("refresh_token_hash = ?", refreshTokenHash).Take(&session).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
 	}
 	if err != nil {
 		return authenticationPersistenceError("lookup refresh credential", err)
 	}
-	if session.FamilyID != "" {
-		return revokeSessionFamilyDB(db, session.FamilyID, now, reason)
-	}
-	result := db.Model(&AuthenticationSessionPO{}).
-		Where("id = ? AND revoked_at IS NULL", session.ID).
-		Updates(sessionRevocationUpdates(now, reason))
-	if result.Error != nil {
-		return authenticationPersistenceError("revoke refresh credential", result.Error)
-	}
-	return nil
+	return revokeLockedSessionDB(db, session, now, reason)
 }
 
 func (r *repository) rotateNativeSession(
@@ -267,6 +249,20 @@ func (r *repository) rotateNativeSession(
 	)
 
 	txErr := db.Transaction(func(tx *gorm.DB) error {
+		var owners []uint
+		if err := tx.Model(&AuthenticationSessionPO{}).
+			Where("refresh_token_hash = ?", refreshTokenHash).
+			Pluck("user_id", &owners).Error; err != nil {
+			return authenticationPersistenceError("resolve refresh owner", err)
+		}
+		if len(owners) == 0 {
+			domainErr = domain.ErrAuthenticationRequired
+			return nil
+		}
+		if err := lockUserSessions(tx, owners[0]); err != nil {
+			return err
+		}
+
 		var current AuthenticationSessionPO
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("refresh_token_hash = ?", refreshTokenHash).
@@ -334,7 +330,9 @@ func (r *repository) rotateNativeSession(
 		nextAccessExpiry := minTime(now.Add(accessTTL), refreshExpiry)
 		nextHash := nextRefreshTokenHash
 		successor := &AuthenticationSessionPO{
-			ID:               nextSessionID,
+			ID: nextSessionID,
+			// The session began at sign-in; a refresh continues it.
+			CreatedAt:        current.CreatedAt,
 			UserID:           current.UserID,
 			Audience:         current.Audience,
 			FamilyID:         current.FamilyID,
@@ -346,6 +344,7 @@ func (r *repository) rotateNativeSession(
 			LastSeenAt:       now,
 			// A refresh proves possession of a token, not the holder, so the sign-in time carries over.
 			AuthenticatedAt: current.AuthenticatedAt,
+			Device:          current.Device,
 		}
 		if err := tx.Create(successor).Error; err != nil {
 			return authenticationPersistenceError("rotate create", err)
@@ -363,6 +362,16 @@ func (r *repository) rotateNativeSession(
 		return nil, time.Time{}, time.Time{}, domainErr
 	}
 	return resolvedUser, accessExpiresAt, refreshExpiresAt, nil
+}
+
+// revokeLockedSessionDB ends one session, including a successor that a concurrent refresh inserts.
+func revokeLockedSessionDB(db *gorm.DB, session AuthenticationSessionPO, now time.Time, reason string) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := lockUserSessions(tx, session.UserID); err != nil {
+			return err
+		}
+		return revokeSessionOrFamilyDB(tx, session.ID, session.FamilyID, now, reason)
+	})
 }
 
 func revokeSessionFamilyDB(db *gorm.DB, familyID string, now time.Time, reason string) error {
@@ -401,7 +410,7 @@ func (r *repository) revokeUserAuthenticationSessions(
 	if err != nil {
 		return err
 	}
-	return revokeUserSessionsDB(db, userID, now, reason)
+	return revokeLockedUserSessionsDB(db, userID, now, reason)
 }
 
 func (r *repository) pruneAuthenticationSessions(ctx context.Context, cutoff time.Time, batch int) (int64, error) {
@@ -436,6 +445,19 @@ func (r *repository) pruneAuthenticationSessions(ctx context.Context, cutoff tim
 	return result.RowsAffected, nil
 }
 
+// revokeLockedUserSessionsDB is revokeUserSessionsDB for callers that have not locked or updated
+// the user row in their own transaction.
+func revokeLockedUserSessionsDB(db *gorm.DB, userID uint, now time.Time, reason string) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := lockUserSessions(tx, userID); err != nil {
+			return err
+		}
+		return revokeUserSessionsDB(tx, userID, now, reason)
+	})
+}
+
+// revokeUserSessionsDB ends every session of the user. The caller's transaction must already hold
+// the user row; otherwise a concurrent native refresh could add a session this misses.
 func revokeUserSessionsDB(db *gorm.DB, userID uint, now time.Time, reason string) error {
 	if userID == 0 {
 		return domain.ErrInvalidInput

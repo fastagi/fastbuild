@@ -78,6 +78,29 @@ export interface MfaTotpDisableResponse {
   enabled: false;
 }
 
+export interface AccountSession {
+  id: string;
+  kind: 'browser' | 'native' | 'operator';
+  current: boolean;
+  device: string | null;
+  created_at: string;
+  last_seen_at: string;
+}
+
+export interface RevokeOtherSessionsResponse {
+  revoked_count: number;
+}
+
+export interface ReauthenticationRequest {
+  password: string;
+  code?: string;
+}
+
+export interface ReauthenticationResponse {
+  authenticated_at: string;
+  valid_until: string;
+}
+
 export interface MfaChallengeVerifyRequest {
   challenge_token: string;
   code: string;

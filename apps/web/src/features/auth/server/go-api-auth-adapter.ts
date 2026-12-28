@@ -118,6 +118,7 @@ export class GoApiAuthAdapter {
       'login',
       {
         method: 'POST',
+        forwardUserAgent: true,
         body: {
           username: input.email,
           password: input.password,
@@ -353,6 +354,7 @@ export class GoApiAuthAdapter {
       'auth/mfa/challenge/verify',
       {
         method: 'POST',
+        forwardUserAgent: true,
         body: {
           challenge_token: input.challenge_token,
           code: input.code,
@@ -433,6 +435,7 @@ export class GoApiAuthAdapter {
       'auth/sso/oidc/callback',
       {
         method: 'POST',
+        forwardUserAgent: true,
         body: {
           provider: input.provider,
           code: input.code,
@@ -493,6 +496,7 @@ export class GoApiAuthAdapter {
       method: 'GET' | 'POST';
       body?: Record<string, string>;
       accessToken?: string;
+      forwardUserAgent?: boolean;
     },
     incomingHeaders: Headers,
     signal?: AbortSignal
@@ -503,6 +507,7 @@ export class GoApiAuthAdapter {
       incomingHeaders,
       body: options.body,
       accessToken: options.accessToken,
+      forwardUserAgent: options.forwardUserAgent,
       fieldMap: authFieldMap(operation),
       signal,
     });

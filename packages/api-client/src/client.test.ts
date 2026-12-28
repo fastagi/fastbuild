@@ -291,4 +291,45 @@ describe('@fastbuild/api-client MFA and SSO methods', () => {
     assert.ok('access_token' in cb);
     assert.equal(store.getTokens()?.accessToken, 'sso-access-token');
   });
+
+  it('lists and ends own sessions and keeps the tokens when a confirmation is refused', async () => {
+    const store = new MemoryTokenStore();
+    store.setTokens({ accessToken: 'access', refreshToken: 'refresh' });
+    const seen: Array<{ method: string; path: string; body?: unknown }> = [];
+    const client = createFastBuildClient({
+      baseUrl: 'https://api.fastbuild.local',
+      authMode: 'bearer',
+      tokenStore: store,
+      fetch: async (input, init) => {
+        const path = new URL(String(input)).pathname;
+        const method = init?.method ?? 'GET';
+        const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+        seen.push({ method, path, ...(body === undefined ? {} : { body }) });
+        if (method === 'GET') return jsonResponse({ code: 0, message: 'success', data: [] });
+        if (path === '/v1/auth/sessions/others') {
+          return jsonResponse({ code: 0, message: 'success', data: { revoked_count: 2 } });
+        }
+        if (method === 'DELETE') return new Response(null, { status: 204 });
+        return jsonResponse(
+          { code: 403, error_code: 'AUTH.INVALID_CREDENTIALS', message: 'Invalid credentials' },
+          403,
+        );
+      },
+    });
+
+    assert.deepEqual(await client.auth.sessions.list(), []);
+    await client.auth.sessions.revoke('a/b');
+    assert.deepEqual(await client.auth.sessions.revokeOthers(), { revoked_count: 2 });
+    await assert.rejects(
+      client.auth.reauthenticate({ password: 'wrong' }),
+      (error: unknown) => error instanceof ApiError && error.errorCode === 'AUTH.INVALID_CREDENTIALS',
+    );
+    assert.deepEqual(seen, [
+      { method: 'GET', path: '/v1/auth/sessions' },
+      { method: 'DELETE', path: '/v1/auth/sessions/a%2Fb' },
+      { method: 'DELETE', path: '/v1/auth/sessions/others' },
+      { method: 'POST', path: '/v1/auth/reauthentication', body: { password: 'wrong' } },
+    ]);
+    assert.equal(store.getTokens()?.accessToken, 'access');
+  });
 });
