@@ -1,6 +1,0 @@
-interface:
-  display_name: "Frontend Design & Styling"
-  short_description: "Design, style, and review Web UI with tokens and shadcn"
-  default_prompt: "Use $frontend-design to design, style, or review this Web page or component."
-policy:
-  allow_implicit_invocation: true

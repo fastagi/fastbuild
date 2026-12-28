@@ -100,21 +100,6 @@ def main() -> int:
     )
     require_all(
         failures,
-        "apps/web/.agents/skills/accessibility-audit/SKILL.md",
-        ("[references/fastbuild-controls.md](references/fastbuild-controls.md)",),
-    )
-    require_all(
-        failures,
-        "apps/web/.agents/skills/accessibility-audit/references/fastbuild-controls.md",
-        (
-            "## Composed Buttons And Links",
-            "`Button asChild`",
-            "`aria-disabled`",
-            "`aria-busy`",
-        ),
-    )
-    require_all(
-        failures,
         "apps/web/.agents/skills/web-testing/SKILL.md",
         ("`src/test/button-composition.test.tsx`", "semantic host"),
     )

@@ -91,7 +91,7 @@ export function AuthGuard({
           role="alert"
           className="flex max-w-md flex-col items-center text-center"
         >
-          <div className="mb-4 flex size-10 items-center justify-center rounded-full bg-destructive/10 text-error">
+          <div className="mb-4 flex size-10 items-center justify-center rounded-full bg-destructive/10 text-danger">
             <AlertTriangle aria-hidden="true" className="size-5" />
           </div>
           <h1 className="text-lg font-semibold text-foreground">

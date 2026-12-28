@@ -16,11 +16,8 @@ guide for an ordinary component edit.
 
 | Skill | Select when |
 |---|---|
-| `frontend-design` | Visual direction, OKLCH tokens, Tailwind, shadcn primitives, or UI/UX review |
 | `data-state-management` | TanStack Query, Zustand, service-hook-type flow, or API error handling |
 | `web-testing` | Vitest/Testing Library unit/component tests or browser-driven verification |
-| `web-perf` | Measuring route bundles, Web Vitals, or applying React/Next.js perf patterns |
-| `accessibility-audit` | Explicit WCAG 2.2 AA or accessibility audit of a completed surface |
 | `i18n-handler` | Adding locale keys, namespaces, or changing translation boundaries |
 
 Choose at most one primary skill when its trigger clearly matches; routine
@@ -40,7 +37,7 @@ src/components/blocks/   registry blocks installed with plugin:add; copy arrives
 src/http/                transport, envelopes, and error parsing
 src/providers/           application provider composition
 src/i18n/                locale routing and messages
-src/themes/              global tokens and theme styles
+src/themes/              web.theme slot only; tokens come from @fastbuild/tokens + @fastbuild/ui/theme.css
 src/test/                shared test setup and contract tests
 ```
 
@@ -114,7 +111,7 @@ status, error, session, or pagination behavior changes.
 
 - Use shadcn primitives and existing variants before creating a new control. Their behavior
   layer is `@ui-sdk/react`; do not add `@radix-ui/*` packages.
-- Use theme tokens from `src/themes/`; do not hardcode parallel design systems.
+- Use the shared tokens (`@fastbuild/tokens/tokens.css`) through `@fastbuild/ui/theme.css`; do not hardcode parallel design systems. The legacy names (`text-main`, `bg-surface`, `surface-*`, `brand-panel*`, `error`, `highlight`, ...) are gone; `tools/guards/check-shared-tokens.py` rejects them. Use `text-success-strong` / `text-warning-strong` for status text.
 - Keep controls keyboard accessible, visibly focused, responsive, and stable
   during loading/error/empty states.
 - Keep cards for actual repeated or framed units, not every page section.
@@ -152,7 +149,7 @@ status, error, session, or pagination behavior changes.
 | Authentication | [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) |
 | Mock BFF replacement | [docs/MOCK_BFF.md](docs/MOCK_BFF.md) |
 | Browser security | [docs/SECURITY.md](docs/SECURITY.md) |
-| Route performance | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) |
+| Route performance, bundle budgets, and Web Vitals evidence | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) |
 | Optional starter UI | The matching file under `docs/` and `../../packages/contracts/` |
 
 Open the matching optional-starter document only when changing that feature.
@@ -176,7 +173,7 @@ corepack pnpm test -- --run
 corepack pnpm build
 
 # Full Web tier
-bash ../../.agents/skills/core/verification-before-completion/scripts/run-tiers.sh 2
+bash ../../tools/dev/run-tiers.sh 2
 ```
 
 Use browser verification for changed user workflows and visual behavior. Use

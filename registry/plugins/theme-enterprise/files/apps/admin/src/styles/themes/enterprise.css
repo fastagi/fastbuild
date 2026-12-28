@@ -1,34 +1,109 @@
-/* FastBuild theme: Enterprise (theme-enterprise plugin). Calm blue, slightly denser spacing,
-   smaller radius, crisp opaque borders, and less translucent material. Overrides tokens.css only;
-   every token set on :root that tokens.css also sets on .dark is set again on .dark. */
+/*
+ * FastBuild theme: Enterprise (theme-enterprise plugin).
+ * Calm blue: cool blue-gray surfaces, a blue primary and brand, crisp opaque borders, a
+ * smaller radius, slightly denser spacing, and less translucent material.
+ *
+ * Layering: apps/admin/src/styles/globals.css imports @fastbuild/tokens/tokens.css and
+ * @fastbuild/ui/theme.css, then this file at the admin.theme slot. Its unlayered :root and
+ * .dark values therefore replace the Soft Neutral defaults.
+ * Every color, radius, and shadow token of the shared contract is set on :root, and every
+ * mode-dependent one (colors and shadows) again on .dark, so nothing falls back to the
+ * defaults (tools/guards/check-shared-tokens.py). Edit Web and Admin presets together.
+ */
 
 :root {
-  --radius: 0.375rem;
   /* Tailwind spacing unit: 4% denser than the 0.25rem default. */
   --spacing: 0.24rem;
+
+  /* Radius */
+  --radius: 0.375rem;
+  --radius-panel: 12px;
+  --radius-card: 8px;
+  --radius-control: 6px;
+  --radius-pill: 999px;
+
+  /* Surfaces and text */
   --background: oklch(0.975 0.006 245);
   --foreground: oklch(0.2 0.03 255);
+  --panel: oklch(0.99 0.003 245);
   --card: oklch(1 0 0);
+  --sunken: oklch(0.982 0.005 245);
   --card-foreground: oklch(0.2 0.03 255);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.2 0.03 255);
+  --border: oklch(0.86 0.016 250);
+  --input: oklch(0.82 0.02 250);
+  --stroke: oklch(0.86 0.016 250);
+  --surface: oklch(1 0 0);
+  --subtle: oklch(0.38 0.03 255);
+  --switch-off: oklch(0.86 0.016 250);
+
+  /* Controls */
   --primary: oklch(0.46 0.15 255);
   --primary-foreground: oklch(0.99 0.003 250);
+  --primary-from: oklch(0.5 0.15 255);
+  --primary-to: oklch(0.42 0.14 257);
+  --primary-ring: oklch(0.32 0.11 255);
   --secondary: oklch(0.955 0.012 245);
   --secondary-foreground: oklch(0.3 0.06 255);
   --muted: oklch(0.955 0.012 245);
   --muted-foreground: oklch(0.47 0.03 255);
+  --hover: oklch(0.2 0.03 255 / 5%);
   --accent: oklch(0.945 0.02 248);
   --accent-foreground: oklch(0.3 0.06 255);
-  --border: oklch(0.86 0.016 250);
-  --input: oklch(0.82 0.02 250);
-  --sidebar: oklch(0.985 0.005 245 / 94%);
-  --sidebar-foreground: oklch(0.2 0.03 255);
-  --sidebar-border: oklch(0.86 0.016 250);
+  --destructive: oklch(0.5 0.2 27);
+  --destructive-foreground: oklch(0.99 0.003 250);
+  --ring: oklch(0.55 0.15 255);
+
+  /* Brand and status */
   --brand: oklch(0.46 0.15 255);
   --brand-foreground: oklch(0.99 0.003 250);
   --brand-strong: oklch(0.38 0.13 255);
   --brand-subtle: oklch(0.96 0.02 250);
+  --success: oklch(0.641 0.133 157.7);
+  --success-strong: oklch(0.491 0.121 149.8);
+  --success-subtle: oklch(0.956 0.021 156.8);
+  --warning: oklch(0.784 0.159 73);
+  --warning-strong: oklch(0.501 0.113 64.2);
+  --warning-subtle: oklch(0.964 0.029 82.6);
+  --danger: oklch(0.56 0.194 23.4);
+  --danger-strong: oklch(0.502 0.18 25.3);
+  --danger-subtle: oklch(0.957 0.018 17.5);
+  --info: oklch(0.5 0.15 255);
+  --info-subtle: oklch(0.96 0.02 250);
+
+  /* Sidebar */
+  --sidebar: oklch(0.985 0.005 245);
+  --sidebar-foreground: oklch(0.2 0.03 255);
+  --sidebar-border: oklch(0.86 0.016 250);
+
+  /* Tones */
+  --tone-gray-bg: oklch(0.95 0.01 245);
+  --tone-gray-fg: oklch(0.42 0.03 255);
+  --tone-blue-bg: oklch(0.96 0.02 250);
+  --tone-blue-fg: oklch(0.42 0.14 255);
+  --tone-green-bg: oklch(0.956 0.021 156.8);
+  --tone-green-fg: oklch(0.491 0.121 149.8);
+  --tone-amber-bg: oklch(0.964 0.029 82.6);
+  --tone-amber-fg: oklch(0.501 0.113 64.2);
+  --tone-pink-bg: oklch(0.957 0.022 348.7);
+  --tone-pink-fg: oklch(0.506 0.186 357.2);
+  --tone-violet-bg: oklch(0.948 0.024 296.1);
+  --tone-violet-fg: oklch(0.469 0.211 284.1);
+  --tone-red-bg: oklch(0.957 0.018 17.5);
+  --tone-red-fg: oklch(0.502 0.18 25.3);
+  --chart-1: oklch(0.46 0.15 255);
+  --chart-2: oklch(0.491 0.121 149.8);
+  --chart-3: oklch(0.501 0.113 64.2);
+  --chart-4: oklch(0.469 0.211 284.1);
+  --chart-5: oklch(0.506 0.186 357.2);
+
+  /* Shadows */
+  --shadow-card: 0 1px 2px oklch(0.2 0.03 255 / 6%), 0 0 0 1px oklch(0.2 0.03 255 / 4%);
+  --shadow-pop: 0 4px 24px oklch(0.2 0.03 255 / 10%), 0 1px 3px oklch(0.2 0.03 255 / 8%), 0 0 0 1px oklch(0.86 0.016 250);
+  --shadow-sheet: 0 -6px 30px oklch(0.2 0.03 255 / 14%), 0 0 0 1px oklch(0.86 0.016 250);
+
+  /* Materials */
   --material: oklch(1 0 0 / 94%);
   --material-strong: oklch(1 0 0 / 98%);
   --material-edge: oklch(1 0 0 / 80%);
@@ -36,29 +111,88 @@
 }
 
 .dark {
+  /* Surfaces and text */
   --background: oklch(0.17 0.02 255);
   --foreground: oklch(0.97 0.005 250);
+  --panel: oklch(0.19 0.02 255);
   --card: oklch(0.205 0.022 255);
+  --sunken: oklch(0.23 0.024 255);
   --card-foreground: oklch(0.97 0.005 250);
   --popover: oklch(0.205 0.022 255);
   --popover-foreground: oklch(0.97 0.005 250);
+  --border: oklch(0.34 0.025 255);
+  --input: oklch(0.38 0.03 255);
+  --stroke: oklch(0.34 0.025 255);
+  --surface: oklch(0.205 0.022 255);
+  --subtle: oklch(0.86 0.015 250);
+  --switch-off: oklch(0.34 0.025 255);
+
+  /* Controls */
   --primary: oklch(0.74 0.12 250);
   --primary-foreground: oklch(0.17 0.03 255);
+  --primary-from: oklch(0.78 0.11 250);
+  --primary-to: oklch(0.7 0.13 252);
+  --primary-ring: oklch(0.86 0.06 250);
   --secondary: oklch(0.25 0.025 255);
   --secondary-foreground: oklch(0.95 0.01 250);
   --muted: oklch(0.25 0.025 255);
   --muted-foreground: oklch(0.75 0.02 250);
+  --hover: oklch(1 0 0 / 7%);
   --accent: oklch(0.27 0.035 255);
   --accent-foreground: oklch(0.95 0.01 250);
-  --border: oklch(0.34 0.025 255);
-  --input: oklch(0.38 0.03 255);
-  --sidebar: oklch(0.19 0.02 255 / 94%);
-  --sidebar-foreground: oklch(0.97 0.005 250);
-  --sidebar-border: oklch(0.34 0.025 255);
+  --destructive: oklch(0.665 0.184 21.7);
+  --destructive-foreground: oklch(0.17 0.03 255);
+  --ring: oklch(0.72 0.13 250);
+
+  /* Brand and status */
   --brand: oklch(0.68 0.13 250);
   --brand-foreground: oklch(0.15 0.03 255);
   --brand-strong: oklch(0.86 0.06 250);
-  --brand-subtle: oklch(0.28 0.05 255);
+  --brand-subtle: oklch(0.68 0.13 250 / 15%);
+  --success: oklch(0.641 0.133 157.7);
+  --success-strong: oklch(0.822 0.115 154.2);
+  --success-subtle: oklch(0.491 0.121 149.8 / 15%);
+  --warning: oklch(0.784 0.159 73);
+  --warning-strong: oklch(0.848 0.113 79.9);
+  --warning-subtle: oklch(0.501 0.113 64.2 / 15%);
+  --danger: oklch(0.665 0.184 21.7);
+  --danger-strong: oklch(0.792 0.12 20.1);
+  --danger-subtle: oklch(0.502 0.18 25.3 / 15%);
+  --info: oklch(0.72 0.12 250);
+  --info-subtle: oklch(0.68 0.13 250 / 15%);
+
+  /* Sidebar */
+  --sidebar: oklch(0.19 0.02 255);
+  --sidebar-foreground: oklch(0.97 0.005 250);
+  --sidebar-border: oklch(0.34 0.025 255);
+
+  /* Tones */
+  --tone-gray-bg: oklch(1 0 0 / 7%);
+  --tone-gray-fg: oklch(0.82 0.015 250);
+  --tone-blue-bg: oklch(0.68 0.13 250 / 15%);
+  --tone-blue-fg: oklch(0.84 0.07 250);
+  --tone-green-bg: oklch(0.491 0.121 149.8 / 15%);
+  --tone-green-fg: oklch(0.822 0.115 154.2);
+  --tone-amber-bg: oklch(0.501 0.113 64.2 / 15%);
+  --tone-amber-fg: oklch(0.848 0.113 79.9);
+  --tone-pink-bg: oklch(0.506 0.186 357.2 / 15%);
+  --tone-pink-fg: oklch(0.818 0.119 352.4);
+  --tone-violet-bg: oklch(0.469 0.211 284.1 / 15%);
+  --tone-violet-fg: oklch(0.799 0.111 293);
+  --tone-red-bg: oklch(0.502 0.18 25.3 / 15%);
+  --tone-red-fg: oklch(0.792 0.12 20.1);
+  --chart-1: oklch(0.68 0.13 250);
+  --chart-2: oklch(0.822 0.115 154.2);
+  --chart-3: oklch(0.848 0.113 79.9);
+  --chart-4: oklch(0.799 0.111 293);
+  --chart-5: oklch(0.818 0.119 352.4);
+
+  /* Shadows */
+  --shadow-card: inset 0 1px 0 oklch(1 0 0 / 4%), 0 1px 2px oklch(0 0 0 / 40%);
+  --shadow-pop: 0 8px 30px oklch(0 0 0 / 50%), 0 0 0 1px oklch(0.34 0.025 255);
+  --shadow-sheet: 0 -8px 30px oklch(0 0 0 / 60%), 0 0 0 1px oklch(0.34 0.025 255);
+
+  /* Materials */
   --material: oklch(0.205 0.022 255 / 92%);
   --material-strong: oklch(0.22 0.022 255 / 97%);
   --material-edge: oklch(1 0 0 / 8%);

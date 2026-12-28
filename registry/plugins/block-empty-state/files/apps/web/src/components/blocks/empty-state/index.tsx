@@ -38,8 +38,8 @@ const variantIcons: Record<EmptyStateVariant, React.ComponentType<{ className?: 
 const iconTones: Record<EmptyStateVariant, string> = {
   empty: 'bg-muted text-muted-foreground',
   'no-results': 'bg-muted text-muted-foreground',
-  error: 'bg-error-subtle text-error',
-  'no-access': 'bg-warning-subtle text-warning',
+  error: 'bg-danger-subtle text-danger',
+  'no-access': 'bg-warning-subtle text-warning-strong',
 };
 
 export function EmptyState({

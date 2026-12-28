@@ -175,6 +175,37 @@ func TestPostgresUsesOneConnectionAndOnlyWhenSubscribed(t *testing.T) {
 	assert.Len(t, listenerPIDs(t, replica.db), 1)
 }
 
+// TestPostgresResynchronizesBeforeItIsReady checks the order that keeps a resync away from callers
+// waiting in Subscribe: they missed nothing, so older subscriptions are told before readiness is
+// announced. The many subscriptions make the resync slow enough for the wrong order to show.
+func TestPostgresResynchronizesBeforeItIsReady(t *testing.T) {
+	replica := newReplica(t, newDatabase(t), func(options *PostgresOptions) { options.Buffer = 1 })
+	older := make([]*realtime.Subscription, 20_000)
+	for index := range older {
+		subscription, err := replica.broker.hub.Subscribe("topic:" + strconv.Itoa(index))
+		require.NoError(t, err)
+		older[index] = subscription
+	}
+
+	ready, err := replica.broker.start()
+	require.NoError(t, err)
+	select {
+	case <-ready:
+	case <-time.After(eventWait):
+		t.Fatal("the listener did not become ready")
+	}
+	missing := 0
+	for _, subscription := range older {
+		select {
+		case event := <-subscription.Events():
+			assert.True(t, event.Resync)
+		default:
+			missing++
+		}
+	}
+	assert.Zero(t, missing, "subscriptions without a resync when the connection was announced")
+}
+
 func TestPostgresSlowSubscriberDoesNotBlockOthers(t *testing.T) {
 	replica := newReplica(t, newDatabase(t), func(options *PostgresOptions) { options.Buffer = 2 })
 	slow, fast := subscribe(t, replica.broker, "topic"), subscribe(t, replica.broker, "topic")

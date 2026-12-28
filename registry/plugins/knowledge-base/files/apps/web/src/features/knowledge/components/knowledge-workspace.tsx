@@ -281,7 +281,7 @@ function ArticleList({
         ))}
       </ul>
       {articles.error ? (
-        <p role="alert" className="text-sm text-error">
+        <p role="alert" className="text-sm text-danger">
           {t(resolveKnowledgeErrorKey(articles.error))}
         </p>
       ) : null}

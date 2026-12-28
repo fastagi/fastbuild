@@ -24,8 +24,8 @@ It never imports source from `apps/web/`, `apps/admin/`, `apps/desktop-wails/`, 
 
 ## Shared Package & Auth Rules
 
-- Import `@fastbuild/tokens/tokens.css` for the zero-chroma alabaster/obsidian theme,
-  `@fastbuild/ui` for shared UI primitives, `@fastbuild/core` for validation and
+- Import `@fastbuild/tokens/tokens.css` for the Soft Neutral theme and
+  `@fastbuild/ui/theme.css` for its Tailwind mapping, `@fastbuild/ui` for shared UI primitives, `@fastbuild/core` for validation and
   normalized `ApiError` handling, and `@fastbuild/api-client` for HTTP transport.
 - Configure `@fastbuild/api-client` in `authMode: 'bearer'` targeting
   `/v1/auth/native/login`, `/v1/auth/native/refresh`, and `/v1/auth/native/logout`,

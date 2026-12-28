@@ -20,11 +20,11 @@ const inputVariants = cva(
   {
     variants: {
       variant: {
-        outline: "border border-border bg-background hover:border-border-strong focus-visible:border-primary dark:bg-input/10",
+        outline: "border border-border bg-background hover:border-input focus-visible:border-primary dark:bg-input/10",
         filled: "border border-transparent bg-muted/30 hover:bg-muted/50 focus-visible:bg-background focus-visible:border-primary focus-visible:shadow-sm",
       },
       error: {
-        true: "border-destructive focus-visible:border-destructive text-error placeholder:text-muted-foreground",
+        true: "border-destructive focus-visible:border-destructive text-danger placeholder:text-muted-foreground",
       }
     },
     defaultVariants: {
@@ -197,7 +197,7 @@ function ColorPicker({
       <div
         data-slot="color-picker"
         className={cn(
-          "relative flex h-9 w-full items-center gap-3 rounded-lg border border-border bg-background px-3 py-1 shadow-xs transition-all hover:border-border-strong cursor-pointer input-depth focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20",
+          "relative flex h-9 w-full items-center gap-3 rounded-lg border border-border bg-background px-3 py-1 shadow-xs transition-all hover:border-input cursor-pointer input-depth focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20",
           disabled && "opacity-50 cursor-not-allowed",
           controlA11y.isInvalid && "border-destructive focus-within:border-destructive",
           className
@@ -220,7 +220,7 @@ function ColorPicker({
         />
         <div
           aria-hidden="true"
-          className="size-5 rounded-full border border-border-strong/20 shadow-sm shrink-0"
+          className="size-5 rounded-full border border-input/20 shadow-sm shrink-0"
           style={{ backgroundColor: color }}
         />
         <span aria-hidden="true" className="text-sm font-medium font-mono uppercase tracking-wider text-foreground/80 first-letter:uppercase">

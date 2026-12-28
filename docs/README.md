@@ -70,7 +70,7 @@ rewritten to the project's name and Go module, except four maintainer-only direc
 | Every `AGENTS.md`, `CONTEXT.md`, `UPGRADING.md`, `CHANGELOG.md`, this index | `docs/scaffold/` (roadmaps, release process): authority-map rows that link there show as `missing` in `docs_list` |
 | `docs/`, `api/docs/`, `apps/*/docs/`, `packages/contracts/` | `.agents/skills/scaffold/` (`domain-modeling`, `downstream-app-extraction`, `fastbuild-framework-review`) |
 | Core, API, Web, and Admin skills; `.agents/skills/org/` and `domain/` for the project's own skills | `registry/`: plugins install from the release tag recorded in the project marker |
-| `fastbuild mcp`, `agent:sync`, `context`, and the guards under `tools/guards/` | The skill index and routing checks are skipped by `make agent-check`, because they describe the scaffold's full skill set |
+| `fastbuild mcp`, `agent:sync`, `context`, and the guards under `tools/guards/` | The skill index check is skipped by `make agent-check`, because they describe the scaffold's full skill set |
 
 `project:upgrade --to=<release>` three-way merges every kept file, documents and skills included,
 from the project's release to the target one. It skips the four removed directories, the project

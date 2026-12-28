@@ -2,117 +2,16 @@
 
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "@fastbuild/tokens/tokens.css";
+@import "@fastbuild/ui/theme.css";
 @import "../themes/index.css";
+
+@source "../../../../packages/ui/src";
 
 @custom-variant dark (&:is(.dark *));
 
+/* Web-only shadows and spring easings stay here until their components move into @fastbuild/ui. */
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  
-  /* Semantic Backgrounds */
-  --color-bg-canvas: var(--bg-canvas);
-  --color-bg-surface: var(--bg-surface);
-  --color-bg-subtle: var(--bg-subtle);
-  
-  /* Semantic Text */
-  --color-text-main: var(--text-main);
-  --color-text-subtle: var(--text-subtle);
-  --color-text-muted: var(--text-muted);
-  --color-text-on-brand: var(--text-on-brand);
-  
-  /* Semantic Borders */
-  --color-border-main: var(--border-main);
-  --color-border-subtle: var(--border-subtle);
-  --color-border-strong: var(--border-strong);
-  
-  /* Brand / Primary (Design Tokens) */
-  --color-brand: var(--brand-main);
-  --color-brand-subtle: var(--brand-subtle);
-  --color-brand-strong: var(--brand-strong);
-
-  /* Brand panels: full-bleed marketing and auth surfaces */
-  --color-brand-panel: var(--brand-panel);
-  --color-brand-panel-deep: var(--brand-panel-deep);
-  --color-brand-panel-foreground: var(--brand-panel-foreground);
-  --color-brand-panel-action: var(--brand-panel-action);
-  --color-brand-panel-action-foreground: var(--brand-panel-action-foreground);
-  
-  /* Surfaces (Legacy mapping maintains compatibility) */
-  --color-surface-1: var(--surface-1);
-  --color-surface-2: var(--surface-2);
-  --color-surface-3: var(--surface-3);
-  
-  /* Legacy Primary mapping */
-  --color-primary: var(--primary);
-  --color-primary-subtle: var(--primary-subtle);
-  --color-primary-strong: var(--primary-strong);
-  --color-primary-deeper: var(--primary-deeper);
-  --color-primary-foreground: var(--primary-foreground);
-  
-  --color-secondary: var(--secondary);
-  --color-secondary-subtle: var(--secondary-subtle);
-  --color-secondary-deeper: var(--secondary-deeper);
-  --color-secondary-foreground: var(--secondary-foreground);
-  
-  /* States */
-  --color-success: var(--success);
-  --color-success-subtle: var(--success-subtle);
-  
-  --color-warning: var(--warning);
-  --color-warning-subtle: var(--warning-subtle);
-  
-  --color-error: var(--error);
-  --color-error-subtle: var(--error-subtle);
-  
-  --color-info: var(--info);
-  --color-info-subtle: var(--info-subtle);
-
-  --color-highlight: var(--highlight);
-  --color-highlight-subtle: var(--highlight-subtle);
-  
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
-  
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
-
-  /* Radius mapping */
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-
-  /* Theme-aware Shadows */
-  --shadow-sm: 0 1px 2px 0 oklch(from var(--shadow-color) l c h / 0.05);
-  --shadow: 0 1px 3px 0 oklch(from var(--shadow-color) l c h / 0.1), 0 1px 2px -1px oklch(from var(--shadow-color) l c h / 0.1);
-  --shadow-md: 0 4px 6px -1px oklch(from var(--shadow-color) l c h / 0.1), 0 2px 4px -2px oklch(from var(--shadow-color) l c h / 0.1);
-  --shadow-lg: 0 10px 15px -3px oklch(from var(--shadow-color) l c h / 0.1), 0 4px 6px -4px oklch(from var(--shadow-color) l c h / 0.1);
-  --shadow-xl: 0 20px 25px -5px oklch(from var(--shadow-color) l c h / 0.1), 0 8px 10px -6px oklch(from var(--shadow-color) l c h / 0.1);
-  --shadow-2xl: 0 25px 50px -12px oklch(from var(--shadow-color) l c h / 0.25);
-  --shadow-inner: inset 0 2px 4px 0 oklch(from var(--shadow-color) l c h / 0.05);
   --shadow-premium: 0 10px 30px -5px rgba(0, 0, 0, 0.1), 0 5px 15px -5px rgba(0, 0, 0, 0.04);
   --shadow-tooltip: 0 8px 16px -4px rgba(0, 0, 0, 0.1), 0 4px 8px -2px rgba(0, 0, 0, 0.06);
   --shadow-button: 0 1px 2px 0 rgba(0, 0, 0, 0.05), 0 1px 3px 0 rgba(0, 0, 0, 0.1);
@@ -121,12 +20,6 @@
   --shadow-input: inset 0 1px 2px 0 oklch(0 0 0 / 0.05);
   --shadow-input-focus: 0 0 0 3px oklch(from var(--primary) l c h / 0.12), 0 1px 2px 0 oklch(0 0 0 / 0.05);
   --glass-blur: 8px;
-
-  /* Fonts */
-  --font-sans: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
-  --font-mono: ui-monospace, "SFMono-Regular", "SF Mono", Consolas, "Liberation Mono", Menlo, monospace;
-
-  /* Animations & Easings */
   --ease-spring: cubic-bezier(0.175, 0.885, 0.32, 1.275);
   --ease-soft-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }

@@ -47,12 +47,12 @@ export default async function HomePage() {
   return (
     <div className="flex flex-col">
       {/* Hero Section - with glow effects like Auth */}
-      <section className="relative overflow-hidden bg-bg-canvas">
+      <section className="relative overflow-hidden bg-background">
         {/* Animated Background Elements */}
         <div className="absolute inset-0 pointer-events-none">
           {/* Large gradient orbs */}
           <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] rounded-full bg-primary/15 blur-3xl" />
-          <div className="absolute bottom-[-30%] right-[-15%] w-[60%] h-[60%] rounded-full bg-primary-deeper/10 blur-3xl" />
+          <div className="absolute bottom-[-30%] right-[-15%] w-[60%] h-[60%] rounded-full bg-brand-strong/10 blur-3xl" />
           <div className="absolute top-[30%] right-[20%] w-[30%] h-[30%] rounded-full bg-primary/5 blur-2xl" />
           
           {/* Decorative circles */}
@@ -81,13 +81,13 @@ export default async function HomePage() {
             {/* Title */}
             <h1 className="text-4xl font-bold tracking-tight md:text-5xl lg:text-6xl">
               {t('hero.titlePrefix')}{' '}
-              <span className="bg-linear-to-r from-primary to-primary-deeper bg-clip-text text-transparent">
+              <span className="bg-linear-to-r from-primary to-brand-strong bg-clip-text text-transparent">
                 {t('hero.titleAccent')}
               </span>
             </h1>
 
             {/* Description */}
-            <p className="mt-6 text-lg text-text-muted md:text-xl max-w-2xl mx-auto">
+            <p className="mt-6 text-lg text-muted-foreground md:text-xl max-w-2xl mx-auto">
               {t('hero.description')}
             </p>
 
@@ -108,13 +108,13 @@ export default async function HomePage() {
       </section>
 
       {/* Features Section */}
-      <section className="py-20 md:py-28 bg-bg-subtle/30">
+      <section className="py-20 md:py-28 bg-sunken/30">
         <div className="container">
           <div className="text-center mb-12">
             <h2 className="text-3xl font-bold tracking-tight md:text-4xl">
               {t('features.title')}
             </h2>
-            <p className="mt-4 text-text-muted max-w-2xl mx-auto">
+            <p className="mt-4 text-muted-foreground max-w-2xl mx-auto">
               {t('features.description')}
             </p>
           </div>
@@ -123,14 +123,14 @@ export default async function HomePage() {
             {featuresData.map((feature) => (
               <Card 
                 key={feature.title}
-                className="group bg-bg-surface border-border/50 hover:shadow-premium hover:-translate-y-1 transition-all duration-300"
+                className="group bg-card border-border/50 hover:shadow-premium hover:-translate-y-1 transition-all duration-300"
               >
                 <CardContent className="p-6">
                   <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary group-hover:bg-primary group-hover:text-primary-foreground transition-all duration-300">
                     <feature.icon className="h-6 w-6" />
                   </div>
                   <h3 className="mt-4 text-lg font-semibold">{feature.title}</h3>
-                  <p className="mt-2 text-sm text-text-muted leading-relaxed">
+                  <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
                     {feature.description}
                   </p>
                 </CardContent>
@@ -147,7 +147,7 @@ export default async function HomePage() {
             <h2 className="text-3xl font-bold tracking-tight md:text-4xl">
               {t('techStack.title')}
             </h2>
-            <p className="mt-4 text-text-muted">
+            <p className="mt-4 text-muted-foreground">
               {t('techStack.description')}
             </p>
           </div>
@@ -156,7 +156,7 @@ export default async function HomePage() {
             {techStackData.map((tech) => (
               <div 
                 key={tech.name}
-                className="flex items-center gap-3 px-5 py-3 rounded-xl bg-bg-surface border border-border/50 hover:border-primary/30 hover:shadow-md transition-all duration-300"
+                className="flex items-center gap-3 px-5 py-3 rounded-xl bg-card border border-border/50 hover:border-primary/30 hover:shadow-md transition-all duration-300"
               >
                 {tech.icon}
                 <span className="font-medium">{tech.name}</span>
@@ -167,18 +167,18 @@ export default async function HomePage() {
       </section>
 
       {/* CTA Section - Using primary gradient like Auth */}
-      <section className="relative overflow-hidden bg-linear-to-br from-brand-panel to-brand-panel-deep py-20 md:py-28">
+      <section className="relative overflow-hidden bg-linear-to-br from-primary-from to-primary-to py-20 dark:from-card dark:to-panel md:py-28">
         {/* Background decorations */}
         <div className="absolute inset-0 pointer-events-none">
-          <div className="absolute top-[-20%] right-[-10%] w-[40%] h-[40%] rounded-full bg-brand-panel-foreground/10 blur-3xl" />
-          <div className="absolute bottom-[-20%] left-[-10%] w-[30%] h-[30%] rounded-full bg-brand-panel-deep/30 blur-2xl" />
+          <div className="absolute top-[-20%] right-[-10%] w-[40%] h-[40%] rounded-full bg-primary-foreground/10 dark:bg-foreground/5 blur-3xl" />
+          <div className="absolute bottom-[-20%] left-[-10%] w-[30%] h-[30%] rounded-full bg-primary/30 dark:bg-brand/15 blur-2xl" />
         </div>
 
-        <div className="container relative text-center text-brand-panel-foreground">
+        <div className="container relative text-center text-primary-foreground dark:text-foreground">
           <h2 className="text-3xl font-bold tracking-tight md:text-4xl lg:text-5xl">
             {t('cta.title')}
           </h2>
-          <p className="mt-4 text-brand-panel-foreground/85 max-w-xl mx-auto md:text-lg">
+          <p className="mt-4 text-primary-foreground/85 dark:text-muted-foreground max-w-xl mx-auto md:text-lg">
             {t('cta.description')}
           </p>
           <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
@@ -186,7 +186,7 @@ export default async function HomePage() {
               asChild
               size="lg"
               variant="secondary"
-              className="h-12 px-8 gap-2 bg-brand-panel-action text-brand-panel-action-foreground hover:bg-brand-panel-action/90 focus-visible:ring-brand-panel-foreground! focus-visible:ring-offset-2! focus-visible:ring-offset-brand-panel!"
+              className="h-12 px-8 gap-2 bg-secondary text-secondary-foreground hover:bg-secondary/90 focus-visible:ring-primary-foreground! focus-visible:ring-offset-2! focus-visible:ring-offset-primary! dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90 dark:focus-visible:ring-foreground! dark:focus-visible:ring-offset-card!"
             >
               <Link href="/register">
                 {t('hero.primaryAction')}
@@ -197,7 +197,7 @@ export default async function HomePage() {
               asChild
               size="lg"
               variant="outline"
-              className="h-12 px-8 bg-transparent border-brand-panel-foreground/40 text-brand-panel-foreground hover:bg-brand-panel-foreground/10 hover:text-brand-panel-foreground dark:bg-transparent dark:border-brand-panel-foreground/40 dark:hover:bg-brand-panel-foreground/10 focus-visible:ring-brand-panel-foreground!"
+              className="h-12 px-8 bg-transparent border-primary-foreground/40 text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground dark:bg-transparent dark:border-border dark:text-foreground dark:hover:bg-foreground/10 dark:hover:text-foreground focus-visible:ring-primary-foreground! dark:focus-visible:ring-foreground!"
             >
               <a
                 href="https://github.com/fastagi/fastbuild"

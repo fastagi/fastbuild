@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -42,9 +43,22 @@ def is_test_source(path: Path) -> bool:
     return path.name.endswith("_test.go") or "/src/test/" in f"/{relative}"
 
 
+def walk_files(top: Path) -> list[Path]:
+    """List files under top without descending into ignored directories or local agent worktrees."""
+    found: list[Path] = []
+    for directory, subdirectories, files in os.walk(top):
+        current = Path(directory)
+        subdirectories[:] = [
+            name for name in subdirectories
+            if name not in IGNORED_PARTS and current / name != ROOT / ".claude" / "worktrees"
+        ]
+        found.extend(current / name for name in files)
+    return found
+
+
 def candidate_files(arguments: list[str]) -> list[Path]:
     if not arguments:
-        return sorted(ROOT.rglob("*"))
+        return sorted(walk_files(ROOT))
 
     selected: set[Path] = set()
     for argument in arguments:
@@ -56,7 +70,7 @@ def candidate_files(arguments: list[str]) -> list[Path]:
         if not candidate.is_relative_to(ROOT) or not candidate.exists():
             continue
         if candidate.is_dir():
-            selected.update(candidate.rglob("*"))
+            selected.update(walk_files(candidate))
         else:
             selected.add(candidate)
 

@@ -191,7 +191,7 @@ export function ReauthenticationDialog({ onConfirmed, onCancel }: Reauthenticati
               </div>
             ) : null}
             {error || passkeyError ? (
-              <p role="alert" className="text-sm text-error">
+              <p role="alert" className="text-sm text-danger">
                 {error ? t(error) : passkeyError ? tPasskeyErrors(passkeyError) : null}
               </p>
             ) : null}

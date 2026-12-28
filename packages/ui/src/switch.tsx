@@ -9,7 +9,7 @@ export interface SwitchProps
   readonly ref?: React.Ref<HTMLButtonElement>;
 }
 
-/** Accessible binary toggle switch using zero-chroma obsidian/alabaster tokens. */
+/** Accessible binary toggle switch using the shared Soft Neutral tokens. */
 export function Switch({
   checked: controlledChecked,
   defaultChecked = false,

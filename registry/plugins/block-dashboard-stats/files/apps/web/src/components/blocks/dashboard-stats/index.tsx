@@ -61,7 +61,7 @@ function TrendBadge({ trend }: { trend: StatTrend }) {
   const positive =
     trend.positive ?? (trend.direction === 'flat' ? undefined : trend.direction === 'up');
   const tone =
-    positive === undefined ? 'text-muted-foreground' : positive ? 'text-success' : 'text-error';
+    positive === undefined ? 'text-muted-foreground' : positive ? 'text-success-strong' : 'text-danger';
 
   return (
     <p className={cn('flex items-center gap-1 text-sm font-medium', tone)}>

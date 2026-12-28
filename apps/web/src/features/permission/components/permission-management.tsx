@@ -250,7 +250,7 @@ function AccessRoleTable({
                     title={t('deleteRole')}
                     onClick={() => onDelete(role)}
                   >
-                    <Trash2 className="size-4 text-error" aria-hidden="true" />
+                    <Trash2 className="size-4 text-danger" aria-hidden="true" />
                     <span className="sr-only">{t('deleteRole')}</span>
                   </Button>
                 </div>

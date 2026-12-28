@@ -8,6 +8,13 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 
 ### Added
 
+- **Shared token contract and theme.** `@fastbuild/tokens` defines the Soft Neutral contract
+  (neutral surfaces, Rhine blue brand, tone pairs, radii, shadows, motion, Inter and CJK font stack)
+  in CSS, TypeScript, and React Native form, and `@fastbuild/ui/theme.css` is the one Tailwind
+  `@theme inline` mapping. Web, the Admin Console, and both desktop clients import them; Web's legacy
+  token names are renamed and `tools/guards/check-shared-tokens.py` keeps them out. The three theme
+  plugins and six blocks that use the tokens move to 0.2.0. See `UPGRADING.md`.
+- **Admin Console uses `zod/mini`**, which keeps application JavaScript under its bundle budget.
 - **Lease locks across replicas.** `internal/capabilities/lock` gives modules a named lock with an
   owner, a bounded lease, renewal, and a fencing token, backed by a new `locks` table. `TryRun`
   holds and renews the lock while a function runs and cancels it if the lease is lost. See
@@ -80,7 +87,6 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   generated `tsvector` column with an optional substring fallback for Chinese and Japanese. It
   returns migration SQL for the column, its GIN index, and an optional `pg_trgm` index. The
   operator user and organization lists use it with unchanged behavior. See `api/docs/SEARCH.md`.
-
 - **Encryption key rotation.** `AUTH_MFA_PREVIOUS_ENCRYPTION_KEYS` and
   `WEBHOOK_PREVIOUS_ENCRYPTION_KEYS` keep retired keys readable while `AUTH_MFA_ENCRYPTION_KEY`
   and `WEBHOOK_ENCRYPTION_KEY` encrypt everything new. `fastbuild keys:reencrypt` moves stored
@@ -111,6 +117,15 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
 
 ### Changed
 
+- **`make dev` starts on a busy machine.** An unset port falls forward from its default to the next
+  free one and the chosen URLs are printed; a port set through `FASTBUILD_*_PORT` must still be
+  free. A database container that is already running keeps its port.
+- `make dev` runs `fastbuild work` next to the API with `SCHEDULER_ENABLED=true`, so queue jobs,
+  durable workflow runs, schedules, and webhook and notification deliveries are processed locally.
+  It also sets a local-only `AUTH_MFA_ENCRYPTION_KEY`, so TOTP enrollment works out of the box.
+- **Faster agent checks and fewer skills.** `make agent-check` no longer walks `node_modules` or
+  local agent worktrees. Twelve generic skills and the skill routing check are removed, leaving 20
+  FastBuild-specific skills; `run-tiers.sh` moves to `tools/dev/`. See `UPGRADING.md`.
 - **Stored MFA and webhook secrets carry a key identifier.** New ciphertexts are written as
   `fbk1.<key id>.<base64>`, still AES-256-GCM with a random nonce. Ciphertexts written by earlier
   releases keep decrypting and need no migration, but an earlier release cannot read the new
@@ -125,19 +140,31 @@ Notable changes to FastBuild. Downstream migration steps for each change are in
   completion event is an error.
 - **An AI refusal has its own error.** When the model declines, `GenerateText` and
   `GenerateWithTools` return `ai.ErrRefused`, and a stream finishes with the reason `refusal`.
-
 - **The Go mail API is template-based.** `email.Service` replaces `SendEmail`,
   `SendEmailIdempotent`, `SendPasswordResetEmail`, and `SendWelcomeEmail` with `SendTemplate`,
   `Enqueue`, `DeliverTemplate`, and `Deliver`.
 - **An invitation can report `email_send_status: queued`.** The value was added to the OpenAPI
   contract and the Web app.
-
 - **Publishing a notification joins the caller's transaction.** Notification publication and
   read-state changes made inside `database.RunInTransaction` now commit or roll back with it. They
   used to commit on their own.
 
 ### Fixed
 
+- **Expired sign-in state is pruned.** `auth-session:prune`, the command and the hourly schedule,
+  also deletes expired `mfa_challenges` and `sso_oidc_states` rows, up to one batch of each. They
+  are single-use and cannot be redeemed once expired. `AuthenticationSessionMaintainer` gains
+  `PruneExpiredSignInState`; a downstream implementation of that interface must add it.
+- The recovery-code placeholder in Web, the Admin Console, and the desktop client shows the issued
+  format, `XXXXX-XXXXX`, instead of `XXXX-XXXX`.
+- `fastbuild doctor` no longer prints "Database initialization skipped (DB_ENABLED=false)" while
+  the database is enabled; the line came from the offline copy assembled for validation.
+- Admin Console, Web, and desktop unit tests pass on Node.js 25 and later. Those versions define a
+  global `localStorage` that is `undefined` without `--localstorage-file` and hid the test DOM's
+  storage; Vitest now starts workers with `--no-experimental-webstorage`. `make dev` says when Node.js
+  is outside the supported 22 and 24 LTS lines.
+- `make dev` no longer fails with `corepack: command not found` on Node.js 25 and later, which ship
+  without Corepack; it uses the `pnpm` on `PATH`.
 - **`workflow:work` could not run jobs with dependencies.** The stand-alone queue worker did not wire
   the application, so it failed durable workflow runs as an unknown job type. It now wires the
   application as `work` does.

@@ -1,20 +1,16 @@
 import { createFileRoute, redirect } from '@tanstack/react-router';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { isFeatureEnabled } from '@/config/env';
 import { AuditPage } from '@/features/audit/components/audit-page';
 
-const day = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/)
-  .optional()
-  .catch(undefined);
+const day = z.catch(z.optional(z.string().check(z.regex(/^\d{4}-\d{2}-\d{2}$/))), undefined);
 
 const searchSchema = z.object({
-  action: z.string().trim().max(120).optional().catch(undefined),
-  user_id: z.coerce.number().int().positive().optional().catch(undefined),
+  action: z.catch(z.optional(z.string().check(z.trim(), z.maxLength(120))), undefined),
+  user_id: z.catch(z.optional(z.coerce.number().check(z.int(), z.positive())), undefined),
   from: day,
   to: day,
-  cursor: z.string().max(128).optional().catch(undefined),
+  cursor: z.catch(z.optional(z.string().check(z.maxLength(128))), undefined),
 });
 
 export const Route = createFileRoute('/console/audit')({

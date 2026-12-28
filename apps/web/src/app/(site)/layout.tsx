@@ -13,9 +13,9 @@ export default async function SiteLayout({ children }: PropsWithChildren) {
   const t = await getT('site');
 
   return (
-    <div className="flex min-h-screen flex-col bg-bg-canvas">
+    <div className="flex min-h-screen flex-col bg-background">
       {/* Navigation bar - unified with Console header style */}
-      <header className="sticky top-0 z-50 border-b border-border/50 bg-bg-surface/80 backdrop-blur-md">
+      <header className="sticky top-0 z-50 border-b border-border/50 bg-card/80 backdrop-blur-md">
         <div className="container flex h-16 items-center justify-between">
           <div className="flex items-center gap-8">
             {/* Logo */}
@@ -30,13 +30,13 @@ export default async function SiteLayout({ children }: PropsWithChildren) {
             <nav className="hidden md:flex items-center gap-1">
               <Link 
                 href="/" 
-                className="px-3 py-2 text-sm font-medium text-text-subtle rounded-lg transition-colors hover:text-primary hover:bg-muted/50"
+                className="px-3 py-2 text-sm font-medium text-muted-foreground rounded-lg transition-colors hover:text-primary hover:bg-muted/50"
               >
                 {t('nav.home')}
               </Link>
               <Link 
                 href="/console" 
-                className="px-3 py-2 text-sm font-medium text-text-subtle rounded-lg transition-colors hover:text-primary hover:bg-muted/50"
+                className="px-3 py-2 text-sm font-medium text-muted-foreground rounded-lg transition-colors hover:text-primary hover:bg-muted/50"
               >
                 {t('nav.console')}
               </Link>
@@ -57,7 +57,7 @@ export default async function SiteLayout({ children }: PropsWithChildren) {
       </main>
 
       {/* Simplified Footer */}
-      <footer className="border-t border-border/50 bg-bg-surface/50">
+      <footer className="border-t border-border/50 bg-card/50">
         <div className="container py-8">
           <div className="flex flex-col items-center justify-between gap-4 md:flex-row">
             {/* Brand */}
@@ -77,13 +77,13 @@ export default async function SiteLayout({ children }: PropsWithChildren) {
                 </svg>
               </div>
               <span className="text-sm font-medium">FastBuild</span>
-              <span className="text-sm text-text-muted">
+              <span className="text-sm text-muted-foreground">
                 {t('footer.tagline')}
               </span>
             </div>
 
             {/* Links & Copyright */}
-            <div className="flex items-center gap-6 text-sm text-text-muted">
+            <div className="flex items-center gap-6 text-sm text-muted-foreground">
               <a 
                 href="https://github.com/fastagi/fastbuild"
                 target="_blank"

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { ClientErrorCode } from '@/http/codes';
 import { ApiError, csrf, http } from '@/http/client';
 

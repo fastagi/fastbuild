@@ -19,7 +19,10 @@ export {
   motion,
   radii,
   spacing,
+  toneNames,
   typography,
   type SemanticColorTokens,
   type ThemeMode,
+  type ToneName,
+  type ToneTokens,
 } from './tokens.ts';

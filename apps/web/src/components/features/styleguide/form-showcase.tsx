@@ -99,26 +99,26 @@ export function FormShowcase() {
               <Checkbox id="cb1" className="mt-1" />
               <div className="grid gap-1.5 leading-none">
                 <Label htmlFor="cb1" className="cursor-pointer">Checkbox Primary</Label>
-                <p className="text-sm text-text-muted">Spring-animated scale and check animation.</p>
+                <p className="text-sm text-muted-foreground">Spring-animated scale and check animation.</p>
               </div>
             </div>
 
-            <div className="flex items-center justify-between p-3 border rounded-lg bg-bg-subtle/30">
+            <div className="flex items-center justify-between p-3 border rounded-lg bg-sunken/30">
               <div className="grid gap-1">
                 <Label htmlFor="sw1" className="cursor-pointer">Switch Feedback</Label>
-                <p className="text-xs text-text-muted">Elastic transition on toggle.</p>
+                <p className="text-xs text-muted-foreground">Elastic transition on toggle.</p>
               </div>
               <Switch id="sw1" />
             </div>
 
             <div className="grid gap-2">
-              <Label htmlFor="styleguide-error" className="text-error">Error State</Label>
+              <Label htmlFor="styleguide-error" className="text-danger">Error State</Label>
               <Input id="styleguide-error" aria-invalid="true" aria-describedby="styleguide-error-description" placeholder="Error field..." />
-              <p id="styleguide-error-description" className="text-xs text-error">Invalidated border and focus-ring colors.</p>
+              <p id="styleguide-error-description" className="text-xs text-danger">Invalidated border and focus-ring colors.</p>
             </div>
 
             <div className="grid gap-2">
-              <Label htmlFor="styleguide-textarea-error" className="text-error">Textarea Error State</Label>
+              <Label htmlFor="styleguide-textarea-error" className="text-danger">Textarea Error State</Label>
               <Textarea id="styleguide-textarea-error" error errorText="This field is required" placeholder="Error state with message..." />
             </div>
 

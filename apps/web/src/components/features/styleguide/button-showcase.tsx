@@ -20,7 +20,7 @@ export function ButtonShowcase() {
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="border-b bg-muted/30">
-              <th className="p-4 text-sm font-medium text-text-muted">Size / Variant</th>
+              <th className="p-4 text-sm font-medium text-muted-foreground">Size / Variant</th>
               {variants.map((v) => (
                 <th key={v} className="p-4 text-sm font-medium capitalize">{v}</th>
               ))}
@@ -29,7 +29,7 @@ export function ButtonShowcase() {
           <tbody>
             {sizes.map((s) => (
               <tr key={s} className="border-b last:border-0 hover:bg-muted/10 transition-colors">
-                <td className="p-4 text-sm font-mono text-text-muted capitalize">{s}</td>
+                <td className="p-4 text-sm font-mono text-muted-foreground capitalize">{s}</td>
                 {variants.map((v) => (
                   <td key={`${s}-${v}`} className="p-4">
                     <Button variant={v} size={s}>Button</Button>
@@ -43,7 +43,7 @@ export function ButtonShowcase() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
         <div className="space-y-4">
-          <h3 className="text-sm font-medium text-text-muted uppercase tracking-wider">Integrated Icon Prop</h3>
+          <h3 className="text-sm font-medium text-muted-foreground uppercase tracking-wider">Integrated Icon Prop</h3>
           <div className="flex flex-wrap gap-4 items-center p-6 border rounded-xl bg-card">
             <Button icon={<SearchIcon className="size-4" />}>Search Left</Button>
             <Button icon={<SearchIcon className="size-4" />} iconPosition="right">Search Right</Button>
@@ -53,7 +53,7 @@ export function ButtonShowcase() {
         </div>
 
         <div className="space-y-4">
-          <h3 className="text-sm font-medium text-text-muted uppercase tracking-wider">Loading States (Smart Transition)</h3>
+          <h3 className="text-sm font-medium text-muted-foreground uppercase tracking-wider">Loading States (Smart Transition)</h3>
           <div className="flex flex-wrap gap-4 items-center p-6 border rounded-xl bg-card">
             <Button size="sm" loading>Loading Text</Button>
             <Button size="sm" icon={<MailIcon className="size-4" />} loading>With Icon</Button>

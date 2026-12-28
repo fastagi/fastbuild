@@ -28,7 +28,7 @@ export function NavigationShowcase() {
           <TabsContent value="account" className="mt-4 ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 animate-in fade-in-50 duration-500">
             <Card className="border-border/50">
               <CardContent className="pt-6">
-                <p className="text-sm text-text-muted">
+                <p className="text-sm text-muted-foreground">
                   Account settings and profile information. The trigger uses the <code>interactive-subtle</code> utility for a light bounce.
                 </p>
               </CardContent>
@@ -37,7 +37,7 @@ export function NavigationShowcase() {
           <TabsContent value="password" className="mt-4 animate-in fade-in-50 duration-500">
             <Card className="border-border/50">
               <CardContent className="pt-6">
-                <p className="text-sm text-text-muted">
+                <p className="text-sm text-muted-foreground">
                   Change your password and security settings here.
                 </p>
               </CardContent>

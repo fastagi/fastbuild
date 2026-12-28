@@ -106,11 +106,11 @@ export function NotificationCenter() {
       <DropdownMenu open={open} onOpenChange={setOpen}>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" isIcon className="relative h-9 w-9 rounded-full">
-            <Bell className="h-4 w-4 text-text-muted" />
+            <Bell className="h-4 w-4 text-muted-foreground" />
             {unreadCount > 0 ? (
               <span
                 aria-hidden="true"
-                className="absolute right-1 top-1 flex min-w-4 items-center justify-center rounded-full bg-error px-1 text-[10px] font-semibold leading-4 text-white"
+                className="absolute right-1 top-1 flex min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-semibold leading-4 text-white"
               >
                 {unreadCount > 99 ? '99+' : unreadCount}
               </span>
@@ -128,7 +128,7 @@ export function NotificationCenter() {
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold">{t('title')}</p>
               {unreadCount > 0 ? (
-                <p className="text-xs text-text-muted">
+                <p className="text-xs text-muted-foreground">
                   {t('unreadCount', { count: unreadCount })}
                 </p>
               ) : null}
@@ -157,7 +157,7 @@ export function NotificationCenter() {
               <NotificationMessage icon={Loader2} iconClassName="animate-spin" text={t('loading')} />
             ) : notifications.isError ? (
               <div className="flex min-h-36 flex-col items-center justify-center gap-3 px-6 text-center">
-                <p className="text-sm text-text-muted">{t('loadError')}</p>
+                <p className="text-sm text-muted-foreground">{t('loadError')}</p>
                 <Button type="button" variant="outline" size="sm" onClick={() => notifications.refetch()}>
                   {t('retry')}
                 </Button>
@@ -182,10 +182,10 @@ export function NotificationCenter() {
                       <span className={cn('block truncate text-sm', !item.is_read && 'font-semibold')}>
                         {item.title}
                       </span>
-                      <span className="mt-0.5 line-clamp-2 block text-xs leading-5 text-text-muted">
+                      <span className="mt-0.5 line-clamp-2 block text-xs leading-5 text-muted-foreground">
                         {item.body}
                       </span>
-                      <span className="mt-1 block text-[11px] text-text-subtle">
+                      <span className="mt-1 block text-[11px] text-muted-foreground">
                         {formatNotificationDate(item.created_at)}
                       </span>
                     </span>
@@ -229,7 +229,7 @@ export function NotificationCenter() {
               <NotificationMessage icon={Loader2} iconClassName="animate-spin" text={t('loading')} />
             ) : preference.isError ? (
               <div className="flex min-h-28 flex-col items-center justify-center gap-3 text-center">
-                <p className="text-sm text-text-muted">{t('loadError')}</p>
+                <p className="text-sm text-muted-foreground">{t('loadError')}</p>
                 <Button type="button" variant="outline" size="sm" onClick={() => preference.refetch()}>
                   {t('retry')}
                 </Button>
@@ -293,7 +293,7 @@ function PreferenceRow({
     <label className="flex min-h-20 cursor-pointer items-center gap-4 border-b py-3 last:border-b-0">
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-medium">{label}</span>
-        <span className="mt-1 block text-xs leading-5 text-text-muted">{description}</span>
+        <span className="mt-1 block text-xs leading-5 text-muted-foreground">{description}</span>
       </span>
       <Switch
         aria-label={label}
@@ -315,7 +315,7 @@ function NotificationMessage({
   iconClassName?: string;
 }) {
   return (
-    <div className="flex min-h-36 flex-col items-center justify-center gap-2 px-6 text-center text-text-muted">
+    <div className="flex min-h-36 flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
       <Icon className={cn('h-5 w-5', iconClassName)} aria-hidden="true" />
       <p className="text-sm">{text}</p>
     </div>

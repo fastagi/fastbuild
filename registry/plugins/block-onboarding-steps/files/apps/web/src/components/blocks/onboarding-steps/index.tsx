@@ -47,7 +47,7 @@ const statusIcons: Record<OnboardingStepStatus, React.ComponentType<{ className?
 };
 
 const statusTones: Record<OnboardingStepStatus, string> = {
-  complete: 'text-success',
+  complete: 'text-success-strong',
   current: 'text-primary',
   upcoming: 'text-muted-foreground',
 };

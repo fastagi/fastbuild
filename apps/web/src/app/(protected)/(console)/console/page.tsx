@@ -90,7 +90,7 @@ export default async function ConsoleHomePage() {
             <CardContent>
               <span
                 aria-hidden="true"
-                className="inline-flex items-center gap-1 text-xs font-medium text-text-subtle transition-colors group-hover:text-primary"
+                className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors group-hover:text-primary"
               >
                 {t('home.open')}
                 <ArrowUpRight className="size-3.5" />
@@ -101,14 +101,14 @@ export default async function ConsoleHomePage() {
       </section>
 
       {devtoolsEnabled ? (
-        <section className="mt-10 rounded-xl border bg-bg-surface p-6">
+        <section className="mt-10 rounded-xl border bg-card p-6">
           <div className="flex items-start gap-4">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <Rocket aria-hidden="true" className="h-5 w-5" />
             </div>
             <div className="min-w-0">
               <h2 className="text-base font-semibold">{t('home.nextSteps')}</h2>
-              <ul className="mt-2 space-y-1 text-sm wrap-anywhere text-text-muted">
+              <ul className="mt-2 space-y-1 text-sm wrap-anywhere text-muted-foreground">
                 <li>
                   {t('home.steps.apiBefore')}{' '}
                   <code className="font-mono text-xs">NEXT_PUBLIC_API_URL</code>{' '}

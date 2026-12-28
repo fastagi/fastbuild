@@ -1,6 +1,7 @@
 packages:
   - .
   - ../../packages/tokens
+  - ../../packages/ui
   - ../../packages/contract-types
 
 packageManagerStrictVersion: true

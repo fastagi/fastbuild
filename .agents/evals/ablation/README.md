@@ -76,4 +76,4 @@ Non-dry-run executions write both JSONL and TSV summaries to `.agents/evals/abla
 
 - Prefer **higher `passed`** on `with-agents` without inflated `diff_files`.
 - If `with-agents` is slower with equal pass rate, inspect whether skills or `AGENTS.md` are causing unnecessary file reads.
-- If a task fails identically in both variants, log the recurring friction with `$log-papercut` and refine the underlying docs or guardrails.
+- If a task fails identically in both variants, refine the underlying docs or guardrails.

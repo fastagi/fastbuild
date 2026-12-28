@@ -1135,7 +1135,7 @@ the `pkg/support` item of the package-deepening candidate is closed by deletion.
 Verification:
 
 - `bash tools/guards/check-api-boundaries.sh`
-- `cd api && bash ../.agents/skills/core/verification-before-completion/scripts/run-tiers.sh 1 ./...`
+- `cd api && bash ../tools/dev/run-tiers.sh 1 ./...`
 - `cd apps/web && corepack pnpm type-check && corepack pnpm vitest run`
 
 ### Completed P1 — Platform Operator Starter And Admin Console

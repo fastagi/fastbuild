@@ -10,11 +10,11 @@ import {
 } from './theme';
 
 describe('Mobile theme & tokens integration', () => {
-  it('exposes obsidian dark and alabaster light palettes from @fastbuild/tokens', () => {
+  it('exposes the Soft Neutral dark and light palettes from @fastbuild/tokens', () => {
     expect(getRnTheme('dark')).toEqual(rnDarkTheme);
     expect(getRnTheme('light')).toEqual(rnLightTheme);
-    expect(rnDarkTheme.colors.background).toBe('#050505');
-    expect(rnLightTheme.colors.background).toBe('#fafafa');
+    expect(rnDarkTheme.colors.background).toBe('#0c0c0c');
+    expect(rnLightTheme.colors.background).toBe('#f5f5f5');
     expect(rnDarkTheme.colors.brand).not.toBe(rnLightTheme.colors.brand);
   });
 

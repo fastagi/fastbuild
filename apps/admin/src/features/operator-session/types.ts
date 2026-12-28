@@ -1,7 +1,7 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 export const operatorSchema = z.object({
-  id: z.number().int().positive(),
+  id: z.int().check(z.positive()),
   username: z.string(),
   email: z.string(),
   nickname: z.string(),
@@ -9,26 +9,26 @@ export const operatorSchema = z.object({
 
 export const operatorSessionSchema = z.object({
   operator: operatorSchema,
-  csrf_token: z.string().min(16).max(128),
+  csrf_token: z.string().check(z.minLength(16), z.maxLength(128)),
 });
 
 export const mfaStatusSchema = z.object({
   enabled: z.boolean(),
   method: z.string(),
-  remaining_recovery_codes: z.number().int().nonnegative(),
-  enrolled_at: z.string().optional(),
+  remaining_recovery_codes: z.int().check(z.nonnegative()),
+  enrolled_at: z.optional(z.string()),
 });
 
 export const mfaTotpEnrollSchema = z.object({
-  secret: z.string().min(1),
-  otpauth_uri: z.string().min(1),
-  issuer: z.string().min(1),
-  account_name: z.string().min(1),
+  secret: z.string().check(z.minLength(1)),
+  otpauth_uri: z.string().check(z.minLength(1)),
+  issuer: z.string().check(z.minLength(1)),
+  account_name: z.string().check(z.minLength(1)),
 });
 
 export const mfaTotpVerifySchema = z.object({
   enabled: z.literal(true),
-  recovery_codes: z.array(z.string().min(1)),
+  recovery_codes: z.array(z.string().check(z.minLength(1))),
 });
 
 export const mfaTotpDisableSchema = z.object({

@@ -41,9 +41,13 @@
     "./switch": "./src/switch.tsx",
     "./table": "./src/table.tsx",
     "./tabs": "./src/tabs.tsx",
-    "./textarea": "./src/textarea.tsx"
+    "./textarea": "./src/textarea.tsx",
+    "./theme.css": "./src/styles/theme.css"
   },
   "files": [
     "src"
-  ]
+  ],
+  "scripts": {
+    "test": "node --test src/styles/theme.test.ts"
+  }
 }

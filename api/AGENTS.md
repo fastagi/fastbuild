@@ -17,20 +17,18 @@ Root skills remain available. API-specific skills are:
 
 | Skill | Select when |
 |---|---|
-| `architecture-principles` | Deciding an API seam, layer, or starter/capability boundary |
 | `module-creation` | Creating a route-owning default or optional starter |
 | `api-development` | Adding or changing HTTP handlers, routes, validation, pagination, or response behavior |
 | `database-design` | Designing persistence, indexes, query shape, or table lifecycle |
 | `logging-standards` | Changing structured events, request correlation, or redaction |
-| `testing-strategy` | Choosing test boundaries, doubles, or integration coverage |
 | `kest-flow` | Writing Markdown API flow scenarios |
 | `deployment` | Building or verifying the API runtime image and deployment |
 | `sql-migration-review` | Writing or reviewing a SQL/GORM migration |
 
 Choose at most one primary skill when its trigger clearly matches; routine
 local work may need none. Add another only when the change genuinely crosses
-its owning boundary. Root `code-review` is the review workflow; API rules
-below and the owning docs supply the backend-specific standard.
+its owning boundary. API rules below and the owning docs supply the
+backend-specific standard for implementation and review.
 
 ## Architecture
 
@@ -190,7 +188,7 @@ Start focused, then widen once:
 go test ./internal/modules/<module>/...
 
 # Static + focused tests (scope is optional)
-bash ../.agents/skills/core/verification-before-completion/scripts/run-tiers.sh 1 ./internal/modules/<module>/...
+bash ../tools/dev/run-tiers.sh 1 ./internal/modules/<module>/...
 
 # Generated dependency graph (regenerate, then prove it is committed)
 make wire

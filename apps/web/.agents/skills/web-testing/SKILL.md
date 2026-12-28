@@ -62,5 +62,3 @@ corepack pnpm type-check
 ## Related Skills
 
 - `data-state-management`: mocking Query/Zustand state and error contracts.
-- `accessibility-audit`: dedicated WCAG 2.2 AA audit.
-- `systematic-debugging`: root-cause investigation for unexpected test failures.

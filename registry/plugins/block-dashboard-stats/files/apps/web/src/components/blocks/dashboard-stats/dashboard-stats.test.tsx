@@ -41,8 +41,8 @@ describe('DashboardStats block', () => {
     render(<DashboardStats items={items} />);
 
     expect(screen.getByText('Up 12% from last month')).toHaveClass('sr-only');
-    expect(screen.getByText('Up 12% from last month').parentElement).toHaveClass('text-success');
-    expect(screen.getByText('Up 0.1 points').parentElement).toHaveClass('text-error');
+    expect(screen.getByText('Up 12% from last month').parentElement).toHaveClass('text-success-strong');
+    expect(screen.getByText('Up 0.1 points').parentElement).toHaveClass('text-danger');
     expect(screen.getByText('No change').parentElement).toHaveClass('text-muted-foreground');
   });
 

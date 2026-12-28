@@ -1,4 +1,4 @@
-.PHONY: release-check init-project dev dev-down dev-reset check agent-check agent-check-changed agent-sync agent-context skill-routing-check governance contract-check contract-generate sync sync-check verify-changed api-check web-check admin-check desktop-check mobile-check dependency-scan sbom container-scan container-sbom clean clean-all
+.PHONY: release-check init-project dev dev-down dev-reset check agent-check agent-check-changed agent-sync agent-context governance contract-check contract-generate sync sync-check verify-changed api-check web-check admin-check desktop-check mobile-check dependency-scan sbom container-scan container-sbom clean clean-all
 
 # Turn a fresh copy of the scaffold into a named project (run once, before the first commit):
 #   make init-project NAME="Acme Platform" SLUG=acme MODULE=github.com/acme/platform/api \
@@ -60,7 +60,6 @@ agent-check:
 	@bash .agents/skills/scripts/validate-skill.sh --all
 	@PYTHONDONTWRITEBYTECODE=1 python3 .agents/skills/scripts/render-skill-index.py --check
 	@PYTHONDONTWRITEBYTECODE=1 python3 tools/guards/check-tracked-artifacts.py
-	@PYTHONDONTWRITEBYTECODE=1 python3 .agents/skills/scripts/check-skill-routing.py
 	@git diff --check
 
 agent-check-changed:
@@ -72,9 +71,6 @@ agent-sync:
 agent-context:
 	cd api && go run ./cmd/fastbuild context --changed --format=agent
 
-skill-routing-check:
-	@PYTHONDONTWRITEBYTECODE=1 python3 .agents/skills/scripts/check-skill-routing.py
-
 governance: agent-check
 	PYTHONDONTWRITEBYTECODE=1 python3 tools/guards/check-error-contracts.py
 	PYTHONDONTWRITEBYTECODE=1 python3 tools/guards/check-route-contract-discovery.py
@@ -85,6 +81,9 @@ governance: agent-check
 	PYTHONDONTWRITEBYTECODE=1 python3 tools/guards/check-web-performance-boundary.py
 	PYTHONDONTWRITEBYTECODE=1 python3 tools/guards/check-web-security-boundary.py
 	PYTHONDONTWRITEBYTECODE=1 python3 tools/guards/check-web-ui-primitive-boundary.py
+	PYTHONDONTWRITEBYTECODE=1 python3 tools/guards/check-shared-tokens.py
+	[ ! -d packages/tokens ] || (cd packages/tokens && node --test src/tokens.test.ts)
+	[ ! -d packages/ui ] || (cd packages/ui && node --test src/styles/theme.test.ts)
 	node apps/admin/scripts/check-architecture.mjs
 	PYTHONDONTWRITEBYTECODE=1 python3 tools/guards/check-api-key-boundary.py
 	PYTHONDONTWRITEBYTECODE=1 python3 tools/guards/check-audit-boundary.py
@@ -110,14 +109,14 @@ governance: agent-check
 api-check:
 	cd api && make wire-check
 	cd api && make archlint
-	cd api && bash ../.agents/skills/core/verification-before-completion/scripts/run-tiers.sh 1
+	cd api && bash ../tools/dev/run-tiers.sh 1
 	cd api && make route-catalog-check
 
 web-check:
-	cd apps/web && bash ../../.agents/skills/core/verification-before-completion/scripts/run-tiers.sh 2
+	cd apps/web && bash ../../tools/dev/run-tiers.sh 2
 
 admin-check:
-	cd apps/admin && bash ../../.agents/skills/core/verification-before-completion/scripts/run-tiers.sh 2
+	cd apps/admin && bash ../../tools/dev/run-tiers.sh 2
 
 # A project keeps at most one desktop client, so each check runs only when its client exists.
 desktop-check:

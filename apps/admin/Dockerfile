@@ -15,6 +15,7 @@ FROM docker.io/library/node:22.23.5-alpine3.24@sha256:1314fb30ec37592d5845e5a160
 WORKDIR /workspace/apps/admin
 
 COPY --from=packages tokens/package.json /workspace/packages/tokens/package.json
+COPY --from=packages ui/package.json /workspace/packages/ui/package.json
 COPY --from=packages contract-types/package.json /workspace/packages/contract-types/package.json
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN corepack enable pnpm && pnpm i --frozen-lockfile
@@ -30,6 +31,7 @@ ARG VITE_OPTIONAL_FEATURES=
 ENV VITE_BASE_PATH=/
 
 COPY --from=packages tokens /workspace/packages/tokens
+COPY --from=packages ui /workspace/packages/ui
 COPY --from=packages contract-types /workspace/packages/contract-types
 COPY . .
 RUN corepack enable pnpm && pnpm run build

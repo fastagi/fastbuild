@@ -18,11 +18,11 @@ const textareaVariants = cva(
   {
     variants: {
       variant: {
-        outline: "border border-border bg-background hover:border-border-strong focus-visible:border-primary dark:bg-input/10",
+        outline: "border border-border bg-background hover:border-input focus-visible:border-primary dark:bg-input/10",
         filled: "border border-transparent bg-muted/30 hover:bg-muted/50 focus-visible:bg-background focus-visible:border-primary focus-visible:shadow-sm",
       },
       error: {
-        true: "border-destructive focus-visible:border-destructive text-error placeholder:text-muted-foreground",
+        true: "border-destructive focus-visible:border-destructive text-danger placeholder:text-muted-foreground",
       }
     },
     defaultVariants: {

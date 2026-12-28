@@ -9,11 +9,11 @@ cd api && go run ./cmd/fastbuild plugin:add theme-enterprise
 
 | Token area | Change |
 |---|---|
-| Color | Calm blue primary, brand, and focus ring; cool neutral surfaces |
+| Color | Calm blue primary gradient, brand, info, and focus ring; cool blue-gray surfaces and tones |
 | Borders | Opaque, slightly darker borders and inputs for crisp edges |
-| Radius | `0.375rem` (default `0.625rem` on Web, `0.5rem` on Admin) |
+| Radius | `0.375rem` with 12px panels, 8px cards, 6px controls (default `0.625rem`, 18/14/10px) |
 | Density | Tailwind spacing unit `0.24rem` (default `0.25rem`), about 4% denser |
-| Admin material | Less translucent cards, panels, and sidebar |
+| Material | Less translucent material and crisper card and popover shadows |
 
 It installs two stylesheets and imports them at the theme slots:
 

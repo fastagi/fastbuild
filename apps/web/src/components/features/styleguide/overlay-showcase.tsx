@@ -82,7 +82,7 @@ export function OverlayShowcase() {
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem className="text-error focus:bg-destructive/10 focus:text-error">
+                <DropdownMenuItem className="text-danger focus:bg-destructive/10 focus:text-danger">
                   <LogOutIcon className="mr-2 h-4 w-4" />
                   <span>Log out</span>
                   <DropdownMenuShortcut>⇧⌘Q</DropdownMenuShortcut>
@@ -108,7 +108,7 @@ export function OverlayShowcase() {
                 </SheetHeader>
                 <div className="py-6 space-y-4">
                   <div className="h-24 rounded-lg bg-muted/30 border border-dashed flex items-center justify-center">
-                    <SettingsIcon className="size-8 text-text-muted/50" />
+                    <SettingsIcon className="size-8 text-muted-foreground/50" />
                   </div>
                 </div>
               </SheetContent>
@@ -246,7 +246,7 @@ export function OverlayShowcase() {
       </div>
 
       <div className="space-y-4">
-        <h3 className="text-sm font-medium text-text-muted uppercase tracking-wider">State Audit (Overlays)</h3>
+        <h3 className="text-sm font-medium text-muted-foreground uppercase tracking-wider">State Audit (Overlays)</h3>
         <div className="flex flex-wrap gap-4 p-6 border rounded-xl bg-card">
           <Button disabled variant="outline">Dropdown Disabled</Button>
           <Button disabled variant="outline">Sheet Disabled</Button>

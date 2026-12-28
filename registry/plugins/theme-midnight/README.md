@@ -11,7 +11,7 @@ cd api && go run ./cmd/fastbuild plugin:add theme-midnight
 | Token area | Change |
 |---|---|
 | Dark mode | Near-black navy surfaces, bright text, clearly visible borders, vivid violet brand |
-| Light mode | Midnight-navy primary controls, deep ink text, the same violet brand |
+| Light mode | Navy-to-indigo primary gradient, deep ink text, the same violet brand and ring |
 | Radius | `0.5rem` |
 | Contrast | Muted text is brighter than the default in dark mode |
 

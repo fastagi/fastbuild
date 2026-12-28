@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -41,16 +42,28 @@ INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
 
 
 def is_generated_or_vendor(path: Path) -> bool:
-    return any(part in EXCLUDED_PARTS for part in path.relative_to(ROOT).parts)
+    relative = path.relative_to(ROOT)
+    return relative.as_posix().startswith(".claude/worktrees/") or any(
+        part in EXCLUDED_PARTS for part in relative.parts
+    )
+
+
+def walk_markdown(top: Path) -> list[Path]:
+    """List Markdown files under top without descending into vendor or generated directories."""
+    found: list[Path] = []
+    for directory, subdirectories, files in os.walk(top):
+        current = Path(directory)
+        subdirectories[:] = [
+            name for name in subdirectories
+            if name not in EXCLUDED_PARTS and current / name != ROOT / ".claude" / "worktrees"
+        ]
+        found.extend(current / name for name in files if name.endswith(".md"))
+    return found
 
 
 def markdown_files(arguments: list[str]) -> list[Path]:
     if not arguments:
-        return sorted(
-            path
-            for path in ROOT.rglob("*.md")
-            if not is_generated_or_vendor(path)
-        )
+        return sorted(walk_markdown(ROOT))
 
     selected: set[Path] = set()
     for argument in arguments:
@@ -62,11 +75,8 @@ def markdown_files(arguments: list[str]) -> list[Path]:
         if not candidate.is_relative_to(ROOT) or not candidate.exists():
             continue
         if candidate.is_dir():
-            selected.update(
-                path
-                for path in candidate.rglob("*.md")
-                if not is_generated_or_vendor(path)
-            )
+            if not is_generated_or_vendor(candidate):
+                selected.update(walk_markdown(candidate))
         elif candidate.suffix == ".md" and not is_generated_or_vendor(candidate):
             selected.add(candidate)
 

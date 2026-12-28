@@ -9,6 +9,7 @@ import { CLIENT_MESSAGE_NAMESPACES } from "@/i18n/client-message-namespaces";
 import { selectMessageNamespaces } from "@/i18n/message-selection";
 import { getT } from "@/i18n/server";
 import "@/config/server-env";
+import "@fontsource-variable/inter/wght.css";
 import "./globals.css";
 
 export async function generateMetadata(): Promise<Metadata> {

@@ -269,9 +269,10 @@ func (p *Postgres) listenOnce(ctx context.Context) (delivered bool, err error) {
 	if err := p.proveDelivery(connectContext, conn); err != nil {
 		return false, err
 	}
-	p.setListening(true)
-	// Subscriptions that outlived the previous connection may have missed messages.
+	// Subscriptions that outlived the previous connection may have missed messages. This runs before
+	// the connection is announced, so callers waiting in Subscribe, who missed nothing, see no resync.
 	p.hub.ResyncAll()
+	p.setListening(true)
 	slog.InfoContext(ctx, "realtime.listener_ready")
 
 	for {

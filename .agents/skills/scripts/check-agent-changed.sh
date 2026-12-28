@@ -15,7 +15,6 @@ VOCABULARY_CHECK=tools/scaffold/check-vocabulary.sh
 LINK_CHECK=tools/guards/check-doc-links.py
 ENGLISH_CHECK=tools/guards/check-english-source.py
 SKILL_CHECK=.agents/skills/scripts/validate-skill.sh
-ROUTING_CHECK=.agents/skills/scripts/check-skill-routing.py
 INDEX_CHECK=.agents/skills/scripts/render-skill-index.py
 
 CHANGED_FILE=$(mktemp "${TMPDIR:-/tmp}/fastbuild-agent-changed.XXXXXX")
@@ -61,7 +60,6 @@ while IFS= read -r path; do
         "$LINK_CHECK"|\
         "$ENGLISH_CHECK"|\
         "$SKILL_CHECK"|\
-        "$ROUTING_CHECK"|\
         "$INDEX_CHECK"|\
         .agents/skills/scripts/check-agent-changed.sh)
             FULL_REASON="an agent-check implementation file changed"
@@ -92,13 +90,11 @@ if [ -n "$FULL_REASON" ]; then
     PYTHONDONTWRITEBYTECODE=1 python3 "$ENGLISH_CHECK"
     bash "$SKILL_CHECK" --all
     PYTHONDONTWRITEBYTECODE=1 python3 "$INDEX_CHECK" --check
-    PYTHONDONTWRITEBYTECODE=1 python3 "$ROUTING_CHECK"
     run_whitespace_checks
     exit 0
 fi
 
 if [ ! -s "$CHANGED_FILE" ]; then
-    PYTHONDONTWRITEBYTECODE=1 python3 "$ROUTING_CHECK"
     echo "Changed agent check passed (no changed files from $BASE_REF)."
     exit 0
 fi
@@ -126,7 +122,6 @@ else
 fi
 bash "$SKILL_CHECK" --all
 PYTHONDONTWRITEBYTECODE=1 python3 "$INDEX_CHECK" --check
-PYTHONDONTWRITEBYTECODE=1 python3 "$ROUTING_CHECK"
 run_whitespace_checks
 
 printf 'Changed agent check passed (%s files from %s).\n' \

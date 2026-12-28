@@ -103,7 +103,7 @@ export function SettingsPage({
                       id={headingId}
                       className={cn(
                         'text-base font-semibold leading-none text-card-foreground',
-                        section.tone === 'danger' && 'text-error'
+                        section.tone === 'danger' && 'text-danger'
                       )}
                     >
                       {section.title}
