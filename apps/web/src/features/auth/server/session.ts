@@ -31,6 +31,13 @@ export async function getSessionUser(): Promise<AuthUser | null> {
   return parseSession(await verifySession(raw));
 }
 
+/** When the signed-in user signed in, in milliseconds, or null without a valid session. */
+export async function getSessionIssuedAt(): Promise<number | null> {
+  const cookieStore = await cookies();
+  const raw = cookieStore.get(getMockSessionCookieName())?.value;
+  return (parsePayload(await verifySession(raw))?.iat ?? 0) * 1_000 || null;
+}
+
 export async function setSessionCookie(user: AuthUser): Promise<void> {
   const now = Math.floor(Date.now() / 1000);
   const payload: SessionPayload = {
@@ -50,6 +57,17 @@ export async function clearSessionCookie(): Promise<void> {
 }
 
 function parseSession(payload: string | null): AuthUser | null {
+  const parsed = parsePayload(payload);
+  if (!parsed) return null;
+
+  // Strip server-only fields before handing it back as AuthUser.
+  const { iat: _iat, exp: _exp, ...user } = parsed;
+  void _iat;
+  void _exp;
+  return user;
+}
+
+function parsePayload(payload: string | null): SessionPayload | null {
   if (!payload) return null;
 
   let parsed: unknown;
@@ -61,12 +79,7 @@ function parseSession(payload: string | null): AuthUser | null {
 
   if (!isSessionPayload(parsed)) return null;
   if (parsed.exp <= Math.floor(Date.now() / 1000)) return null;
-
-  // Strip server-only fields before handing it back as AuthUser.
-  const { iat: _iat, exp: _exp, ...user } = parsed;
-  void _iat;
-  void _exp;
-  return user;
+  return parsed;
 }
 
 function isSessionPayload(value: unknown): value is SessionPayload {

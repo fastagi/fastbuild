@@ -187,9 +187,30 @@ list must add `feature`.
 
 `DELETE /v1/users/account` now answers `403 AUTH.REAUTHENTICATION_REQUIRED` unless the session
 comes from a sign-in within the last 15 minutes. Clients that offer account deletion handle the
-code by sending the user through sign-in and repeating the request. Sessions issued before this
+code by confirming the user's identity (see the next entry) or sending them through sign-in, then
+repeating the request. Sessions issued before this
 release have no recorded sign-in time and always get the code once. Run the migrations before
 deploying the new API: it reads `authentication_sessions.authenticated_at`.
+
+### Medium — API key creation and disabling MFA need a recent sign-in or confirmation
+
+`POST /v1/api-keys` and `POST /v1/auth/mfa/totp/disable` now answer
+`403 AUTH.REAUTHENTICATION_REQUIRED` unless the session signed in or confirmed its identity within the
+last 15 minutes.
+
+- Clients handle the code by calling `POST /v1/auth/reauthentication` with `{ password, code? }` and
+  repeating the request. Always offer signing in again too: accounts created through single sign-on
+  have no password to confirm. The shipped Web app does both. The Admin console shows its generic
+  error when disabling MFA from an old session.
+- A script that creates API keys with a long-lived session must sign in first.
+- A refused confirmation is `403 AUTH.INVALID_CREDENTIALS`, not `401`. Do not treat it as signed out.
+- Run the migrations before deploying the new API: it reads and writes
+  `authentication_sessions.device`.
+- `PUT /v1/users/password` can answer `429 COMMON.RATE_LIMITED` after repeated wrong old passwords,
+  and those attempts count towards the account's sign-in limit.
+- `user.NewHandler` takes a `ReauthenticationService` as its last argument. Run `make wire`.
+- A gateway that replaces the Web adapter must forward the browser's `User-Agent` on sign-in for the
+  session list to show a device.
 
 ### Medium — Single sign-on resets accounts whose email was never proven
 

@@ -21,6 +21,10 @@ fixed relative paths. The browser never receives the Go authentication-session c
 
 ## Create
 
+Creating a key needs a session that signed in or confirmed its identity within the last 15 minutes
+(see [`AUTHENTICATION.md`](AUTHENTICATION.md#recent-authentication)), because a key outlives the
+session that made it. Listing and revoking keys do not.
+
 Request:
 
 ```json
@@ -96,6 +100,7 @@ atomic, and throttled to at most once per minute per active key.
 | 401 | `API_KEY.INVALID` | Client key is unknown or malformed |
 | 401 | `API_KEY.EXPIRED` | Client key has expired |
 | 401 | `API_KEY.REVOKED` | Client key was revoked |
+| 403 | `AUTH.REAUTHENTICATION_REQUIRED` | Creating a key from a session without a recent identity check |
 | 403 | `PERMISSION.DENIED` | Authenticated key lacks a required scope |
 | 404 | `API_KEY.NOT_FOUND` | Owned management resource was not found |
 | 413 | `COMMON.REQUEST_TOO_LARGE` | Browser create body exceeds its limit |

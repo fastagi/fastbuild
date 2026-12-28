@@ -1,4 +1,5 @@
 import type {
+  AccountSession,
   AuthResponse,
   LoginResult,
   LogoutResponse,
@@ -7,6 +8,8 @@ import type {
   MfaTotpDisableResponse,
   MfaTotpEnrollResponse,
   MfaTotpVerifyResponse,
+  ReauthenticationResponse,
+  RevokeOtherSessionsResponse,
   SsoOidcStartResponse,
   SsoProviderSummary,
 } from '@/features/auth/types';
@@ -75,6 +78,38 @@ export function isMfaTotpVerifyResponse(value: unknown): value is MfaTotpVerifyR
 
 export function isMfaTotpDisableResponse(value: unknown): value is MfaTotpDisableResponse {
   return isRecord(value) && value.enabled === false;
+}
+
+function isTimestamp(value: unknown): value is string {
+  return typeof value === 'string' && !Number.isNaN(Date.parse(value));
+}
+
+const accountSessionKinds: readonly unknown[] = ['browser', 'native', 'operator'];
+
+export function isAccountSessionList(value: unknown): value is AccountSession[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      item =>
+        isRecord(item) &&
+        isNonEmptyString(item.id) &&
+        accountSessionKinds.includes(item.kind) &&
+        typeof item.current === 'boolean' &&
+        (item.device === null || typeof item.device === 'string') &&
+        isTimestamp(item.created_at) &&
+        isTimestamp(item.last_seen_at)
+    )
+  );
+}
+
+export function isRevokeOtherSessionsResponse(
+  value: unknown
+): value is RevokeOtherSessionsResponse {
+  return isRecord(value) && Number.isSafeInteger(value.revoked_count);
+}
+
+export function isReauthenticationResponse(value: unknown): value is ReauthenticationResponse {
+  return isRecord(value) && isTimestamp(value.authenticated_at) && isTimestamp(value.valid_until);
 }
 
 export function isSsoProviderList(value: unknown): value is SsoProviderSummary[] {

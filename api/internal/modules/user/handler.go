@@ -25,6 +25,8 @@ type Handler struct {
 	authGuard *AuthAbuseGuard
 	mfa       MFAService
 	sso       SSOService
+
+	reauthentication ReauthenticationService
 }
 
 var (
@@ -44,6 +46,7 @@ func NewHandler(
 	authGuard *AuthAbuseGuard,
 	mfa MFAService,
 	sso SSOService,
+	reauthentication ReauthenticationService,
 ) *Handler {
 	return &Handler{
 		auth:      auth,
@@ -54,6 +57,8 @@ func NewHandler(
 		authGuard: authGuard,
 		mfa:       mfa,
 		sso:       sso,
+
+		reauthentication: reauthentication,
 	}
 }
 
@@ -116,7 +121,7 @@ func (h *Handler) Login(c *gin.Context) {
 	if !handler.BindJSON(c, &req) {
 		return
 	}
-	resp, err := h.auth.Login(c.Request.Context(), &req)
+	resp, err := h.auth.Login(sessionDeviceContext(c), &req)
 	if err != nil {
 		response.HandleError(c, "Login failed", err)
 		return
@@ -143,7 +148,7 @@ func (h *Handler) NativeLogin(c *gin.Context) {
 	if !handler.BindJSON(c, &req) {
 		return
 	}
-	resp, err := h.auth.NativeLogin(c.Request.Context(), &req)
+	resp, err := h.auth.NativeLogin(sessionDeviceContext(c), &req)
 	if err != nil {
 		response.HandleError(c, "Login failed", err)
 		return
